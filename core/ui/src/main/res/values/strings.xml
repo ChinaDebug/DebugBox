@@ -561,6 +561,9 @@
     <string name="media_decode_hard_only">Hardware Only</string>
     <string name="media_decode_soft_only">Software Only</string>
     <string name="media_select_decode">Select Decode Mode</string>
+    <string name="media_audio_passthrough">Audio Passthrough</string>
+    <string name="media_select_audio_passthrough">Audio Passthrough</string>
+    <string name="media_audio_passthrough_restart_tip">Audio passthrough takes effect after replay</string>
     <string name="media_decode_current_hard">Current: Hardware</string>
     <string name="media_decode_current_soft">Current: Software</string>
 

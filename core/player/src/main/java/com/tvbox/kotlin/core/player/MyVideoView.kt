@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.Gravity
@@ -647,6 +648,61 @@ class MyVideoView @JvmOverloads constructor(
         exoPlayer = null
         trackSelector = null
         playState = PlayerConstants.STATE_IDLE
+        keepScreenOn = false
+        setScreenOnWakeLock(false)
+    }
+    //endregion
+
+    //region 屏幕常亮
+    /** 播放期间的屏幕常亮锁（部分电视/盒子厂商屏保不识别窗口常亮标志，需电源锁兜底） */
+    private var screenOnWakeLock: PowerManager.WakeLock? = null
+
+    /**
+     * 根据播放状态与窗口可见性刷新常亮：仅在前台可见且处于准备/缓冲/播放时保持屏幕常亮，
+     * 暂停、出错、后台播放时释放，避免错误地阻止息屏。
+     */
+    private fun updateScreenOn() {
+        val active = isShown && isAttachedToWindow && when (playState) {
+            PlayerConstants.STATE_PREPARING,
+            PlayerConstants.STATE_PREPARED,
+            PlayerConstants.STATE_BUFFERING,
+            PlayerConstants.STATE_PLAYING -> true
+            else -> false
+        }
+        keepScreenOn = active
+        setScreenOnWakeLock(active)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun setScreenOnWakeLock(hold: Boolean) {
+        if (hold) {
+            if (screenOnWakeLock?.isHeld == true) return
+            val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+            runCatching {
+                screenOnWakeLock = powerManager
+                    .newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "TVBox:playback")
+                    .apply { setReferenceCounted(false) }
+                    .also { it.acquire() }
+            }
+        } else {
+            runCatching { screenOnWakeLock?.takeIf { it.isHeld }?.release() }
+            screenOnWakeLock = null
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        updateScreenOn()
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        updateScreenOn()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        updateScreenOn()
     }
     //endregion
 
@@ -749,6 +805,7 @@ class MyVideoView @JvmOverloads constructor(
     private fun setPlayState(state: Int) {
         if (playState != state) {
             playState = state
+            updateScreenOn()
             onPlayStateChange?.invoke(state)
         }
     }

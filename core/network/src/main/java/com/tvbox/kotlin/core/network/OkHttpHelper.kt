@@ -67,6 +67,13 @@ class OkHttpHelper @Inject constructor(
     @Volatile
     private var http11Client: OkHttpClient? = null
 
+    /** 弹幕专用 client（放宽读超时），随 [rebuildClients] 一并重建 */
+    @Volatile
+    private var danmuClient: OkHttpClient? = null
+
+    @Volatile
+    private var danmuClientReadTimeoutMs: Long = 0L
+
     /** 内存级 Cookie Jar，跨请求复用会话；登出/切换账号时调用 [clearCookies] */
     val cookieJar: InMemoryCookieJar by lazy { InMemoryCookieJar() }
 
@@ -133,12 +140,37 @@ class OkHttpHelper @Inject constructor(
             noRedirectClient = null
             checkApiClient = null
             http11Client = null
+            danmuClient = null
+            danmuClientReadTimeoutMs = 0L
         }
     }
 
     /** 同步 GET 请求，返回响应体字符串，异常返回空串 */
     fun get(url: String, headers: Map<String, String> = emptyMap()): String =
         executeString(buildGetRequest(url, headers))
+
+    /**
+     * 带自定义读超时的同步 GET，异常返回空串。
+     * 弹幕接口单集数据可达数 MB、冷缓存耗时 20 秒以上，全局 30 秒读超时容易被截断，
+     * 这里仅对弹幕请求放宽读超时，不影响其他接口。
+     */
+    fun getWithReadTimeout(
+        url: String,
+        readTimeoutMs: Long,
+        headers: Map<String, String> = emptyMap()
+    ): String = executeString(buildGetRequest(url, headers), danmuClient(readTimeoutMs))
+
+    /** 弹幕专用 client：共享全局连接池与 Cookie，仅读超时不同，按超时值缓存复用 */
+    private fun danmuClient(readTimeoutMs: Long): OkHttpClient = synchronized(this) {
+        danmuClient?.takeIf { danmuClientReadTimeoutMs == readTimeoutMs }
+            ?: newBuilder()
+                .readTimeout(readTimeoutMs, TimeUnit.MILLISECONDS)
+                .build()
+                .also {
+                    danmuClient = it
+                    danmuClientReadTimeoutMs = readTimeoutMs
+                }
+    }
 
     /** 同步 GET 请求，返回响应体原始字节，异常返回空数组（用于调用方自定义解码） */
     fun getBytes(url: String, headers: Map<String, String> = emptyMap()): ByteArray {
@@ -217,8 +249,8 @@ class OkHttpHelper @Inject constructor(
     /** 基于全局 client 创建新 builder，共享连接池，供上层（如播放器）自定义 */
     fun newBuilder(): OkHttpClient.Builder = client().newBuilder()
 
-    private fun executeString(request: Request): String = try {
-        client().newCall(request).execute().use { response ->
+    private fun executeString(request: Request, client: OkHttpClient = client()): String = try {
+        client.newCall(request).execute().use { response ->
             response.body?.string() ?: ""
         }
     } catch (e: Exception) {

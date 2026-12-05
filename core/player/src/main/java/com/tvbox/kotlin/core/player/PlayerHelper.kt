@@ -83,8 +83,11 @@ class PlayerHelper @Inject constructor(
         if (forcePlayerType >= 0) playerType = PlayerConstants.normalizePlayType(forcePlayerType)
 
         // 渲染器模式须在创建 Media3 播放器前应用（EngineRenderersFactory 构建时读取）
-        // 0=硬解优先、1=软解优先、2=仅硬解、3=仅软解
-        PlayerEngineConfig.apply(appPreferences.get(AppConstants.MEDIA3_RENDERER_MODE, 0))
+        // 0=硬解优先、1=软解优先、2=仅硬解、3=仅软解；音频透传独立开关
+        PlayerEngineConfig.apply(
+            appPreferences.get(AppConstants.MEDIA3_RENDERER_MODE, 0),
+            appPreferences.get(AppConstants.AUDIO_PASSTHROUGH, false)
+        )
 
         // 渲染类型与画面缩放：由视图自行重建渲染层/调整比例容器
         videoView.setRenderType(renderType)

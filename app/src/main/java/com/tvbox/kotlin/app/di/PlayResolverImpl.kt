@@ -20,8 +20,8 @@ import com.tvbox.kotlin.app.thunder.Thunder
 import com.tvbox.kotlin.core.common.AppConstants
 import com.tvbox.kotlin.core.common.LOG
 import com.tvbox.kotlin.core.common.bean.ParseBean
+import com.tvbox.kotlin.core.common.util.AppPreferencesHolder
 import com.tvbox.kotlin.core.common.util.DefaultConfig
-import com.tvbox.kotlin.core.common.util.HawkUtils
 import com.tvbox.kotlin.core.network.OkHttpHelper
 import com.tvbox.kotlin.core.spider.ApiConfig
 import com.tvbox.kotlin.core.spider.VideoParseRuler
@@ -48,6 +48,7 @@ import java.io.InputStream
 import java.net.URL
 import java.net.URLDecoder
 import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
@@ -65,6 +66,9 @@ class PlayResolverImpl @Inject constructor(
     private val apiConfig: ApiConfig,
     private val okHttpHelper: OkHttpHelper
 ) : PlayResolver {
+
+    /** 弹幕接口读超时：单集弹幕可达数 MB、冷缓存耗时 20 秒以上，独立放宽避免被全局 30 秒截断 */
+    private val danmuReadTimeoutMs = TimeUnit.SECONDS.toMillis(120)
 
     override suspend fun loadPlayerContent(
         sourceKey: String,
@@ -274,8 +278,9 @@ class PlayResolverImpl @Inject constructor(
                 // 优先不带播放请求头，失败后再带：弹幕地址与播放源可能不同源，
                 // 直接携带源站 Referer 会被第三方弹幕服务拒绝
                 runCatchingResume {
-                    okHttpHelper.get(target).ifEmpty {
-                        if (headers.isNullOrEmpty()) "" else okHttpHelper.get(target, headers)
+                    okHttpHelper.getWithReadTimeout(target, danmuReadTimeoutMs).ifEmpty {
+                        if (headers.isNullOrEmpty()) "" else
+                            okHttpHelper.getWithReadTimeout(target, danmuReadTimeoutMs, headers)
                     }
                 }.getOrNull()
             }
@@ -316,7 +321,9 @@ class PlayResolverImpl @Inject constructor(
     private suspend fun requestDanmuSearch(keyword: String): List<PlayResolver.OnlineDanmuItem> {
         val url = onlineDanmuBase() + "/api/v2/search/episodes?anime=" +
             URLEncoder.encode(keyword, "UTF-8")
-        val body = runCatchingResume { okHttpHelper.get(url) }.getOrNull() ?: return emptyList()
+        val body = runCatchingResume {
+            okHttpHelper.getWithReadTimeout(url, danmuReadTimeoutMs)
+        }.getOrNull() ?: return emptyList()
         return parseOnlineDanmuSearch(body)
     }
 
@@ -346,14 +353,18 @@ class PlayResolverImpl @Inject constructor(
     /** 拉取在线弹幕 JSON 并转换为播放器弹幕解析器可识别的 XML */
     override suspend fun loadOnlineDanmu(url: String): String? = withContext(Dispatchers.IO) {
         if (!url.startsWith("http")) return@withContext null
-        val body = runCatchingResume { okHttpHelper.get(url) }.getOrNull()
-            ?: return@withContext null
+        val body = runCatchingResume {
+            okHttpHelper.getWithReadTimeout(url, danmuReadTimeoutMs)
+        }.getOrNull() ?: return@withContext null
         onlineDanmuJsonToXml(body)
     }
 
     /** 在线弹幕接口根地址：优先读取用户配置，未配置使用内置库 */
     private fun onlineDanmuBase(): String =
-        HawkUtils.getDanmuApi().trim().trimEnd('/')
+        AppPreferencesHolder.getString(AppConstants.DANMU_API, AppConstants.DEFAULT_DANMU_API)
+            .trim()
+            .ifEmpty { AppConstants.DEFAULT_DANMU_API }
+            .trimEnd('/')
 
     /** 解析搜索结果：兼容 animes/episodes/bangumi 三种结构 */
     private fun parseOnlineDanmuSearch(body: String): List<PlayResolver.OnlineDanmuItem> {

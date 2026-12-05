@@ -3,7 +3,8 @@ package com.tvbox.kotlin.feature.play.ui
 import android.os.SystemClock
 import android.view.View
 import android.widget.Toast
-import com.tvbox.kotlin.core.common.util.HawkUtils
+import com.tvbox.kotlin.core.common.AppConstants
+import com.tvbox.kotlin.core.common.util.AppPreferencesHolder
 import com.tvbox.kotlin.core.ui.dialog.DanmuSettingDialog
 import com.tvbox.kotlin.core.ui.R as uiR
 import kotlinx.coroutines.Job
@@ -82,7 +83,7 @@ class DanmuController(private val host: PlayHost) {
     private fun recoverDanmakuClockIfStalled() {
         val view = host.danmakuView ?: return
         if (!danmuLoaded || !view.isPrepared) return
-        if (!HawkUtils.getDanmuOpen() || !host.videoView.isPlaying) {
+        if (!AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false) || !host.videoView.isPlaying) {
             lastDanmuTime = -1L
             lastVideoPosition = -1L
             return
@@ -139,7 +140,7 @@ class DanmuController(private val host: PlayHost) {
             // 同源且已渲染：保持现状
             if (danmuLoaded) return
             // 同源但尚未加载（首次注入/直链播放入口）：播放中且开关开启时补一次加载
-            if (source.isNotEmpty() && HawkUtils.getDanmuOpen() &&
+            if (source.isNotEmpty() && AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false) &&
                 host.viewModel.playState.value == PlayState.PLAYING
             ) {
                 loadDanmuWhenPlaying(showToast = false)
@@ -162,7 +163,7 @@ class DanmuController(private val host: PlayHost) {
         // 兜底：弹幕数据注入时视频已处于播放状态（如直链播放/弹幕晚于 onPlaying 注入），
         // 立即加载，避免漏加载；用应用层播放状态严格判定（onError 会同步为 ERROR），
         // 避免 videoView.playState 在错误被 Surface 切换抑制/状态回调滞后时残留 PLAYING 而误加载
-        if (source.isNotEmpty() && HawkUtils.getDanmuOpen() &&
+        if (source.isNotEmpty() && AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false) &&
             host.viewModel.playState.value == PlayState.PLAYING
         ) {
             loadDanmuWhenPlaying(showToast = false)
@@ -171,7 +172,7 @@ class DanmuController(private val host: PlayHost) {
 
     /** 视频正常播放后加载弹幕。弹幕完全由开关驱动：关闭时不下发任何任务，不预下载。 */
     fun loadDanmuWhenPlaying(showToast: Boolean = true) {
-        if (!HawkUtils.getDanmuOpen()) return
+        if (!AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false)) return
         if (!danmuLoaded && host.danmakuView != null && host.viewModel.getDanmu().isNotEmpty()) {
             danmuLoaded = true
             setDanmuViewSettings(reload = true, showToast = showToast)
@@ -189,7 +190,7 @@ class DanmuController(private val host: PlayHost) {
             loadDanmuIfNeeded(showToast = showToast, notifyFailure = showToast)
         } else {
             val view = host.danmakuView ?: return
-            if (HawkUtils.getDanmuOpen()) {
+            if (AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false)) {
                 view.show()
                 view.seekTo(host.videoView.currentPosition)
             }
@@ -278,7 +279,7 @@ class DanmuController(private val host: PlayHost) {
                         pendingReload = false
                         val toast = pendingReloadShowToast
                         host.postOnUi {
-                            if (HawkUtils.getDanmuOpen()) {
+                            if (AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false)) {
                                 loadDanmuIfNeeded(showToast = toast)
                             }
                         }
@@ -293,7 +294,7 @@ class DanmuController(private val host: PlayHost) {
      * 换集/设置重载/自动重试会多次触发失败，逐次提示会连续弹出“加载失败”。
      */
     private fun showFailureToast(resId: Int, duration: Int) {
-        if (!HawkUtils.getDanmuOpen()) return
+        if (!AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false)) return
         val source = currentDanmuSource
         val now = SystemClock.elapsedRealtime()
         if (source == lastFailureSource && now - lastFailureToastAt < FAILURE_TOAST_INTERVAL_MS) return
@@ -370,7 +371,7 @@ class DanmuController(private val host: PlayHost) {
         host.viewModel.setDanmu(content)
         currentDanmuSource = content
         danmuLoaded = false
-        HawkUtils.setDanmuOpen(true)
+        AppPreferencesHolder.putBooleanSync(AppConstants.DANMU_OPEN, true)
         host.danmakuView?.visibility = View.VISIBLE
         loadDanmuIfNeeded(showToast = true, notifyFailure = true)
     }

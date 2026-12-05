@@ -8,7 +8,6 @@ import android.view.WindowManager
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
-import com.tvbox.kotlin.core.common.AppConstants
 import com.tvbox.kotlin.core.common.util.AppPreferences
 import com.tvbox.kotlin.core.player.PlayerConstants
 import com.tvbox.kotlin.core.player.PlayerHelper
@@ -20,6 +19,7 @@ import com.tvbox.kotlin.core.player.effect.anime4k.PicturePreset
 import com.tvbox.kotlin.core.ui.R as uiR
 import com.tvbox.kotlin.core.ui.dialog.BaseDialog
 import com.tvbox.kotlin.core.ui.dialog.SelectDialog
+import com.tvbox.kotlin.core.ui.setting.PlaybackSettings
 import com.tvbox.kotlin.feature.play.R
 import java.util.Locale
 
@@ -89,12 +89,12 @@ class PlayerSettingsPanelDialog(
 
     private val prefs: AppPreferences by lazy { AppPreferences.getShared(context) }
 
-    /** 屏显开关行：行 id / 值 id / 偏好键 */
+    /** 屏显开关行：行 id / 值 id / 共享屏显项（key、默认值与控制栏菜单一致） */
     private val screenDisplayRows = listOf(
-        Triple(R.id.ps_row_net_speed, R.id.ps_net_speed_value, AppConstants.SCREEN_DISPLAY_NET_SPEED),
-        Triple(R.id.ps_row_seek_time, R.id.ps_seek_time_value, AppConstants.SCREEN_DISPLAY_SEEK_TIME),
-        Triple(R.id.ps_row_sys_time, R.id.ps_sys_time_value, AppConstants.SCREEN_DISPLAY_SYS_TIME),
-        Triple(R.id.ps_row_battery, R.id.ps_battery_value, AppConstants.SCREEN_DISPLAY_BATTERY)
+        Triple(R.id.ps_row_net_speed, R.id.ps_net_speed_value, ScreenDisplaySettings.items[0]),
+        Triple(R.id.ps_row_seek_time, R.id.ps_seek_time_value, ScreenDisplaySettings.items[1]),
+        Triple(R.id.ps_row_sys_time, R.id.ps_sys_time_value, ScreenDisplaySettings.items[2]),
+        Triple(R.id.ps_row_battery, R.id.ps_battery_value, ScreenDisplaySettings.items[3])
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -191,37 +191,58 @@ class PlayerSettingsPanelDialog(
 
         // 解码模式：新档位在重新播放时由内核渲染器工厂读取，保存后提示用户
         findViewById<View>(R.id.ps_row_decode)?.setOnClickListener {
-            val names = decodeModeNames()
-            val current = prefs.getInt(AppConstants.MEDIA3_RENDERER_MODE, 0).coerceIn(0, names.lastIndex)
             SelectDialog(
                 context,
                 context.getString(uiR.string.media_decode_mode),
-                names,
+                PlaybackSettings.decodeModeNames(context),
                 { it },
                 1,
-                current
+                PlaybackSettings.decodeMode(prefs)
             ) { _, pos ->
-                prefs.putSync(AppConstants.MEDIA3_RENDERER_MODE, pos)
+                PlaybackSettings.saveDecodeMode(prefs, pos)
                 refreshDecodeMode()
                 Toast.makeText(context, uiR.string.player_decode_mode_restart_tip, Toast.LENGTH_SHORT).show()
             }.show()
         }
         refreshDecodeMode()
         refreshDecodeCurrent(Anime4kStatus.isSoftVideoRenderer(host.videoView.exoPlayer))
+
+        // 音频透传：压缩音轨直出外接解码设备，修改后需重新播放生效
+        findViewById<View>(R.id.ps_row_audio_passthrough)?.setOnClickListener {
+            val current = if (PlaybackSettings.audioPassthrough(prefs)) 1 else 0
+            SelectDialog(
+                context,
+                context.getString(uiR.string.media_select_audio_passthrough),
+                PlaybackSettings.audioPassthroughNames(context),
+                { it },
+                1,
+                current
+            ) { _, pos ->
+                PlaybackSettings.saveAudioPassthrough(prefs, pos == 1)
+                refreshAudioPassthrough()
+                Toast.makeText(
+                    context,
+                    uiR.string.media_audio_passthrough_restart_tip,
+                    Toast.LENGTH_SHORT
+                ).show()
+            }.show()
+        }
+        refreshAudioPassthrough()
     }
 
-    /** 解码模式名称：0 硬解优先、1 软解优先、2 仅硬解、3 仅软解 */
-    private fun decodeModeNames(): List<String> = listOf(
-        uiR.string.media_decode_hard,
-        uiR.string.media_decode_soft,
-        uiR.string.media_decode_hard_only,
-        uiR.string.media_decode_soft_only
-    ).map { context.getString(it) }
+    private fun refreshAudioPassthrough() {
+        findViewById<TextView>(R.id.ps_audio_passthrough_value)?.text = context.getString(
+            if (PlaybackSettings.audioPassthrough(prefs)) {
+                uiR.string.state_on
+            } else {
+                uiR.string.state_off
+            }
+        )
+    }
 
     private fun refreshDecodeMode() {
-        val names = decodeModeNames()
-        val current = prefs.getInt(AppConstants.MEDIA3_RENDERER_MODE, 0).coerceIn(0, names.lastIndex)
-        findViewById<TextView>(R.id.ps_decode_value)?.text = names[current]
+        findViewById<TextView>(R.id.ps_decode_value)?.text =
+            PlaybackSettings.decodeModeName(context, prefs)
     }
 
     /**
@@ -267,9 +288,9 @@ class PlayerSettingsPanelDialog(
     }
 
     private fun refreshScreenDisplay() {
-        screenDisplayRows.forEach { (_, valueId, key) ->
+        screenDisplayRows.forEach { (_, valueId, item) ->
             findViewById<TextView>(valueId)?.text = context.getString(
-                if (prefs.getBoolean(key, true)) uiR.string.state_on else uiR.string.state_off
+                if (ScreenDisplaySettings.isEnabled(prefs, item)) uiR.string.state_on else uiR.string.state_off
             )
         }
     }
@@ -466,9 +487,9 @@ class PlayerSettingsPanelDialog(
     // ==================== 屏显 ====================
 
     private fun initScreenPage() {
-        screenDisplayRows.forEach { (rowId, _, key) ->
+        screenDisplayRows.forEach { (rowId, _, item) ->
             findViewById<View>(rowId)?.setOnClickListener {
-                prefs.putSync(key, !prefs.getBoolean(key, true))
+                ScreenDisplaySettings.setEnabled(prefs, item, !ScreenDisplaySettings.isEnabled(prefs, item))
                 refreshScreenDisplay()
                 PlayerMenuHelper.applyScreenDisplay(context, host.controller)
             }

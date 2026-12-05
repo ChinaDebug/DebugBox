@@ -65,6 +65,8 @@ object AppConstants {
     const val VIDEO_PURIFY = "video_purify"
     /** Media3 内核解码模式；键名沿用历史 exo_renderer_mode 以兼容已存配置 */
     const val MEDIA3_RENDERER_MODE = "exo_renderer_mode"
+    /** 音频透传：压缩音轨（AC3/EAC3/DTS/TrueHD 等）直接输出到 HDMI/SPDIF 外接解码设备 */
+    const val AUDIO_PASSTHROUGH = "audio_passthrough"
     const val VOD_PLAYER_PREFERRED = "vod_player_preferred"
 
     const val DOH_URL = "doh_url"
@@ -89,6 +91,19 @@ object AppConstants {
     const val SCREEN_DISPLAY_SEEK_TIME = "screen_display_seek_time"
     const val SCREEN_DISPLAY_SYS_TIME = "screen_display_sys_time"
     const val SCREEN_DISPLAY_BATTERY = "screen_display_battery"
+
+    // ---------- 弹幕偏好 ----------
+    const val DANMU_OPEN = "danmu_open"
+    const val DANMU_MAX_LINE = "danmu_maxline"
+    const val DANMU_SPEED = "danmu_speed"
+    const val DANMU_ALPHA = "danmu_alpha"
+    const val DANMU_SIZE_SCALE = "danmu_sizescale"
+    const val DANMU_COLOR = "danmu_color"
+    const val DANMU_FANCY = "danmu_fancy"
+    const val DANMU_API = "danmu_api"
+
+    /** 内置在线弹幕接口默认地址（弹弹play 兼容 API，可在弹幕设置中修改） */
+    const val DEFAULT_DANMU_API = "https://dm.guocj.cn/87654321"
 
     const val LIVE_CHANNEL = "last_live_channel_name"
     const val LIVE_CHANNEL_GROUP = "last_live_channel_group_name"

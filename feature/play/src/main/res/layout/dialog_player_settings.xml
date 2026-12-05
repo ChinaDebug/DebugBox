@@ -276,6 +276,41 @@
                                 android:textSize="@dimen/ts_22" />
                         </LinearLayout>
 
+                        <!-- 音频透传：压缩音轨直出外接解码设备，重新播放后生效 -->
+                        <LinearLayout
+                            android:id="@+id/ps_row_audio_passthrough"
+                            android:layout_width="match_parent"
+                            android:layout_height="@dimen/vs_50"
+                            android:layout_marginBottom="@dimen/vs_8"
+                            android:background="@drawable/shape_setting_model_focus"
+                            android:focusable="true"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:paddingLeft="@dimen/vs_20"
+                            android:paddingStart="@dimen/vs_20"
+                            android:paddingRight="@dimen/vs_20"
+                            android:paddingEnd="@dimen/vs_20">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/media_audio_passthrough"
+                                android:textColor="@android:color/white"
+                                android:textSize="@dimen/ts_22" />
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1" />
+
+                            <TextView
+                                android:id="@+id/ps_audio_passthrough_value"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:textColor="@color/color_FFFFFF_80"
+                                android:textSize="@dimen/ts_22" />
+                        </LinearLayout>
+
                         <!-- 当前实际解码方式：随起播/切轨自动刷新，与上方配置的解码模式区分 -->
                         <TextView
                             android:id="@+id/ps_decode_current"

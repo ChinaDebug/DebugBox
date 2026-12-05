@@ -13,7 +13,6 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.text.CueGroup
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
-import com.tvbox.kotlin.core.common.AppConstants
 import com.tvbox.kotlin.core.common.util.AppPreferences
 import com.tvbox.kotlin.core.player.MyVideoView
 import com.tvbox.kotlin.core.player.TrackInfoBean
@@ -27,7 +26,7 @@ import com.tvbox.kotlin.core.ui.dialog.SelectDialog
  */
 object PlayerMenuHelper {
 
-    /** 显示屏显设置多选菜单：勾选即时生效并持久化到 AppPreferences，菜单保持打开由返回键关闭 */
+    /** 显示屏显设置多选菜单：勾选即时生效并持久化，菜单保持打开由返回键关闭 */
     fun showScreenDisplayMenu(
         context: Context,
         controller: PlayerVodControlView
@@ -35,41 +34,22 @@ object PlayerMenuHelper {
         val anchor = controller.getScreenDisplayAnchor() ?: return null
         val prefs = AppPreferences.getShared(context)
         val selected = LinkedHashSet<Int>()
-        if (prefs.getBoolean(AppConstants.SCREEN_DISPLAY_NET_SPEED, true)) selected.add(0)
-        if (prefs.getBoolean(AppConstants.SCREEN_DISPLAY_SEEK_TIME, true)) selected.add(1)
-        if (prefs.getBoolean(AppConstants.SCREEN_DISPLAY_SYS_TIME, true)) selected.add(2)
-        if (prefs.getBoolean(AppConstants.SCREEN_DISPLAY_BATTERY, true)) selected.add(3)
-        val items = listOf(
-            context.getString(CoreUiR.string.screen_display_net_speed),
-            context.getString(CoreUiR.string.screen_display_seek_time),
-            context.getString(CoreUiR.string.screen_display_sys_time),
-            context.getString(CoreUiR.string.screen_display_battery)
-        )
+        ScreenDisplaySettings.items.forEachIndexed { index, item ->
+            if (ScreenDisplaySettings.isEnabled(prefs, item)) selected.add(index)
+        }
         controller.pauseAutoHide()
         return PlayerPopupMenu.showMulti(
-            context, anchor, items, selected,
+            context, anchor, ScreenDisplaySettings.labels(context), selected,
             context.resources.getDimensionPixelSize(CoreUiR.dimen.vs_180)
         ) { position, nowSelected ->
-            val key = when (position) {
-                0 -> AppConstants.SCREEN_DISPLAY_NET_SPEED
-                1 -> AppConstants.SCREEN_DISPLAY_SEEK_TIME
-                2 -> AppConstants.SCREEN_DISPLAY_SYS_TIME
-                else -> AppConstants.SCREEN_DISPLAY_BATTERY
-            }
-            AppPreferences.getShared(context).putSync(key, nowSelected)
-            applyScreenDisplay(context, controller)
+            ScreenDisplaySettings.setEnabled(prefs, ScreenDisplaySettings.items[position], nowSelected)
+            ScreenDisplaySettings.apply(context, controller)
         }
     }
 
     /** 从偏好读取屏显配置并应用到控制器右上角容器 */
     fun applyScreenDisplay(context: Context, controller: PlayerVodControlView) {
-        val prefs = AppPreferences.getShared(context)
-        controller.applyScreenDisplay(
-            prefs.getBoolean(AppConstants.SCREEN_DISPLAY_NET_SPEED, true),
-            prefs.getBoolean(AppConstants.SCREEN_DISPLAY_SEEK_TIME, true),
-            prefs.getBoolean(AppConstants.SCREEN_DISPLAY_SYS_TIME, true),
-            prefs.getBoolean(AppConstants.SCREEN_DISPLAY_BATTERY, true)
-        )
+        ScreenDisplaySettings.apply(context, controller)
     }
 
     /** 横竖屏切换 */

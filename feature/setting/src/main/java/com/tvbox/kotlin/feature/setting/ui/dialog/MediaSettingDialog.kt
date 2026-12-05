@@ -10,6 +10,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import android.widget.TextView
+import android.widget.Toast
 import androidx.recyclerview.widget.RecyclerView
 import com.owen.tvrecyclerview.widget.TvRecyclerView
 import com.owen.tvrecyclerview.widget.V7LinearLayoutManager
@@ -21,6 +22,7 @@ import com.tvbox.kotlin.core.spider.ApiConfig
 import com.tvbox.kotlin.core.ui.R as uiR
 import com.tvbox.kotlin.core.ui.dialog.BaseDialog
 import com.tvbox.kotlin.core.ui.dialog.SelectDialog
+import com.tvbox.kotlin.core.ui.setting.PlaybackSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -99,25 +101,35 @@ class MediaSettingDialog(
     private fun buildMedia3Items(): List<SettingItem> {
         val items = mutableListOf<SettingItem>()
         items.add(SettingItem(context.getString(uiR.string.media_decode_mode), {
-            val names = listOf(
-                context.getString(uiR.string.media_decode_hard),
-                context.getString(uiR.string.media_decode_soft),
-                context.getString(uiR.string.media_decode_hard_only),
-                context.getString(uiR.string.media_decode_soft_only)
-            )
-            names[appPreferences.getInt(AppConstants.MEDIA3_RENDERER_MODE, 0).coerceIn(0, names.lastIndex)]
+            PlaybackSettings.decodeModeName(context, appPreferences)
         }) {
-            val names = listOf(
-                context.getString(uiR.string.media_decode_hard),
-                context.getString(uiR.string.media_decode_soft),
-                context.getString(uiR.string.media_decode_hard_only),
-                context.getString(uiR.string.media_decode_soft_only)
-            )
-            showSelect(context.getString(uiR.string.media_select_decode), names,
-                appPreferences.getInt(AppConstants.MEDIA3_RENDERER_MODE, 0)) { pos ->
-                scope.launch {
-                    appPreferences.put(AppConstants.MEDIA3_RENDERER_MODE, pos)
+            showSelect(
+                context.getString(uiR.string.media_select_decode),
+                PlaybackSettings.decodeModeNames(context),
+                PlaybackSettings.decodeMode(appPreferences)
+            ) { pos ->
+                PlaybackSettings.saveDecodeMode(appPreferences, pos)
+                refreshContent()
+            }
+        })
+        // 音频透传：压缩音轨直接输出到 HDMI/SPDIF 外接解码设备，重新播放后生效
+        items.add(SettingItem(context.getString(uiR.string.media_audio_passthrough), {
+            context.getString(
+                if (PlaybackSettings.audioPassthrough(appPreferences)) {
+                    uiR.string.state_on
+                } else {
+                    uiR.string.state_off
                 }
+            )
+        }) {
+            val current = if (PlaybackSettings.audioPassthrough(appPreferences)) 1 else 0
+            showSelect(
+                context.getString(uiR.string.media_select_audio_passthrough),
+                PlaybackSettings.audioPassthroughNames(context),
+                current
+            ) { pos ->
+                PlaybackSettings.saveAudioPassthrough(appPreferences, pos == 1)
+                Toast.makeText(context, uiR.string.media_audio_passthrough_restart_tip, Toast.LENGTH_SHORT).show()
                 refreshContent()
             }
         })

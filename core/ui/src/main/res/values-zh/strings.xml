@@ -542,6 +542,9 @@
     <string name="media_decode_hard_only">仅硬解</string>
     <string name="media_decode_soft_only">仅软解</string>
     <string name="media_select_decode">选择解码模式</string>
+    <string name="media_audio_passthrough">音频透传</string>
+    <string name="media_select_audio_passthrough">音频透传</string>
+    <string name="media_audio_passthrough_restart_tip">音频透传将在重新播放后生效</string>
     <string name="media_decode_current_hard">当前：硬解</string>
     <string name="media_decode_current_soft">当前：软解</string>
 

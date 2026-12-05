@@ -5,14 +5,9 @@ import androidx.media3.common.C
 import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
-import com.tvbox.kotlin.core.player.HttpHeaders
-import androidx.media3.datasource.okhttp.OkHttpDataSource
 import java.io.IOException
 import java.net.ProtocolException
-import java.util.HashMap
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
-import okhttp3.OkHttpClient
 
 class IsoDataSource internal constructor(
     private val upstreamFactory: DataSource.Factory,
@@ -179,30 +174,6 @@ class IsoDataSource internal constructor(
     }
 
     companion object {
-        private val defaultClient: OkHttpClient by lazy {
-            OkHttpClient.Builder()
-                .connectTimeout(10, TimeUnit.SECONDS)
-                .readTimeout(30, TimeUnit.SECONDS)
-                .build()
-        }
-
-        fun factory(headers: Map<String, String>?): Factory = factory(headers, defaultClient)
-
-        fun factory(headers: Map<String, String>?, onSelection: ((IsoSelection) -> Unit)?): Factory =
-            factory(headers, defaultClient, null, onSelection, 0L)
-
-        fun factory(headers: Map<String, String>?, seekMs: Long): Factory =
-            factory(headers, defaultClient, null, null, seekMs)
-
-        fun factory(
-            headers: Map<String, String>?,
-            seekMs: Long,
-            onSelection: ((IsoSelection) -> Unit)?,
-        ): Factory = factory(headers, defaultClient, null, onSelection, seekMs)
-
-        fun factory(headers: Map<String, String>?, target: IsoPlayTarget): Factory =
-            factory(headers, defaultClient, target, null, 0L)
-
         /** 外部提供上游数据源（可同时支持 http/file 等 scheme），请求头由调用方负责设置 */
         fun factory(
             upstreamFactory: DataSource.Factory,
@@ -213,29 +184,6 @@ class IsoDataSource internal constructor(
         /** 指定已解析的分段目标，跳过重复探测 */
         fun factory(upstreamFactory: DataSource.Factory, target: IsoPlayTarget): Factory =
             Factory(upstreamFactory, target, null, 0L)
-
-        fun factory(
-            headers: Map<String, String>?,
-            client: OkHttpClient,
-            target: IsoPlayTarget? = null,
-            onSelection: ((IsoSelection) -> Unit)? = null,
-            seekMs: Long = 0L,
-        ): Factory {
-            val requestHeaders = HttpHeaders.toRequestHeaders(headers)
-            var userAgent: String? = null
-            val defaultHeaders = HashMap<String, String>()
-            for ((key, value) in requestHeaders) {
-                if (key.equals("User-Agent", ignoreCase = true)) {
-                    userAgent = value
-                } else {
-                    defaultHeaders[key] = value
-                }
-            }
-            val httpFactory = OkHttpDataSource.Factory(client)
-            httpFactory.setUserAgent(userAgent)
-            httpFactory.setDefaultRequestProperties(defaultHeaders)
-            return Factory(httpFactory, target, onSelection, seekMs)
-        }
     }
 }
 

@@ -17,10 +17,12 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.style.ImageSpan
 import android.util.LruCache
+import com.tvbox.kotlin.core.common.AppConstants
 import com.tvbox.kotlin.core.common.LOG
 import com.tvbox.kotlin.core.common.bean.Danmu
+import com.tvbox.kotlin.core.common.util.AppPreferencesHolder
 import com.tvbox.kotlin.core.common.util.ColorHelper
-import com.tvbox.kotlin.core.common.util.HawkUtils
+import java.lang.ref.SoftReference
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
@@ -32,6 +34,7 @@ import master.flame.danmaku.controller.IDanmakuView
 import master.flame.danmaku.danmaku.model.BaseDanmaku
 import master.flame.danmaku.danmaku.model.IDanmakus
 import master.flame.danmaku.danmaku.model.IDisplayer
+import master.flame.danmaku.danmaku.model.android.CachingPolicy
 import master.flame.danmaku.danmaku.model.android.DanmakuContext
 import master.flame.danmaku.danmaku.model.android.DanmakuFactory
 import master.flame.danmaku.danmaku.model.android.Danmakus
@@ -253,7 +256,7 @@ object DanmuLoader {
         }
 
         /** 图文混排弹幕的描边：库的 SpannedCacheStuffer.drawStroke 对 Spanned 弹幕不画描边，
-         *  这里用描边 paint 重建 StaticLayout 补画，随后库再画填充文字，形成"描边+填充"效果 */
+         *  这里用描边 paint 补画；复用库缓存的 StaticLayout，待重新测量时临时构造一次 */
         override fun drawStroke(
             danmaku: BaseDanmaku,
             text: String?,
@@ -263,11 +266,19 @@ object DanmuLoader {
             paint: Paint
         ) {
             if (danmaku.text is Spanned && paint is TextPaint) {
-                val layout = StaticLayout(
-                    danmaku.text, paint,
-                    danmaku.paintWidth.toInt().coerceAtLeast(1),
-                    Layout.Alignment.ALIGN_NORMAL, 1f, 0f, true
-                )
+                // obj 中缓存的是测量阶段构建的同一 TextPaint 布局；字体/图片变更时 requestFlags 会要求重建
+                val cached = (danmaku.obj as? SoftReference<*>)?.get() as? StaticLayout
+                val layout = if (cached != null &&
+                    (danmaku.requestFlags and BaseDanmaku.FLAG_REQUEST_REMEASURE) == 0
+                ) {
+                    cached
+                } else {
+                    StaticLayout(
+                        danmaku.text, paint,
+                        danmaku.paintWidth.toInt().coerceAtLeast(1),
+                        Layout.Alignment.ALIGN_NORMAL, 1f, 0f, true
+                    )
+                }
                 canvas.save()
                 canvas.translate(left, top + paint.ascent())
                 layout.draw(canvas)
@@ -488,7 +499,7 @@ object DanmuLoader {
                         // 故统一切主线程执行
                         mainHandler.post {
                             if (!isLatest()) return@post
-                            if (HawkUtils.getDanmuOpen()) {
+                            if (AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false)) {
                                 val pos = startPosition()
                                 view.show()
                                 view.start(pos)
@@ -515,6 +526,8 @@ object DanmuLoader {
 
                     override fun drawingFinished() = Unit
                 })
+                // 明确开启位图绘制缓存：每条弹幕只排版/绘制一次，之后逐帧仅贴图
+                view.enableDanmakuDrawingCache(true)
                 view.prepare(parser, ctx)
                 view.showFPS(false)
                 DanmuLoadResult.Success
@@ -536,7 +549,7 @@ object DanmuLoader {
 
     /** 将弹幕偏好应用到 [DanmakuContext] */
     fun applyDanmakuSettings(ctx: DanmakuContext) {
-        val maxLine = HawkUtils.getDanmuMaxLine()
+        val maxLine = AppPreferencesHolder.getInt(AppConstants.DANMU_MAX_LINE, 3)
         val maxLines = HashMap<Int, Int>().apply {
             put(BaseDanmaku.TYPE_FIX_TOP, maxLine)
             put(BaseDanmaku.TYPE_SCROLL_RL, maxLine)
@@ -544,11 +557,13 @@ object DanmuLoader {
             put(BaseDanmaku.TYPE_FIX_BOTTOM, maxLine)
             put(BaseDanmaku.TYPE_SPECIAL, maxLine)
         }
-        val fancy = HawkUtils.getDanmuFancy()
+        val fancy = AppPreferencesHolder.getBoolean(AppConstants.DANMU_FANCY, false)
+        // 仅提高位图缓存池上限并延长回收周期：让同屏所有弹幕都能命中缓存，不丢弃任何弹幕
+        ctx.setCachingPolicy(CachingPolicy.POLICY_GREEDY)
         ctx.setMaximumLines(maxLines)
-            .setScrollSpeedFactor(HawkUtils.getDanmuSpeed())
-            .setDanmakuTransparency(HawkUtils.getDanmuAlpha())
-            .setScaleTextSize(HawkUtils.getDanmuSizeScale())
+            .setScrollSpeedFactor(AppPreferencesHolder.getFloat(AppConstants.DANMU_SPEED, 1.5f))
+            .setDanmakuTransparency(AppPreferencesHolder.getFloat(AppConstants.DANMU_ALPHA, 90 / 100.0f))
+            .setScaleTextSize(AppPreferencesHolder.getFloat(AppConstants.DANMU_SIZE_SCALE, 1.0f))
             // 描边宽度两种模式统一（4px），保证文字轮廓/观感一致
             .setDanmakuStyle(IDisplayer.DANMAKU_STYLE_STROKEN, 4f)
             .setDanmakuMargin(8)
@@ -888,7 +903,7 @@ object DanmuLoader {
             val time = (values[0].toFloatOrNull() ?: 0f) * 1000
             // 低密度设备（density<1.5）字号会过小导致描边糊、文字不清晰，设密度下限保证最小可读字号
             val size = (values[2].toFloatOrNull() ?: 25f) * (mDispDensity.coerceAtLeast(1.5f) - 0.6f)
-            val color = if (HawkUtils.getDanmuColor()) {
+            val color = if (AppPreferencesHolder.getBoolean(AppConstants.DANMU_COLOR, false)) {
                 ColorHelper.getCN()
             } else {
                 ((values[3].toLongOrNull() ?: 0xFFFFFFL) and 0xFFFFFFL).toInt() or 0xFF000000.toInt()

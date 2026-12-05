@@ -11,7 +11,8 @@ import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.owen.tvrecyclerview.widget.TvRecyclerView
 import com.owen.tvrecyclerview.widget.V7LinearLayoutManager
-import com.tvbox.kotlin.core.common.util.HawkUtils
+import com.tvbox.kotlin.core.common.AppConstants
+import com.tvbox.kotlin.core.common.util.AppPreferencesHolder
 import com.tvbox.kotlin.core.ui.R as uiR
 import com.tvbox.kotlin.core.ui.dialog.BaseDialog
 import java.text.DecimalFormat
@@ -53,15 +54,21 @@ class DanmuSettingDialog(
     /** 弹幕接口：仅显示用户自定义地址，内置默认地址留空；点击可编辑 */
     private fun initApi() {
         val value = findViewById<TextView>(uiR.id.danmuApiValue) ?: return
-        value.text = customApiLabel(HawkUtils.getDanmuApi())
+        value.text = customApiLabel(currentDanmuApi())
         findViewById<View>(uiR.id.rowDanmuApi)?.setOnClickListener {
             DanmuApiDialog(context) { url -> value.text = customApiLabel(url) }.show()
         }
     }
 
+    /** 在线弹幕接口根地址，空值回退内置默认地址 */
+    private fun currentDanmuApi(): String =
+        AppPreferencesHolder.getString(AppConstants.DANMU_API, AppConstants.DEFAULT_DANMU_API)
+            .trim()
+            .ifEmpty { AppConstants.DEFAULT_DANMU_API }
+
     /** 内置默认地址不展示，避免用户误以为是自定义配置 */
     private fun customApiLabel(url: String): String =
-        if (url.trim().trimEnd('/') == HawkUtils.DEFAULT_DANMU_API) "" else url
+        if (url.trim().trimEnd('/') == AppConstants.DEFAULT_DANMU_API) "" else url
 
     /** 恢复源弹幕入口：仅当前存在在线弹幕覆盖时由宿主传入回调，否则隐藏 */
     private fun initRestoreSource() {
@@ -92,11 +99,11 @@ class DanmuSettingDialog(
     }
 
     private fun initOnOff() {
-        val defaultVal = HawkUtils.getDanmuOpen()
+        val defaultVal = AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false)
         val defaultPos = if (defaultVal) 0 else 1
         setAdapter(uiR.id.trv_onoff, listOf(context.getString(uiR.string.state_on), context.getString(uiR.string.state_off)), defaultPos) { value, _ ->
             val open = value == context.getString(uiR.string.state_on)
-            HawkUtils.setDanmuOpen(open)
+            AppPreferencesHolder.putBooleanSync(AppConstants.DANMU_OPEN, open)
             // 开关事件携带开关状态，开启即重载、关闭隐藏
             onChanged(open, open)
         }
@@ -108,8 +115,8 @@ class DanmuSettingDialog(
      * "关闭"为统一清除按钮：同时关闭随机颜色与花式弹幕。
      */
     private fun initFancy() {
-        val randomColor = HawkUtils.getDanmuColor()
-        val fancy = HawkUtils.getDanmuFancy()
+        val randomColor = AppPreferencesHolder.getBoolean(AppConstants.DANMU_COLOR, false)
+        val fancy = AppPreferencesHolder.getBoolean(AppConstants.DANMU_FANCY, false)
         setMultiAdapter(
             uiR.id.trv_color,
             listOf(context.getString(uiR.string.state_off), context.getString(uiR.string.danmu_random_color), context.getString(uiR.string.danmu_fancy)),
@@ -121,23 +128,23 @@ class DanmuSettingDialog(
             when (position) {
                 0 -> { // 关闭：统一关闭随机颜色与花式弹幕
                     // 已经是关闭态时不做任何处理，避免无谓重载
-                    if (!HawkUtils.getDanmuColor() && !HawkUtils.getDanmuFancy()) {
+                    if (!AppPreferencesHolder.getBoolean(AppConstants.DANMU_COLOR, false) && !AppPreferencesHolder.getBoolean(AppConstants.DANMU_FANCY, false)) {
                         return@setMultiAdapter
                     }
-                    HawkUtils.setDanmuColor(false)
-                    HawkUtils.setDanmuFancy(false)
+                    AppPreferencesHolder.putBooleanSync(AppConstants.DANMU_COLOR, false)
+                    AppPreferencesHolder.putBooleanSync(AppConstants.DANMU_FANCY, false)
                     // 颜色在解析期固化、花式背景在缓存期生成，必须重载才能恢复原始样式
-                    onChanged(HawkUtils.getDanmuOpen(), true)
+                    onChanged(AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false), true)
                 }
                 1 -> { // 随机颜色：独立勾选
-                    HawkUtils.setDanmuColor(nowSelected)
+                    AppPreferencesHolder.putBooleanSync(AppConstants.DANMU_COLOR, nowSelected)
                     // 随机颜色在解析每条弹幕时写入 textColor，运行时修改必须重载才生效
-                    onChanged(HawkUtils.getDanmuOpen(), true)
+                    onChanged(AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false), true)
                 }
                 2 -> { // 花式弹幕：独立勾选
-                    HawkUtils.setDanmuFancy(nowSelected)
+                    AppPreferencesHolder.putBooleanSync(AppConstants.DANMU_FANCY, nowSelected)
                     // 花式背景由缓存渲染器在测量/缓存期生成，切换后需重载重建缓存
-                    onChanged(HawkUtils.getDanmuOpen(), true)
+                    onChanged(AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false), true)
                 }
             }
         }
@@ -146,12 +153,12 @@ class DanmuSettingDialog(
     private fun initSpeed() {
         val speeds = listOf(2.4f, 1.8f, 1.5f, 1.0f)
         val names = listOf(context.getString(uiR.string.danmu_speed_very_slow), context.getString(uiR.string.danmu_speed_slow), context.getString(uiR.string.danmu_speed_normal), context.getString(uiR.string.danmu_speed_fast))
-        val defaultPos = speeds.indexOf(HawkUtils.getDanmuSpeed()).coerceAtLeast(0)
+        val defaultPos = speeds.indexOf(AppPreferencesHolder.getFloat(AppConstants.DANMU_SPEED, 1.5f)).coerceAtLeast(0)
         setAdapter(uiR.id.speed, names, defaultPos) { _, pos ->
-            HawkUtils.setDanmuSpeed(speeds[pos])
+            AppPreferencesHolder.putFloatSync(AppConstants.DANMU_SPEED, speeds[pos])
             // 弹幕移动时长在 prepare 解析时按速度因子固化，运行时修改对已加载弹幕不生效，
             // 需重载才能应用新速度（调整速度立即生效）
-            onChanged(HawkUtils.getDanmuOpen(), true)
+            onChanged(AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false), true)
         }
     }
 
@@ -160,22 +167,22 @@ class DanmuSettingDialog(
         val sizeText = findViewById<TextView>(uiR.id.size)
         val sizeAdd = findViewById<TextView>(uiR.id.sizeAdd)
         val sizeSub = findViewById<TextView>(uiR.id.sizeSub)
-        var size = sizes.indexOf(HawkUtils.getDanmuSizeScale()) + 1
+        var size = sizes.indexOf(AppPreferencesHolder.getFloat(AppConstants.DANMU_SIZE_SCALE, 1.0f)) + 1
         if (size !in 1..sizes.size) size = 1
         sizeText.text = context.getString(uiR.string.danmu_size_fmt, size)
         sizeAdd.setOnClickListener {
             if (size >= sizes.size) return@setOnClickListener
             size++
-            HawkUtils.setDanmuSizeScale(sizes[size - 1])
+            AppPreferencesHolder.putFloatSync(AppConstants.DANMU_SIZE_SCALE, sizes[size - 1])
             sizeText.text = context.getString(uiR.string.danmu_size_fmt, size)
-            onChanged(HawkUtils.getDanmuOpen(), false)
+            onChanged(AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false), false)
         }
         sizeSub.setOnClickListener {
             if (size <= 1) return@setOnClickListener
             size--
-            HawkUtils.setDanmuSizeScale(sizes[size - 1])
+            AppPreferencesHolder.putFloatSync(AppConstants.DANMU_SIZE_SCALE, sizes[size - 1])
             sizeText.text = context.getString(uiR.string.danmu_size_fmt, size)
-            onChanged(HawkUtils.getDanmuOpen(), false)
+            onChanged(AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false), false)
         }
     }
 
@@ -183,21 +190,21 @@ class DanmuSettingDialog(
         val lineText = findViewById<TextView>(uiR.id.line)
         val lineAdd = findViewById<TextView>(uiR.id.lineAdd)
         val lineSub = findViewById<TextView>(uiR.id.lineSub)
-        var line = HawkUtils.getDanmuMaxLine()
+        var line = AppPreferencesHolder.getInt(AppConstants.DANMU_MAX_LINE, 3)
         lineText.text = context.getString(uiR.string.danmu_lines_fmt, line)
         lineAdd.setOnClickListener {
             if (line >= 15) return@setOnClickListener
             line++
-            HawkUtils.setDanmuMaxLine(line)
+            AppPreferencesHolder.putIntSync(AppConstants.DANMU_MAX_LINE, line)
             lineText.text = context.getString(uiR.string.danmu_lines_fmt, line)
-            onChanged(HawkUtils.getDanmuOpen(), false)
+            onChanged(AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false), false)
         }
         lineSub.setOnClickListener {
             if (line <= 1) return@setOnClickListener
             line--
-            HawkUtils.setDanmuMaxLine(line)
+            AppPreferencesHolder.putIntSync(AppConstants.DANMU_MAX_LINE, line)
             lineText.text = context.getString(uiR.string.danmu_lines_fmt, line)
-            onChanged(HawkUtils.getDanmuOpen(), false)
+            onChanged(AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false), false)
         }
     }
 
@@ -206,21 +213,21 @@ class DanmuSettingDialog(
         val alphaAdd = findViewById<TextView>(uiR.id.alphaAdd)
         val alphaSub = findViewById<TextView>(uiR.id.alphaSub)
         val df = DecimalFormat("#.0")
-        var alpha = (df.format(HawkUtils.getDanmuAlpha()).toFloat() * 100).toInt()
+        var alpha = (df.format(AppPreferencesHolder.getFloat(AppConstants.DANMU_ALPHA, 90 / 100.0f)).toFloat() * 100).toInt()
         alphaText.text = "${alpha}%"
         alphaAdd.setOnClickListener {
             if (alpha >= 100) return@setOnClickListener
             alpha += 10
-            HawkUtils.setDanmuAlpha(alpha / 100.0f)
+            AppPreferencesHolder.putFloatSync(AppConstants.DANMU_ALPHA, alpha / 100.0f)
             alphaText.text = "${alpha}%"
-            onChanged(HawkUtils.getDanmuOpen(), false)
+            onChanged(AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false), false)
         }
         alphaSub.setOnClickListener {
             if (alpha <= 10) return@setOnClickListener
             alpha -= 10
-            HawkUtils.setDanmuAlpha(alpha / 100.0f)
+            AppPreferencesHolder.putFloatSync(AppConstants.DANMU_ALPHA, alpha / 100.0f)
             alphaText.text = "${alpha}%"
-            onChanged(HawkUtils.getDanmuOpen(), false)
+            onChanged(AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false), false)
         }
     }
 

@@ -7,7 +7,8 @@ import android.view.Window
 import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
-import com.tvbox.kotlin.core.common.util.HawkUtils
+import com.tvbox.kotlin.core.common.AppConstants
+import com.tvbox.kotlin.core.common.util.AppPreferencesHolder
 import com.tvbox.kotlin.core.ui.R as uiR
 
 /**
@@ -31,8 +32,11 @@ class DanmuApiDialog(
 
         val input = findViewById<EditText>(uiR.id.et_danmu_api)
         // 内置默认地址不展示，输入框留空；用户填写的内容才作为自定义地址
-        val current = HawkUtils.getDanmuApi()
-        if (current.trim().trimEnd('/') != HawkUtils.DEFAULT_DANMU_API) {
+        val current = AppPreferencesHolder
+            .getString(AppConstants.DANMU_API, AppConstants.DEFAULT_DANMU_API)
+            .trim()
+            .ifEmpty { AppConstants.DEFAULT_DANMU_API }
+        if (current.trimEnd('/') != AppConstants.DEFAULT_DANMU_API) {
             input.setText(current)
             input.setSelection(input.text.length)
         }
@@ -43,8 +47,8 @@ class DanmuApiDialog(
         }
         findViewById<View>(uiR.id.btn_danmu_api_cancel).setOnClickListener { dismiss() }
         findViewById<View>(uiR.id.btn_danmu_api_confirm).setOnClickListener {
-            val value = input.text.toString().trim().ifEmpty { HawkUtils.DEFAULT_DANMU_API }
-            HawkUtils.setDanmuApi(value)
+            val value = input.text.toString().trim().ifEmpty { AppConstants.DEFAULT_DANMU_API }
+            AppPreferencesHolder.putSync(AppConstants.DANMU_API, value)
             Toast.makeText(context, uiR.string.danmu_api_saved, Toast.LENGTH_SHORT).show()
             onSaved?.invoke(value)
             dismiss()
