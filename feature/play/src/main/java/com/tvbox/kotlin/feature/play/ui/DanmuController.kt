@@ -78,7 +78,7 @@ class DanmuController(private val host: PlayHost) {
 
     /**
      * 偶发卡住自愈：缓冲/切集时可能只执行了 pause 而漏掉 resume，
-     * 或弹幕时钟不再推进；视频仍在播放时按当前进度重新对齐并恢复渲染。
+     * 或弹幕时钟不再推进；视频仍在播放时按当前进度重新同步并恢复渲染。
      */
     private fun recoverDanmakuClockIfStalled() {
         val view = host.danmakuView ?: return

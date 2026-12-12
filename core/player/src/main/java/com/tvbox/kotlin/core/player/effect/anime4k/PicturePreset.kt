@@ -1,6 +1,6 @@
 package com.tvbox.kotlin.core.player.effect.anime4k
 
-/** 画面参数：色彩/色调/细节调节，对齐 AVBox 的 PictureProfile 语义 */
+/** 画面参数：色彩/色调/细节调节，语义对应 PictureProfile */
 data class PictureProfileSpec(
     val saturation: Float = 1f,
     val contrast: Float = 1f,
@@ -13,7 +13,7 @@ data class PictureProfileSpec(
 )
 
 /**
- * 画面预设：完整对齐 AVBox 的预设集合，Custom 表示用户自定义参数。
+ * 画面预设：覆盖常用画面风格，Custom 表示用户自定义参数。
  * 预设只调整画面参数（按帧读取），切换不重建效果链。
  */
 enum class PicturePreset(val label: String) {

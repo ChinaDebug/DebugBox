@@ -1,63 +1,82 @@
 package com.tvbox.kotlin.feature.play.ui
 
-import android.app.Dialog
 import android.content.Context
-import android.graphics.Color
-import android.os.Bundle
-import android.view.LayoutInflater
-import android.view.View
-import android.view.ViewGroup
-import android.widget.TextView
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
-import com.owen.tvrecyclerview.widget.TvRecyclerView
-import com.owen.tvrecyclerview.widget.V7GridLayoutManager
+import android.graphics.Color as AndroidColor
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.tvbox.kotlin.core.common.bean.VodInfo
+import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.ui.R as CoreUiR
-import com.tvbox.kotlin.core.ui.dialog.BaseDialog
-import com.tvbox.kotlin.feature.play.R
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisComposeDialog
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogButton
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogCard
+import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
 import java.util.Collections
 
 /**
- * 选集弹窗。
- *
- * - 顶部横排展示线路（VodSeriesFlag），点击切换剧集列表；
- * - 下方网格展示当前线路剧集，选中当前播放集高亮主题色；
- * - 倒序按钮反转剧集顺序；
- * - 点击剧集回调 [onEpisodeSelected]，参数为 (flag, episodeIndex)。
- *
- * 数据由外部传入 [VodInfo] 快照，弹窗内部不修改原始数据。
+ * 选集弹窗（Compose 版）：
+ * - 顶部横排线路，点击切换剧集列表；
+ * - 下方 6 列剧集网格，当前播放集高亮；
+ * - 倒序按钮反转剧集顺序；点击剧集回调 (flag, episodeIndex)。
+ * 尺寸同 dialog_play_episode（vs_1200 x vs_700）。
  */
 class PlayEpisodeDialog(
     context: Context,
     private val vodInfo: VodInfo,
     private val currentFlag: String?,
-    private val currentEpisodeIndex: Int
-) : BaseDialog(context, CoreUiR.style.CustomDialogStyle) {
+    private val currentEpisodeIndex: Int,
+) : PolarisComposeDialog(context) {
 
-    /** 选集回调，参数：剧集索引 */
     private var episodeSelectedListener: ((flag: String, episodeIndex: Int) -> Unit)? = null
-
-    /** 倒序回调，Activity 用于同步 VodInfo 状态 */
     private var reverseListener: (() -> Unit)? = null
+    private var themeColor: Int = AndroidColor.WHITE
 
-    /** 主题色，由 Activity 注入 */
-    private var themeColor: Int = Color.WHITE
+    private var displayFlag by mutableStateOf(currentFlag ?: "")
+    private val displaySeries = mutableStateListOf<VodInfo.VodSeries>()
+    private val indexMapping = mutableStateListOf<Int>()
+    private var selectedEpisodeIndex by mutableIntStateOf(currentEpisodeIndex)
 
-    /** 当前展示的线路名 */
-    private var displayFlag: String = currentFlag ?: ""
-
-    /** 当前剧集列表（可被倒序） */
-    private val displaySeries = ArrayList<VodInfo.VodSeries>()
-
-    /** 当前选中的剧集索引（基于 displaySeries） */
-    private var selectedEpisodeIndex: Int = currentEpisodeIndex
-
-    /** 剧集索引到原 seriesMap 位置的映射，用于倒序时还原真实索引 */
-    private val indexMapping = ArrayList<Int>()
-
-    private lateinit var flagAdapter: FlagAdapter
-    private lateinit var seriesAdapter: SeriesAdapter
+    private val flags: List<VodInfo.VodSeriesFlag> = vodInfo.seriesFlags ?: emptyList()
 
     fun setThemeColor(color: Int): PlayEpisodeDialog {
         themeColor = color
@@ -74,210 +93,219 @@ class PlayEpisodeDialog(
         return this
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContentView(R.layout.dialog_play_episode)
+    init {
+        if (displayFlag.isEmpty()) displayFlag = flags.firstOrNull()?.name ?: ""
+        refreshSeries(displayFlag)
 
-        findViewById<TextView>(R.id.tvTitle).apply {
-            text = vodInfo.name ?: "选集"
-            setTextColor(themeColor)
-        }
-
-        findViewById<View>(R.id.btnClose).setOnClickListener { dismiss() }
-        findViewById<View>(R.id.btnReverse).setOnClickListener { handleReverse() }
-
-        flagAdapter = FlagAdapter().apply {
-            setData(vodInfo.seriesFlags ?: emptyList(), displayFlag)
-            onFlagClick = { flag -> switchFlag(flag) }
-        }
-        findViewById<TvRecyclerView>(R.id.rvFlag).apply {
-            layoutManager = LinearLayoutManager(context, LinearLayoutManager.HORIZONTAL, false)
-            adapter = flagAdapter
-        }
-
-        seriesAdapter = SeriesAdapter().apply {
-            onEpisodeClick = { displayIndex -> handleEpisodeClick(displayIndex) }
-        }
-        findViewById<TvRecyclerView>(R.id.rvSeries).apply {
-            layoutManager = V7GridLayoutManager(context, GRID_SPAN_COUNT)
-            adapter = seriesAdapter
-        }
-
-        if (displayFlag.isEmpty()) {
-            vodInfo.seriesFlags?.firstOrNull()?.name?.let { switchFlag(it) }
-        } else {
-            refreshSeriesList()
+        setDialogContent { close ->
+            val accent = if (themeColor == AndroidColor.WHITE) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                Color(themeColor)
+            }
+            val gridState = rememberLazyGridState()
+            val selectedRequester = remember { FocusRequester() }
+            LaunchedEffect(displayFlag, selectedEpisodeIndex) {
+                if (displaySeries.isNotEmpty()) {
+                    runCatching { gridState.scrollToItem(selectedEpisodeIndex) }
+                    withFrameNanos { }
+                    runCatching { selectedRequester.requestFocus() }
+                }
+            }
+            // 竖屏屏幕窄，6 列会把长集名压成省略号，减少到 4 列
+            val configuration = LocalConfiguration.current
+            val spanCount = if (configuration.screenWidthDp < configuration.screenHeightDp) {
+                PORTRAIT_SPAN_COUNT
+            } else {
+                GRID_SPAN_COUNT
+            }
+            PolarisDialogCard(maxWidth = polarisVs(1200), contentPadding = polarisVs(30)) {
+                Column(Modifier.fillMaxWidth().height(polarisVs(620))) {
+                    // 标题栏：标题居中，倒序/关闭固定在右侧
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = vodInfo.name ?: "选集",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = polarisVs(310)),
+                        )
+                        Row(
+                            modifier = Modifier.align(Alignment.CenterEnd),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            PolarisDialogButton(
+                                text = stringResource(CoreUiR.string.det_sort_reverse),
+                                modifier = Modifier.width(polarisVs(150)),
+                            ) { handleReverse() }
+                            Spacer(Modifier.width(polarisVs(15)))
+                            PolarisDialogButton(
+                                text = stringResource(CoreUiR.string.vod_sub_close),
+                                modifier = Modifier.width(polarisVs(130)),
+                            ) { close() }
+                        }
+                    }
+                    Spacer(Modifier.height(polarisVs(10)))
+                    // 线路横排
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(polarisVs(10)),
+                    ) {
+                        items(flags) { flag ->
+                            val name = flag.name ?: ""
+                            FlagChip(
+                                text = name,
+                                selected = name == displayFlag,
+                                accent = accent,
+                            ) { switchFlag(name) }
+                        }
+                    }
+                    Spacer(Modifier.height(polarisVs(10)))
+                    // 剧集网格：竖屏窄屏减少列数，避免「第xx集」这类集名被省略
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(spanCount),
+                        state = gridState,
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(polarisVs(10)),
+                        verticalArrangement = Arrangement.spacedBy(polarisVs(10)),
+                    ) {
+                        itemsIndexed(displaySeries) { index, series ->
+                            EpisodeCell(
+                                text = series.name ?: "",
+                                selected = index == selectedEpisodeIndex,
+                                accent = accent,
+                                focusRequester = if (index == selectedEpisodeIndex) {
+                                    selectedRequester
+                                } else null,
+                            ) { handleEpisodeClick(index, close) }
+                        }
+                    }
+                }
+            }
         }
     }
 
     /** 切换线路并刷新剧集列表 */
     private fun switchFlag(flag: String) {
         displayFlag = flag
-        refreshSeriesList()
-        flagAdapter.setSelected(flag)
+        refreshSeries(flag)
     }
 
     /** 重新构建 displaySeries 与索引映射，保留原始顺序 */
-    private fun refreshSeriesList() {
+    private fun refreshSeries(flag: String) {
         displaySeries.clear()
         indexMapping.clear()
-        val original = vodInfo.seriesMap?.get(displayFlag) ?: emptyList()
+        val original = vodInfo.seriesMap?.get(flag) ?: emptyList()
         original.forEachIndexed { index, series ->
             displaySeries.add(series)
             indexMapping.add(index)
         }
-        selectedEpisodeIndex = if (displayFlag == currentFlag) currentEpisodeIndex else 0
+        selectedEpisodeIndex = if (flag == currentFlag) currentEpisodeIndex else 0
         if (selectedEpisodeIndex >= displaySeries.size) selectedEpisodeIndex = 0
-        seriesAdapter.setData(displaySeries, selectedEpisodeIndex, themeColor)
-        // 滚动到当前选中位置
-        if (selectedEpisodeIndex > 0) {
-            findViewById<TvRecyclerView>(R.id.rvSeries).scrollToPosition(selectedEpisodeIndex)
-        }
     }
 
-    /** 倒序处理：交换 displaySeries 与 indexMapping */
+    /** 倒序：交换 displaySeries 与 indexMapping，并重新计算选中位置 */
     private fun handleReverse() {
         Collections.reverse(displaySeries)
         Collections.reverse(indexMapping)
-        // 重新计算选中位置
         val originalIndex = if (displayFlag == currentFlag) currentEpisodeIndex else -1
         selectedEpisodeIndex = if (originalIndex >= 0) {
             indexMapping.indexOf(originalIndex).let { if (it >= 0) it else 0 }
-        } else 0
-        seriesAdapter.setData(displaySeries, selectedEpisodeIndex, themeColor)
+        } else {
+            0
+        }
         reverseListener?.invoke()
     }
 
     /** 选中剧集，回调真实索引 */
-    private fun handleEpisodeClick(displayIndex: Int) {
+    private fun handleEpisodeClick(displayIndex: Int, close: () -> Unit) {
         if (displayIndex < 0 || displayIndex >= indexMapping.size) return
         val realIndex = indexMapping[displayIndex]
         selectedEpisodeIndex = displayIndex
-        seriesAdapter.setSelected(displayIndex)
         episodeSelectedListener?.invoke(displayFlag, realIndex)
-        dismiss()
+        close()
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun FlagChip(text: String, selected: Boolean, accent: Color, onClick: () -> Unit) {
+        val shape = RoundedCornerShape(10.dp)
+        var focused by remember { mutableStateOf(false) }
+        // 选中只换背景/文字色，聚焦只保留一层白描边，避免红框+白框叠加
+        val background = when {
+            focused -> accent.copy(alpha = 0.35f)
+            selected -> accent.copy(alpha = 0.20f)
+            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+        }
+        Box(
+            modifier = Modifier
+                .height(polarisVs(50))
+                .clip(shape)
+                .background(background, shape)
+                .onFocusChanged { focused = it.isFocused }
+                .polarisFocus(shape = shape, scale = 1.0f, onClick = onClick)
+                .padding(horizontal = polarisVs(20)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (selected) accent else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun EpisodeCell(
+        text: String,
+        selected: Boolean,
+        accent: Color,
+        focusRequester: FocusRequester?,
+        onClick: () -> Unit,
+    ) {
+        val shape = RoundedCornerShape(8.dp)
+        var focused by remember { mutableStateOf(false) }
+        val background = when {
+            focused -> accent.copy(alpha = 0.35f)
+            selected -> accent
+            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+        }
+        val contentColor = if (selected) Color.White else MaterialTheme.colorScheme.onSurface
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = polarisVs(50))
+                .clip(shape)
+                .background(background, shape)
+                .onFocusChanged { focused = it.isFocused }
+                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                .polarisFocus(shape = shape, scale = 1.0f, onClick = onClick)
+                .padding(horizontal = polarisVs(10)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                color = contentColor,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 
     private companion object {
         const val GRID_SPAN_COUNT = 6
-    }
-
-    // ------------------------------------------------------------------
-    // 线路适配器
-    // ------------------------------------------------------------------
-
-    private inner class FlagAdapter : RecyclerView.Adapter<FlagAdapter.FlagHolder>() {
-        private val flags = ArrayList<VodInfo.VodSeriesFlag>()
-        private var selected: String = ""
-
-        fun setData(list: List<VodInfo.VodSeriesFlag>, selected: String) {
-            flags.clear()
-            flags.addAll(list)
-            this.selected = selected
-            notifyDataSetChanged()
-        }
-
-        fun setSelected(flag: String) {
-            selected = flag
-            notifyDataSetChanged()
-        }
-
-        var onFlagClick: ((String) -> Unit)? = null
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): FlagHolder {
-            val view = LayoutInflater.from(parent.context)
-                .inflate(R.layout.item_play_episode_flag, parent, false)
-            return FlagHolder(view)
-        }
-
-        override fun onBindViewHolder(holder: FlagHolder, position: Int) {
-            holder.bind(flags[position], selected == flags[position].name, themeColor)
-        }
-
-        override fun getItemCount(): Int = flags.size
-
-        inner class FlagHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
-            private val tvFlag: TextView = itemView.findViewById(R.id.tvFlag)
-            fun bind(flag: VodInfo.VodSeriesFlag, selected: Boolean, themeColor: Int) {
-                tvFlag.text = flag.name
-                // 聚焦时背景为主题色，文字统一白色保证对比；未聚焦时选中项用主题色
-                val applyColor = { focused: Boolean ->
-                    tvFlag.setTextColor(if (focused) Color.WHITE else if (selected) themeColor else Color.WHITE)
-                }
-                applyColor(itemView.isFocused)
-                itemView.setOnFocusChangeListener { v, hasFocus ->
-                    // 转发给宿主 TvRecyclerView，保持其焦点态（选中边框/onItemSelected）同步
-                    (itemView.parent as? TvRecyclerView)?.onFocusChange(itemView, hasFocus)
-                    applyColor(hasFocus)
-                }
-                itemView.setOnClickListener {
-                    val pos = bindingAdapterPosition
-                    if (pos < 0 || pos >= flags.size) return@setOnClickListener
-                    val name = flags[pos].name ?: return@setOnClickListener
-                    onFlagClick?.invoke(name)
-                }
-            }
-        }
-    }
-
-    // ------------------------------------------------------------------
-    // 剧集适配器
-    // ------------------------------------------------------------------
-
-    private inner class SeriesAdapter : RecyclerView.Adapter<SeriesAdapter.SeriesHolder>() {
-        private val episodes = ArrayList<VodInfo.VodSeries>()
-        private var selectedIndex: Int = -1
-        private var themeColor: Int = Color.WHITE
-
-        var onEpisodeClick: ((Int) -> Unit)? = null
-
-        fun setData(list: List<VodInfo.VodSeries>, selectedIndex: Int, themeColor: Int) {
-            episodes.clear()
-            episodes.addAll(list)
-            this.selectedIndex = selectedIndex
-            this.themeColor = themeColor
-            notifyDataSetChanged()
-        }
-
-        fun setSelected(index: Int) {
-            val old = selectedIndex
-            selectedIndex = index
-            if (old >= 0) notifyItemChanged(old)
-            if (index >= 0) notifyItemChanged(index)
-        }
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): SeriesHolder {
-            val view = LayoutInflater.from(parent.context)
-                .inflate(R.layout.item_play_episode, parent, false)
-            return SeriesHolder(view)
-        }
-
-        override fun onBindViewHolder(holder: SeriesHolder, position: Int) {
-            holder.bind(episodes[position], position == selectedIndex, themeColor)
-        }
-
-        override fun getItemCount(): Int = episodes.size
-
-        inner class SeriesHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
-            private val tvEpisode: TextView = itemView.findViewById(R.id.tvEpisode)
-            fun bind(series: VodInfo.VodSeries, selected: Boolean, themeColor: Int) {
-                tvEpisode.text = series.name
-                // 聚焦时背景为主题色，文字统一白色保证对比；未聚焦时选中项用主题色
-                val applyColor = { focused: Boolean ->
-                    tvEpisode.setTextColor(if (focused) Color.WHITE else if (selected) themeColor else Color.WHITE)
-                }
-                applyColor(itemView.isFocused)
-                itemView.setOnFocusChangeListener { v, hasFocus ->
-                    // 转发给宿主 TvRecyclerView，保持其焦点态（选中边框/onItemSelected）同步
-                    (itemView.parent as? TvRecyclerView)?.onFocusChange(itemView, hasFocus)
-                    applyColor(hasFocus)
-                }
-                itemView.setOnClickListener {
-                    val pos = bindingAdapterPosition
-                    if (pos < 0 || pos >= episodes.size) return@setOnClickListener
-                    onEpisodeClick?.invoke(pos)
-                }
-            }
-        }
+        const val PORTRAIT_SPAN_COUNT = 4
     }
 }

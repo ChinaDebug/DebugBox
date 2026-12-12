@@ -76,7 +76,7 @@ class AppDataManager internal constructor(
     /**
      * 恢复数据库，覆盖当前数据库文件。
      * 恢复前校验备份文件可正常打开且版本不高于当前版本：旧版本备份由 Room 自动迁移，
-     * 新版本备份（无法降级）与损坏文件会被拒绝，避免启动崩溃。
+     * 版本高于当前版本的备份（无法降级）与损坏文件会被拒绝，避免启动崩溃。
      */
     @Throws(IOException::class)
     fun restore(path: File): Boolean {
@@ -102,7 +102,7 @@ class AppDataManager internal constructor(
      * 校验备份数据库文件：可正常打开且 schema 版本（user_version）不高于当前版本。
      * - 版本等于当前：直接恢复；
      * - 版本低于当前（旧版 App 备份）：恢复后由 Room 迁移链自动升级，数据保留；
-     * - 版本高于当前（新版备份恢复到旧版 App）或文件损坏：拒绝，避免崩溃。
+     * - 版本高于当前（较高版本备份恢复到旧版 App）或文件损坏：拒绝，避免崩溃。
      */
     fun isBackupCompatible(path: File): Boolean {
         if (!path.exists()) return false
@@ -236,7 +236,7 @@ class AppDataManager internal constructor(
                 var found = false
                 while (statement.step()) {
                     // PRAGMA table_info 第 2 列（下标 1）为列名
-                    if (statement.getText(1)?.equals(column, ignoreCase = true) == true) {
+                    if (statement.getText(1).equals(column, ignoreCase = true)) {
                         found = true
                         break
                     }

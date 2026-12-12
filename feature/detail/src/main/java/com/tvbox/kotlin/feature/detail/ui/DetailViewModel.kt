@@ -262,7 +262,7 @@ class DetailViewModel @Inject constructor(
         info.playEpisodeIndex = absoluteIndex
         info.updatePlayPositionFromEpisodeIndex()
         _selectedEpisode.value = absoluteIndex
-        // 换集立即写历史，对齐控制栏切集（进程被杀不丢）
+        // 换集立即写历史，与控制栏切集逻辑一致（进程被杀不丢）
         saveHistory()
         triggerPlay(info, absoluteIndex)
     }
@@ -414,8 +414,8 @@ class DetailViewModel @Inject constructor(
         for (bean in list) {
             val obj = JSONObject()
             obj.put("name", bean.name ?: "")
-            obj.put("url", bean.getUrl() ?: "")
-            obj.put("ext", bean.ext ?: "")
+            obj.put("url", bean.getUrl())
+            obj.put("ext", bean.ext)
             obj.put("type", bean.type)
             obj.put("isDefault", bean.isDefault())
             array.put(obj)
@@ -445,7 +445,7 @@ class DetailViewModel @Inject constructor(
         sources.add(0, home)
         val searchSources = sources.filter { bean ->
             bean.isSearchable() && bean.isQuickSearch() &&
-                (checkedSources == null || checkedSources.containsKey(bean.key))
+                (checkedSources == null || checkedSources[bean.key] == "1")
         }
         if (searchSources.isEmpty()) {
             toast("没有可搜索的站点")

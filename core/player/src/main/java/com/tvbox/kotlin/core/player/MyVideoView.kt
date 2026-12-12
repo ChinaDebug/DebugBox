@@ -95,6 +95,18 @@ class MyVideoView @JvmOverloads constructor(
     /** 渲染类型（[PlayerConstants.RENDER_SURFACE]/[PlayerConstants.RENDER_TEXTURE]） */
     private var renderType: Int = PlayerConstants.RENDER_SURFACE
 
+    /**
+     * 预览小窗模式：强制使用纹理渲染层。
+     * SurfaceView 在独立窗口层渲染，不受宿主圆角裁剪约束（小窗会出现锯齿与边缘黑线），
+     * 详情页预览时置 true，外部（播放设置）再调用 [setRenderType] 也会被强制为纹理层。
+     */
+    var previewWindowMode: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            setRenderType(if (value) PlayerConstants.RENDER_TEXTURE else PlayerConstants.RENDER_SURFACE)
+        }
+
     /** 渲染宿主：承载按比例缩放的画面层 */
     private val renderHost: FrameLayout
 
@@ -232,9 +244,10 @@ class MyVideoView @JvmOverloads constructor(
         ratioLayout.requestLayout()
     }
 
-    /** 设置渲染类型（Surface/Texture），切换时重建画面层 */
+    /** 设置渲染类型（Surface/Texture），切换时重建画面层；预览小窗模式强制纹理层 */
     fun setRenderType(type: Int) {
-        val normalized = if (type == PlayerConstants.RENDER_SURFACE) {
+        val desired = if (previewWindowMode) PlayerConstants.RENDER_TEXTURE else type
+        val normalized = if (desired == PlayerConstants.RENDER_SURFACE) {
             PlayerConstants.RENDER_SURFACE
         } else {
             PlayerConstants.RENDER_TEXTURE
@@ -335,7 +348,7 @@ class MyVideoView @JvmOverloads constructor(
                 setPlayState(PlayerConstants.STATE_PAUSED)
             }
             // 投屏等外部直接控制内核时不会走 pause()/resume()，这里按内核播放状态同步弹幕时钟与渲染，
-            // 恢复时按视频位置重新对齐，避免弹幕停在暂停点或持续走钟导致错位
+            // 恢复时按视频位置重新同步，避免弹幕停在暂停点或持续走钟导致错位
             refreshDanmuClock()
             if (haveDanmu()) {
                 if (isPlaying) {
@@ -364,7 +377,9 @@ class MyVideoView @JvmOverloads constructor(
             if (videoSize.width > 0 && videoSize.height > 0 && audioOnly) {
                 setAudioMode(false)
             }
-            onVideoSizeChangedListener?.invoke(videoSize.width, videoSize.height)
+            // 以兜底后的有效尺寸通知宿主，避免解码器上报 0x0 时标签为空
+            val effective = this@MyVideoView.videoSize
+            onVideoSizeChangedListener?.invoke(effective?.getOrNull(0) ?: 0, effective?.getOrNull(1) ?: 0)
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -476,7 +491,7 @@ class MyVideoView @JvmOverloads constructor(
         setPlayState(PlayerConstants.STATE_PLAYING)
         refreshDanmuClock()
         if (haveDanmu()) {
-            // 暂停期间弹幕时钟已停走，恢复时必须按视频位置重新对齐，否则投屏暂停后弹幕会卡住/错位
+            // 暂停期间弹幕时钟已停走，恢复时必须按视频位置重新同步，否则投屏暂停后弹幕会卡住/错位
             danmuView?.resume()
             danmuView?.seekTo(currentPosition)
             refreshDanmuClock()
@@ -532,12 +547,21 @@ class MyVideoView @JvmOverloads constructor(
     /** 是否正在播放 */
     val isPlaying: Boolean get() = exoPlayer?.isPlaying ?: false
 
-    /** 视频尺寸 [宽, 高]，未就绪返回 null */
+    /**
+     * 视频尺寸 [宽, 高]，未就绪返回 null。
+     * 部分设备解码器上报的 VideoSize 宽高为 0，此时回退到视频轨 Format 的宽高。
+     */
     val videoSize: IntArray?
         get() {
-            val size = exoPlayer?.videoSize ?: return null
-            return if (size.width > 0 && size.height > 0) {
-                intArrayOf(size.width, size.height)
+            val size = exoPlayer?.videoSize
+            if (size != null && size.width > 0 && size.height > 0) {
+                return intArrayOf(size.width, size.height)
+            }
+            val format = exoPlayer?.currentTracks?.groups
+                ?.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.length > 0 }
+                ?.getTrackFormat(0)
+            return if (format != null && format.width > 0 && format.height > 0) {
+                intArrayOf(format.width, format.height)
             } else {
                 null
             }
@@ -556,7 +580,7 @@ class MyVideoView @JvmOverloads constructor(
 
     fun getSpeed(): Float = mSpeed
 
-    /** 设置画面缩放类型，取值参考 [PlayerConstants.SCREEN_SCALE_*] */
+    /** 设置画面缩放类型，取值见 [PlayerConstants.SCREEN_SCALE_*] */
     fun setScreenScaleType(scale: Int) {
         when (scale) {
             PlayerConstants.SCREEN_SCALE_16_9 -> {

@@ -217,7 +217,7 @@ class ApiConfig @Inject constructor(
                     .build()
                 return okHttpHelper.http11Client().newCall(request).execute().use { response ->
                     if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-                    var result = response.body?.string().orEmpty()
+                    var result = response.body.string()
                     if (result.isBlank()) throw IOException("empty config response")
                     result = findResult(result, configKey)
                     if (apiUrl.startsWith("clan")) {
@@ -273,10 +273,6 @@ class ApiConfig @Inject constructor(
                     .build()
                 okHttpHelper.client().newCall(request).execute().use { response ->
                     val body = response.body
-                    if (body == null) {
-                        callback.error(context.getString(R.string.config_err_net_jar_empty))
-                        return@launch
-                    }
                     cache.parentFile?.mkdirs()
                     if (cache.exists()) cache.delete()
                     FileOutputStream(cache).use { fos ->
@@ -1444,6 +1440,9 @@ class ApiConfig @Inject constructor(
         try {
             clearLoader()
             File(context.filesDir, "csp").takeIf { it.exists() }?.deleteRecursively()
+            // 站点级 jar 已迁移到 filesDir/jar，清理缓存时一并删除，避免换源后仍沿用旧 jar
+            File(context.filesDir, "jar").takeIf { it.exists() }?.deleteRecursively()
+            File(context.cacheDir, "jar").takeIf { it.exists() }?.deleteRecursively()
             File(context.cacheDir, "catvod_csp").takeIf { it.exists() }?.deleteRecursively()
             File(context.cacheDir, "catvod_jsapi").takeIf { it.exists() }?.deleteRecursively()
             File(context.cacheDir, "okhttp").takeIf { it.exists() }?.deleteRecursively()

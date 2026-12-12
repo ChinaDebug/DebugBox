@@ -74,7 +74,7 @@ enum class Anime4kTier(
  */
 object Anime4kSettings {
 
-    /** 默认锐度：与 AVBox 一致默认开启细节锐化，取画面调节滑杆上限（0~0.8） */
+    /** 默认锐度：默认开启细节锐化，取画面调节滑杆上限（0~0.8） */
     const val DEFAULT_SHARPEN = 0.8f
     const val DEFAULT_SATURATION = 1f
     const val DEFAULT_CONTRAST = 1f
@@ -298,7 +298,7 @@ object Anime4kStatus {
         if (player == null) return softwareVideoActive()
         for (index in 0 until player.rendererCount) {
             if (player.getRendererType(index) != C.TRACK_TYPE_VIDEO) continue
-            val renderer = player.getRenderer(index) ?: continue
+            val renderer = player.getRenderer(index)
             // 软解优先模式下硬解渲染器同样在列表里，只认当前被分配了轨道的那个
             if (renderer.getState() != Renderer.STATE_DISABLED) {
                 return renderer is ExperimentalFfmpegVideoRenderer

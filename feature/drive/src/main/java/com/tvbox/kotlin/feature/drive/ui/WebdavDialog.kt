@@ -1,71 +1,99 @@
 package com.tvbox.kotlin.feature.drive.ui
 
 import android.content.Context
-import android.os.Bundle
-import android.view.View
-import android.widget.EditText
 import android.widget.Toast
+import androidx.compose.runtime.mutableStateOf
 import com.tvbox.kotlin.core.common.util.StorageDriveType
 import com.tvbox.kotlin.core.ui.R as uiR
-import com.tvbox.kotlin.core.ui.dialog.BaseDialog
-import com.tvbox.kotlin.feature.drive.R
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisComposeDialog
 import org.json.JSONObject
 
 /**
- * WebDAV 网盘配置弹窗（WebdavDialog）。
+ * WebDAV 网盘配置弹窗（Compose 版）。
  *
  * 字段：空间名称 / WebDAV 地址 / 初始路径 / 用户名 / 密码。
  * 确认后回调 [onConfirm]，参数为 (name, type, configJson)，configJson 为
  * {"url":"...","initPath":"...","username":"...","password":"..."}。
  */
-class WebdavDialog(
-    context: Context
-) : BaseDialog(context) {
+class WebdavDialog(context: Context) : PolarisComposeDialog(context) {
 
     private var onConfirm: ((name: String, type: StorageDriveType.TYPE, configJson: String) -> Unit)? = null
+
+    private val nameState = mutableStateOf("")
+    private val urlState = mutableStateOf("")
+    private val initPathState = mutableStateOf("")
+    private val usernameState = mutableStateOf("")
+    private val passwordState = mutableStateOf("")
 
     fun onConfirm(listener: (name: String, type: StorageDriveType.TYPE, configJson: String) -> Unit): WebdavDialog {
         onConfirm = listener
         return this
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContentView(R.layout.dialog_webdav)
-
-        val etName = findViewById<EditText>(R.id.etName)
-        val etUrl = findViewById<EditText>(R.id.etUrl)
-        val etInitPath = findViewById<EditText>(R.id.etInitPath)
-        val etUsername = findViewById<EditText>(R.id.etUsername)
-        val etPassword = findViewById<EditText>(R.id.etPassword)
-
-        etName.isFocusableInTouchMode = true
-        etName.requestFocus()
-
-        findViewById<View>(R.id.btnConfirm).setOnClickListener {
-            val name = etName.text.toString().trim()
-            if (name.isEmpty()) {
-                Toast.makeText(context, context.getString(uiR.string.toast_drive_name_required), Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            var url = etUrl.text.toString().trim()
-            if (url.isEmpty()) {
-                Toast.makeText(context, context.getString(uiR.string.toast_webdav_addr_required), Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            if (!url.endsWith("/")) url += "/"
-            val config = JSONObject()
-            config.put("url", url)
-            val initPath = normalizeInitPath(etInitPath.text.toString().trim())
-            config.put("initPath", initPath)
-            val username = etUsername.text.toString().trim()
-            val password = etPassword.text.toString().trim()
-            config.put("username", username)
-            config.put("password", password)
-            onConfirm?.invoke(name, StorageDriveType.TYPE.WEBDAV, config.toString())
-            dismiss()
+    init {
+        setDialogContent { close ->
+            DriveFormContent(
+                fields = listOf(
+                    context.getString(uiR.string.drive_space_name) to
+                        context.getString(uiR.string.drive_space_name),
+                    context.getString(uiR.string.drive_webdav_addr) to
+                        context.getString(uiR.string.drive_webdav_addr),
+                    context.getString(uiR.string.drive_init_path) to
+                        context.getString(uiR.string.drive_init_path),
+                    context.getString(uiR.string.drive_username) to
+                        context.getString(uiR.string.drive_username),
+                    context.getString(uiR.string.drive_password) to
+                        context.getString(uiR.string.drive_password),
+                ),
+                values = listOf(
+                    nameState.value,
+                    urlState.value,
+                    initPathState.value,
+                    usernameState.value,
+                    passwordState.value,
+                ),
+                onValueChange = { index, value ->
+                    when (index) {
+                        0 -> nameState.value = value
+                        1 -> urlState.value = value
+                        2 -> initPathState.value = value
+                        3 -> usernameState.value = value
+                        4 -> passwordState.value = value
+                    }
+                },
+                onConfirm = { submit(close) },
+                onCancel = { close() },
+            )
         }
-        findViewById<View>(R.id.btnCancel).setOnClickListener { dismiss() }
+    }
+
+    private fun submit(close: () -> Unit) {
+        val name = nameState.value.trim()
+        if (name.isEmpty()) {
+            Toast.makeText(
+                context,
+                context.getString(uiR.string.toast_drive_name_required),
+                Toast.LENGTH_SHORT,
+            ).show()
+            return
+        }
+        var url = urlState.value.trim()
+        if (url.isEmpty()) {
+            Toast.makeText(
+                context,
+                context.getString(uiR.string.toast_webdav_addr_required),
+                Toast.LENGTH_SHORT,
+            ).show()
+            return
+        }
+        if (!url.endsWith("/")) url += "/"
+        val config = JSONObject()
+        config.put("url", url)
+        config.put("initPath", normalizeInitPath(initPathState.value.trim()))
+        config.put("username", usernameState.value.trim())
+        config.put("password", passwordState.value.trim())
+        onConfirm?.invoke(name, StorageDriveType.TYPE.WEBDAV, config.toString())
+        close()
     }
 
     private fun normalizeInitPath(path: String): String {

@@ -33,6 +33,7 @@ include(":engine:pyramid")
 
 // 核心模块组（业务基础能力，被 feature 单向依赖，模块间通过契约接口通信）
 include(":core:common")
+include(":core:design")
 include(":core:ui")
 include(":core:network")
 include(":core:data")

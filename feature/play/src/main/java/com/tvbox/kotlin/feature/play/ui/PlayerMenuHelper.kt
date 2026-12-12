@@ -26,27 +26,6 @@ import com.tvbox.kotlin.core.ui.dialog.SelectDialog
  */
 object PlayerMenuHelper {
 
-    /** 显示屏显设置多选菜单：勾选即时生效并持久化，菜单保持打开由返回键关闭 */
-    fun showScreenDisplayMenu(
-        context: Context,
-        controller: PlayerVodControlView
-    ): PlayerPopupMenu? {
-        val anchor = controller.getScreenDisplayAnchor() ?: return null
-        val prefs = AppPreferences.getShared(context)
-        val selected = LinkedHashSet<Int>()
-        ScreenDisplaySettings.items.forEachIndexed { index, item ->
-            if (ScreenDisplaySettings.isEnabled(prefs, item)) selected.add(index)
-        }
-        controller.pauseAutoHide()
-        return PlayerPopupMenu.showMulti(
-            context, anchor, ScreenDisplaySettings.labels(context), selected,
-            context.resources.getDimensionPixelSize(CoreUiR.dimen.vs_180)
-        ) { position, nowSelected ->
-            ScreenDisplaySettings.setEnabled(prefs, ScreenDisplaySettings.items[position], nowSelected)
-            ScreenDisplaySettings.apply(context, controller)
-        }
-    }
-
     /** 从偏好读取屏显配置并应用到控制器右上角容器 */
     fun applyScreenDisplay(context: Context, controller: PlayerVodControlView) {
         ScreenDisplaySettings.apply(context, controller)

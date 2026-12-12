@@ -5,8 +5,8 @@
         <item name="colorPrimary">@color/color_32364E</item>
         <item name="colorPrimaryDark">@color/color_32364E_40</item>
         <item name="colorAccent">?attr/color_theme</item>
-        <!-- 兜底主题色，防止极端场景下未应用 7 套备选主题时 colorAccent 引用链断裂 -->
-        <item name="color_theme">#D81F26</item>
+        <!-- 默认主题色统一为奈飞红，与 Compose PolarisTheme 保持一致 -->
+        <item name="color_theme">#E50914</item>
     </style>
 
     <style name="AppTheme.NoActionBar">
@@ -29,13 +29,13 @@
 
     <!-- Alternative Themes -->
     <style name="NetfxTheme" parent="AppTheme.NoActionBar">
-        <item name="color_theme">#D81F26</item>
-        <item name="color_theme_80">#CCD81F26</item>
-        <item name="color_theme_70">#B3D81F26</item>
-        <item name="color_theme_60">#99D81F26</item>
-        <item name="color_theme_50">#80D81F26</item>
-        <item name="color_theme_40">#66D81F26</item>
-        <item name="color_theme_dark_70">#B38C1418</item>
+        <item name="color_theme">#E50914</item>
+        <item name="color_theme_80">#CCE50914</item>
+        <item name="color_theme_70">#B3E50914</item>
+        <item name="color_theme_60">#99E50914</item>
+        <item name="color_theme_50">#80E50914</item>
+        <item name="color_theme_40">#66E50914</item>
+        <item name="color_theme_dark_70">#B3900A0E</item>
     </style>
     <style name="DoraeTheme" parent="AppTheme.NoActionBar">
         <item name="color_theme">#18A2E7</item>
@@ -102,6 +102,10 @@
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowFullscreen">true</item>
+        <!-- 状态栏/导航栏透明：否则弹窗窗口会用默认深色在系统栏区域刷一条黑底 -->
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
     </style>
     <style name="CustomDialogStyleDim" parent="@android:style/Theme.Dialog">
         <item name="android:windowBackground">@android:color/transparent</item>
@@ -112,6 +116,25 @@
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowFullscreen">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+    </style>
+
+    <!-- Compose 弹窗：全屏透明窗口 + 背景变暗，内容完全由 Compose 主题绘制 -->
+    <style name="PolarisComposeDialogStyle" parent="@android:style/Theme.Dialog">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowFrame">@null</item>
+        <!-- 变暗由 Compose 遮罩绘制，窗口自身不再叠加系统 dim -->
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <!-- 状态栏/导航栏透明：否则弹窗窗口会用默认深色在系统栏区域刷一条黑底 -->
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
     </style>
 
     <!-- Volume / Brightness Bar -->

@@ -1,40 +1,41 @@
 package com.tvbox.kotlin.feature.collect.ui
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.view.View
-import android.view.animation.BounceInterpolator
+import android.util.TypedValue
 import android.widget.Toast
-import androidx.activity.OnBackPressedCallback
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import com.owen.tvrecyclerview.widget.TvRecyclerView
-import com.owen.tvrecyclerview.widget.V7GridLayoutManager
+import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.Color
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.tvbox.kotlin.core.common.AppConstants
+import com.tvbox.kotlin.core.common.LOG
+import com.tvbox.kotlin.core.common.util.AppPreferences
+import com.tvbox.kotlin.core.common.util.LocaleHelper
 import com.tvbox.kotlin.core.data.entity.VodCollect
+import com.tvbox.kotlin.core.design.theme.PolarisAccent
+import com.tvbox.kotlin.core.design.theme.PolarisTheme
+import com.tvbox.kotlin.core.design.window.ProvideWindowSize
 import com.tvbox.kotlin.core.ui.AppNavigator
-import com.tvbox.kotlin.core.ui.BaseBindingActivity
 import com.tvbox.kotlin.core.ui.SourceInfoProvider
-import com.tvbox.kotlin.core.ui.R as uiR
 import com.tvbox.kotlin.core.ui.dialog.ConfirmClearDialog
-import com.tvbox.kotlin.core.ui.pauseImagesOnScroll
-import com.tvbox.kotlin.feature.collect.databinding.ActivityCollectBinding
+import com.tvbox.kotlin.core.ui.R as uiR
+import com.tvbox.kotlin.feature.collect.ui.compose.CollectScreen
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/**
- * 收藏页：网格展示已收藏影片。
- *
- * - 删除模式：长按或点击右上角删除按钮切换，删除模式下点击条目即移除收藏；
- * - 清空按钮：弹出 [ConfirmClearDialog] 二次确认后清空全部收藏；
- * - 跳转详情：通过 [AppNavigator] 由 :app 注入实现，源失效则降级搜索。
- *
- * 列表使用 [TvRecyclerView] + [V7GridLayoutManager]，列数与首页一致为 5。
- */
+/** 收藏页入口（Compose）：删除模式、清空确认与详情跳转 */
 @AndroidEntryPoint
-class CollectActivity : BaseBindingActivity<ActivityCollectBinding>() {
-
-    override val layoutId = com.tvbox.kotlin.feature.collect.R.layout.activity_collect
-
-    private val viewModel: CollectViewModel by viewModels()
+class CollectActivity : AppCompatActivity() {
 
     @Inject
     lateinit var sourceInfoProvider: SourceInfoProvider
@@ -42,87 +43,55 @@ class CollectActivity : BaseBindingActivity<ActivityCollectBinding>() {
     @Inject
     lateinit var navigator: AppNavigator
 
-    private lateinit var adapter: CollectAdapter
+    private val viewModel: CollectViewModel by viewModels()
 
-    override fun initView(savedInstanceState: Bundle?) {
-        adapter = CollectAdapter(sourceInfoProvider)
-
-        with(binding.mGridView) {
-            setHasFixedSize(true)
-            layoutManager = V7GridLayoutManager(this@CollectActivity, SPAN_COUNT)
-            setAdapter(this@CollectActivity.adapter)
-            // 快速滚动时暂停图片加载，停止后恢复
-            pauseImagesOnScroll()
-            setOnInBorderKeyEventListener(object : TvRecyclerView.OnInBorderKeyEventListener {
-                override fun onInBorderKeyEvent(direction: Int, focused: View?): Boolean {
-                    if (direction == View.FOCUS_UP) {
-                        binding.tvDelete.isFocusable = true
-                        binding.tvClear.isFocusable = true
-                        binding.tvDelete.requestFocus()
-                    }
-                    return false
-                }
-            })
-            setOnItemListener(object : TvRecyclerView.OnItemListener {
-                override fun onItemPreSelected(
-                    parent: TvRecyclerView?,
-                    itemView: View?,
-                    position: Int
-                ) {
-                    itemView?.animate()?.scaleX(1.0f)?.scaleY(1.0f)
-                        ?.setDuration(300)?.setInterpolator(BounceInterpolator())?.start()
-                }
-
-                override fun onItemSelected(
-                    parent: TvRecyclerView?,
-                    itemView: View?,
-                    position: Int
-                ) {
-                    itemView?.animate()?.scaleX(1.1f)?.scaleY(1.1f)
-                        ?.setDuration(300)?.setInterpolator(BounceInterpolator())?.start()
-                }
-
-                override fun onItemClick(
-                    parent: TvRecyclerView?,
-                    itemView: View?,
-                    position: Int
-                ) {
-                }
-            })
+    override fun attachBaseContext(newBase: Context) {
+        val lang = try {
+            if (AppPreferences.getShared(newBase).getInt(AppConstants.HOME_LOCALE, 0) == 0) "zh" else "en"
+        } catch (_: Throwable) {
+            "zh"
         }
+        super.attachBaseContext(LocaleHelper.onAttach(newBase, lang))
+    }
 
-        adapter.setOnItemClickListener { item, position -> onItemClick(item, position) }
-        adapter.setOnItemLongClickListener { _, _ -> toggleDeleteMode() }
+    override fun onCreate(savedInstanceState: Bundle?) {
+        applyThemePreference()
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val accent = resolveAccentColor()
 
-        binding.tvDelete.setOnClickListener { toggleDeleteMode() }
-        binding.tvClear.setOnClickListener { showClearConfirm() }
+        setContent {
+            val list by viewModel.collectList.collectAsStateWithLifecycle()
+            val deleteMode by viewModel.deleteMode.collectAsStateWithLifecycle()
 
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (viewModel.deleteMode.value) {
-                    toggleDeleteMode()
-                } else {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
+            ProvideWindowSize {
+                PolarisTheme(accent = accent) {
+                    BackHandler {
+                        if (deleteMode) viewModel.toggleDeleteMode() else finish()
+                    }
+                    CollectScreen(
+                        list = list,
+                        deleteMode = deleteMode,
+                        onBack = ::finish,
+                        onToggleDelete = { viewModel.toggleDeleteMode() },
+                        onClear = ::showClearConfirm,
+                        onClick = ::onItemClick,
+                    )
                 }
             }
-        })
-    }
-
-    override fun initData() {
-        collectStarted(viewModel.collectList) { list -> adapter.setNewData(list) }
-        collectStarted(viewModel.deleteMode) { enabled ->
-            binding.tvDelTip.visibility = if (enabled) View.VISIBLE else View.GONE
-            adapter.setDeleteMode(enabled)
         }
-        collectStarted(viewModel.toast) { msg ->
-            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                viewModel.toast.collect { msg ->
+                    Toast.makeText(this@CollectActivity, msg, Toast.LENGTH_SHORT).show()
+                }
+            }
         }
     }
 
-    private fun onItemClick(item: VodCollect, position: Int) {
+    private fun onItemClick(item: VodCollect) {
         if (viewModel.deleteMode.value) {
-            adapter.remove(position)
             viewModel.deleteCollect(item.id)
             return
         }
@@ -133,10 +102,6 @@ class CollectActivity : BaseBindingActivity<ActivityCollectBinding>() {
         }
     }
 
-    private fun toggleDeleteMode() {
-        viewModel.toggleDeleteMode()
-    }
-
     private fun showClearConfirm() {
         ConfirmClearDialog(this)
             .title(getString(uiR.string.confirm_clear_all_collect))
@@ -144,7 +109,22 @@ class CollectActivity : BaseBindingActivity<ActivityCollectBinding>() {
             .show()
     }
 
-    private companion object {
-        const val SPAN_COUNT = 5
+    private fun resolveAccentColor(): Color {
+        val typedValue = TypedValue()
+        theme.resolveAttribute(uiR.attr.color_theme, typedValue, true)
+        return if (typedValue.type in TypedValue.TYPE_FIRST_COLOR_INT..TypedValue.TYPE_LAST_COLOR_INT) {
+            Color(typedValue.data)
+        } else {
+            PolarisAccent
+        }
+    }
+
+    private fun applyThemePreference() {
+        try {
+            // 主题样式固定为液态玻璃，不再按多主题偏好切换
+            setTheme(uiR.style.NetfxTheme)
+        } catch (e: Throwable) {
+            LOG.e("applyThemePreference", e)
+        }
     }
 }

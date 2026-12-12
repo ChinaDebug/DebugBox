@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="detail_quick_search">Alt Search</string>
+    <string name="detail_copy_url">Copy URL</string>
+    <string name="detail_fullscreen">Full Screen</string>
+    <string name="detail_episodes">Episodes</string>
+    <string name="detail_lines">Sources</string>
+    <string name="detail_no_playlist">No episodes</string>
+    <string name="detail_empty">Details unavailable</string>
+    <string name="detail_back">Back</string>
+</resources>

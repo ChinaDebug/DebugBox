@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_recommend_douban">Douban Hot</string>
+    <string name="home_recommend_hot">Trending</string>
+    <string name="home_recommend_site">Site Picks</string>
+    <string name="home_recommend_history">Recent</string>
+    <string name="home_empty">Nothing here yet</string>
+    <string name="home_no_more">No more</string>
+    <string name="home_filter">Filter</string>
+    <string name="home_all">All</string>
+    <string name="home_clear_filter">Clear</string>
+    <string name="home_back">Back</string>
+    <string name="home_sub_category">Sub</string>
+    <string name="home_source_title">Choose source</string>
+    <string name="home_api_line">Choose API line</string>
+    <string name="home_multi_repo">Repos</string>
+    <string name="home_delete">Delete</string>
+    <string name="home_delete_done">Done</string>
+    <string name="home_hero_rating">Rating %1$s</string>
+</resources>

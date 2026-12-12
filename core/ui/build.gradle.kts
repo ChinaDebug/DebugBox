@@ -2,6 +2,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.android.library)
 }
 
@@ -17,6 +18,7 @@ android {
     buildFeatures {
         buildConfig = true
         dataBinding = true
+        compose = true
     }
 }
 
@@ -24,6 +26,8 @@ dependencies {
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 
     api(project(":core:common"))
+    // 弹窗统一迁移到 Compose：复用 Compose 主题与基础组件
+    api(project(":core:design"))
 
     implementation(libs.bundles.coroutines)
     implementation(libs.bundles.lifecycle)

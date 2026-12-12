@@ -1,0 +1,342 @@
+package com.tvbox.kotlin.feature.drive.ui.compose
+
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tvbox.kotlin.core.common.bean.DriveFolderFile
+import com.tvbox.kotlin.core.common.util.StorageDriveType
+import com.tvbox.kotlin.core.design.component.PolarisEmpty
+import com.tvbox.kotlin.core.design.icon.PolarisIcons
+import com.tvbox.kotlin.core.design.focus.polarisFocus
+import com.tvbox.kotlin.core.design.scaffold.PolarisScaffold
+import com.tvbox.kotlin.core.ui.R as uiR
+import com.tvbox.kotlin.feature.drive.ui.DriveViewModel
+
+/**
+ * 网盘页 Compose 入口。
+ *
+ * 顶栏：返回上级由系统返回键触发；文件浏览态显示排序，添加与删除常驻。
+ * 列表：驱动器/文件夹/文件统一行式布局，删除模式下驱动器显示删除图标。
+ */
+@Composable
+fun DriveScreen(
+    viewModel: DriveViewModel,
+    onBack: () -> Unit,
+    onOpenSort: () -> Unit,
+    onOpenAdd: () -> Unit,
+    onItemClick: (DriveFolderFile) -> Unit,
+    embedded: Boolean = false,
+) {
+    val context = LocalContext.current
+    val items by viewModel.items.collectAsStateWithLifecycle()
+    val deleteMode by viewModel.deleteMode.collectAsStateWithLifecycle()
+    val currentFolder by viewModel.currentFolder.collectAsStateWithLifecycle()
+
+    BackHandler {
+        when {
+            deleteMode -> viewModel.toggleDeleteMode()
+            viewModel.canGoBack() -> viewModel.goBack()
+            else -> onBack()
+        }
+    }
+
+    val body: @Composable () -> Unit = {
+        Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .width(4.dp)
+                        .height(24.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(MaterialTheme.colorScheme.primary),
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = currentFolder?.name?.takeIf { it.isNotBlank() }
+                        ?: stringResource(uiR.string.act_drive),
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (currentFolder != null) {
+                    HeaderIcon(iconRes = uiR.drawable.icon_sort, onClick = onOpenSort)
+                    Spacer(Modifier.width(8.dp))
+                }
+                HeaderIcon(iconRes = uiR.drawable.icon_circle_plus, onClick = onOpenAdd)
+                Spacer(Modifier.width(8.dp))
+                HeaderIcon(
+                    iconRes = uiR.drawable.icon_trash_solid,
+                    tint = if (deleteMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    onClick = {
+                        if (items.isEmpty()) {
+                            Toast.makeText(context, uiR.string.toast_no_drive, Toast.LENGTH_SHORT).show()
+                        } else {
+                            viewModel.toggleDeleteMode()
+                        }
+                    },
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            if (items.isEmpty()) {
+                PolarisEmpty(
+                    title = stringResource(
+                        if (currentFolder == null) uiR.string.toast_no_drive else uiR.string.toast_no_result
+                    ),
+                    modifier = Modifier.weight(1f),
+                    icon = PolarisIcons.Folder,
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(vertical = 6.dp),
+                ) {
+                    itemsIndexed(items) { _, item ->
+                        DriveRow(
+                            item = item,
+                            deleteMode = deleteMode,
+                            onClick = { onItemClick(item) },
+                            onLongClick = { viewModel.toggleDeleteMode() },
+                        )
+                    }
+                }
+            }
+        }
+    }
+    if (embedded) {
+        body()
+    } else {
+        PolarisScaffold { body() }
+    }
+}
+
+/**
+ * 首页内嵌网盘：浏览、进入目录与播放均留在首页右侧；
+ * 添加/排序仍需完整弹窗能力，跳转到独立网盘页处理。
+ */
+@Composable
+fun DriveScreenEmbedded(
+    viewModel: DriveViewModel,
+    navigator: com.tvbox.kotlin.core.ui.AppNavigator,
+) {
+    val context = LocalContext.current
+    val toast: String? by viewModel.toast.collectAsStateWithLifecycle(initialValue = null as String?)
+    androidx.compose.runtime.LaunchedEffect(toast) {
+        toast?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+    }
+    DriveScreen(
+        viewModel = viewModel,
+        onBack = {},
+        onOpenSort = { navigator.goDrive(context) },
+        onOpenAdd = { navigator.goDrive(context) },
+        onItemClick = { item ->
+            if (viewModel.deleteMode.value) {
+                if (item.isDrive()) {
+                    item.getDriveData()?.let { drive ->
+                        viewModel.removeDrive(drive.id)
+                        Toast.makeText(
+                            context,
+                            context.getString(uiR.string.toast_drive_deleted, item.name),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
+            } else if (item.isDrive() || !item.isFile) {
+                viewModel.browseFolder(item)
+            } else if (StorageDriveType.isVideoType(item.fileType)) {
+                val url = item.fileUrl
+                if (url.isNullOrEmpty()) {
+                    Toast.makeText(context, uiR.string.toast_file_addr_failed, Toast.LENGTH_SHORT).show()
+                } else {
+                    navigator.goPlay(context, url, item.name, extras = drivePlayExtras(item))
+                }
+            } else {
+                Toast.makeText(context, uiR.string.toast_preview_unsupported, Toast.LENGTH_SHORT).show()
+            }
+        },
+        embedded = true,
+    )
+}
+
+/** WebDAV 需要 Basic 认证头，ISO 需要显式类型标记 */
+private fun drivePlayExtras(file: DriveFolderFile): android.content.Intent? {
+    val headers = org.json.JSONArray()
+    var node: DriveFolderFile? = file
+    while (node != null && !node.isDrive()) node = node.parentFolder
+    if (node?.getDriveType() == StorageDriveType.TYPE.WEBDAV) {
+        node.getWebDAVBase64Credential()?.let { credential ->
+            headers.put(org.json.JSONObject().apply {
+                put("name", "authorization")
+                put("value", "Basic $credential")
+            })
+        }
+    }
+    if (file.fileType.equals("ISO", ignoreCase = true)) {
+        headers.put(org.json.JSONObject().apply {
+            put("name", "TVBox-Iso")
+            put("value", "1")
+        })
+    }
+    if (headers.length() == 0) return null
+    return android.content.Intent().putExtra(
+        "playerCfg",
+        org.json.JSONObject().put("headers", headers).toString(),
+    )
+}
+
+@Composable
+private fun DriveRow(
+    item: DriveFolderFile,
+    deleteMode: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    var focused by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(62.dp)
+            .clip(shape)
+            // 与全站统一：常态玻璃底，聚焦时主题色高亮
+            .background(
+                if (focused) MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)
+                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                shape,
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .polarisFocus(
+                shape = shape,
+                scale = 1.01f,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            painter = painterResource(iconRes(item)),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(24.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = item.name.orEmpty(),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val subtitle = buildList {
+                if (item.isFile) item.fileType?.takeIf { it.isNotEmpty() }?.let { add(it) }
+                val date = item.getFormattedLastModified()
+                if (date.isNotEmpty()) add(date)
+            }.joinToString("  ")
+            if (subtitle.isNotEmpty()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (deleteMode && item.isDrive()) {
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                painter = painterResource(uiR.drawable.icon_trash_solid),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun HeaderIcon(
+    @DrawableRes iconRes: Int,
+    onClick: () -> Unit,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
+) {
+    val shape = RoundedCornerShape(10.dp)
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        modifier = Modifier
+            // 34dp 与历史/收藏页顶部操作按钮等高，避免切页时标题上下跳变
+            .size(34.dp)
+            .clip(shape)
+            .background(
+                if (focused) MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)
+                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                shape,
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .polarisFocus(shape = shape, scale = 1.04f, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(17.dp),
+        )
+    }
+}
+
+@DrawableRes
+private fun iconRes(item: DriveFolderFile): Int = when {
+    item.isDrive() -> when (item.getDriveType()) {
+        StorageDriveType.TYPE.WEBDAV -> uiR.drawable.icon_circle_node
+        StorageDriveType.TYPE.ALISTWEB -> uiR.drawable.icon_alist
+        else -> uiR.drawable.icon_sdcard
+    }
+
+    item.isFile -> if (StorageDriveType.isVideoType(item.fileType)) {
+        uiR.drawable.icon_film
+    } else {
+        uiR.drawable.icon_file
+    }
+
+    else -> uiR.drawable.icon_folder
+}

@@ -21,13 +21,10 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
-import org.conscrypt.Conscrypt
-import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.FilterInputStream
 import java.io.InputStream
-import java.security.Security
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -44,10 +41,6 @@ class OkHttpHelper @Inject constructor(
     private val dohUtil: DohUtil,
     private val sslCompat: SSLSocketFactoryCompat
 ) {
-    init {
-        initConscrypt()
-    }
-
     /** 磁盘缓存目录异常（存储满/权限）时降级为无缓存客户端，避免整个 client 构建失败导致订阅拉取必败 */
     private val httpCache: Cache? by lazy {
         runCatching { Cache(File(context.cacheDir, DIR_HTTP_CACHE), SIZE_HTTP_CACHE) }
@@ -176,7 +169,7 @@ class OkHttpHelper @Inject constructor(
     fun getBytes(url: String, headers: Map<String, String> = emptyMap()): ByteArray {
         return try {
             client().newCall(buildGetRequest(url, headers)).execute().use { response ->
-                response.body?.bytes() ?: ByteArray(0)
+                response.body.bytes()
             }
         } catch (e: Exception) {
             LOG.e(e)
@@ -193,10 +186,6 @@ class OkHttpHelper @Inject constructor(
         val request = buildGetRequest(url, headers)
         val response = client().newCall(request).execute()
         val body = response.body
-        if (body == null) {
-            response.close()
-            return ByteArrayInputStream(ByteArray(0))
-        }
         val raw = body.byteStream()
         return object : FilterInputStream(raw) {
             override fun close() {
@@ -220,7 +209,7 @@ class OkHttpHelper @Inject constructor(
         try {
             response = client().newCall(request).execute()
             if (!response.isSuccessful) return@withContext false
-            val body = response.body ?: return@withContext false
+            val body = response.body
             val total = body.contentLength()
             destFile.parentFile?.mkdirs()
             body.byteStream().use { input ->
@@ -251,7 +240,7 @@ class OkHttpHelper @Inject constructor(
 
     private fun executeString(request: Request, client: OkHttpClient = client()): String = try {
         client.newCall(request).execute().use { response ->
-            response.body?.string() ?: ""
+            response.body.string()
         }
     } catch (e: Exception) {
         LOG.e(e)
@@ -317,6 +306,15 @@ class OkHttpHelper @Inject constructor(
         return builder.build()
     }
 
+    /**
+     * 固定使用系统 TLS 栈，不注入内置 Conscrypt。
+     *
+     * 内置 Conscrypt（BoringSSL）已移除 DHE 等传统套件，只要 APK 里带着 org.conscrypt，
+     * OkHttp 会切到 Conscrypt 平台适配层，订阅源强制启用这些套件时抛
+     * "cipherSuite TLS_DHE_RSA_WITH_AES_128_CBC_SHA is not supported"，
+     * 导致分类、扩展 jar、Go 引擎更新全部失败（Android 7~9 均会触发）。
+     * 系统 TLS 栈仍保留 DHE，[SSLSocketFactoryCompat] 可据此按 socket 能力启用传统套件。
+     */
     private fun applySsl(builder: OkHttpClient.Builder) {
         try {
             builder.sslSocketFactory(sslCompat, sslCompat.trustManager())
@@ -337,22 +335,10 @@ class OkHttpHelper @Inject constructor(
         ConnectionSpec.CLEARTEXT
     )
 
-    /** 初始化 conscrypt 提供现代 TLS，失败不影响主流程 */
-    private fun initConscrypt() {
-        try {
-            if (Security.getProvider(PROVIDER_CONSCRYPT) == null) {
-                Security.insertProviderAt(Conscrypt.newProvider(), 1)
-            }
-        } catch (e: Throwable) {
-            LOG.e(e)
-        }
-    }
-
     companion object {
         private const val DIR_HTTP_CACHE = "okhttp"
         private const val SIZE_HTTP_CACHE: Long = 50L * 1024L * 1024L
         private const val BUFFER_SIZE = 8 * 1024
-        private const val PROVIDER_CONSCRYPT = "Conscrypt"
         private const val CHECK_TIMEOUT_MS = 5_000L
 
         private val JSON = "application/json; charset=utf-8".toMediaType()

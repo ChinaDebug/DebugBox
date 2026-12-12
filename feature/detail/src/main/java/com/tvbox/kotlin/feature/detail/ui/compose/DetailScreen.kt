@@ -1,0 +1,782 @@
+package com.tvbox.kotlin.feature.detail.ui.compose
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.tvbox.kotlin.core.common.bean.VodInfo
+import com.tvbox.kotlin.core.common.util.DeviceUtils
+import com.tvbox.kotlin.core.design.component.PolarisActionButton
+import com.tvbox.kotlin.core.design.component.PolarisAsyncImage
+import com.tvbox.kotlin.core.design.component.PolarisButtonVariant
+import com.tvbox.kotlin.core.design.component.PolarisChip
+import com.tvbox.kotlin.core.design.component.PolarisEmpty
+import com.tvbox.kotlin.core.design.component.PolarisError
+import com.tvbox.kotlin.core.design.component.PolarisImmersiveBackdrop
+import com.tvbox.kotlin.core.design.component.PolarisLoading
+import com.tvbox.kotlin.core.design.component.PolarisWallpaperBackdrop
+import com.tvbox.kotlin.core.design.focus.polarisFocus
+import com.tvbox.kotlin.core.design.icon.PolarisIcons
+import com.tvbox.kotlin.core.design.scaffold.legacyStatusBarHeightPx
+import com.tvbox.kotlin.core.design.window.LocalWindowSize
+import com.tvbox.kotlin.core.design.window.PolarisWindowSize
+import com.tvbox.kotlin.core.ui.R as uiR
+import com.tvbox.kotlin.feature.detail.R
+import com.tvbox.kotlin.feature.detail.ui.LoadState
+import kotlin.math.roundToInt
+
+/**
+ * 详情页 Compose 界面。
+ *
+ * 预览播放器是 View 内核，通过 [previewHost] 注入；宿主始终位于同一个组合槽位，
+ * 窗口态与全屏态只改变其偏移与尺寸，避免 Fragment 容器被重建。
+ */
+@Composable
+fun DetailScreen(
+    loadState: LoadState,
+    info: VodInfo?,
+    selectedFlag: String?,
+    selectedEpisode: Int,
+    collected: Boolean,
+    sortReversed: Boolean,
+    showPreview: Boolean,
+    fullScreen: Boolean,
+    previewHost: @Composable (Modifier) -> Unit,
+    onToggleFullScreen: () -> Unit,
+    onBack: () -> Unit,
+    onToggleCollect: () -> Unit,
+    onToggleSort: () -> Unit,
+    onQuickSearch: () -> Unit,
+    onPush: () -> Unit,
+    onShowDesc: () -> Unit,
+    onCopyUrl: () -> Unit,
+    onSelectFlag: (String) -> Unit,
+    onSelectEpisode: (Int) -> Unit,
+    onRetry: () -> Unit,
+) {
+    ApplyImmersive(fullScreen)
+    var previewBounds by remember { mutableStateOf<Rect?>(null) }
+    val density = LocalDensity.current
+    // 遥控焦点入口：加载完成后聚焦首个操作按钮，保证 D-pad 可直接导航
+    val playFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(loadState) {
+        if (loadState == LoadState.SUCCESS) {
+            kotlinx.coroutines.delay(150)
+            runCatching { playFocusRequester.requestFocus() }
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        if (!fullScreen) {
+            // 横屏统一使用壁纸背景；竖屏保留当前影片海报 + 取色沉浸背景
+            if (LocalWindowSize.current == PolarisWindowSize.Compact) {
+                // 竖屏：直接使用清晰海报，避免再叠一层首页取色
+                PolarisImmersiveBackdrop(pic = info?.pic, posterAlpha = 1f)
+            } else {
+                PolarisWallpaperBackdrop(fallback = painterResource(uiR.drawable.app_bg))
+            }
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(
+                        // 旧系统 systemBars insets 为 0，补上状态栏高度避免顶部按钮与状态栏重叠
+                        WindowInsets.systemBars.union(
+                            WindowInsets(0, legacyStatusBarHeightPx(), 0, 0)
+                        )
+                    )
+                    // 移除左上角标题后补足与状态栏的呼吸间距
+                    .padding(top = 8.dp)
+            ) {
+                when (loadState) {
+                    LoadState.LOADING, LoadState.IDLE -> PolarisLoading(modifier = Modifier.weight(1f))
+                    LoadState.ERROR -> PolarisError(
+                        message = stringResource(R.string.detail_empty),
+                        modifier = Modifier.weight(1f),
+                        onRetry = onRetry,
+                    )
+                    LoadState.EMPTY -> PolarisEmpty(
+                        title = stringResource(R.string.detail_empty),
+                        modifier = Modifier.weight(1f),
+                    )
+                    LoadState.SUCCESS -> {
+                        if (info == null) {
+                            PolarisLoading(modifier = Modifier.weight(1f))
+                        } else {
+                            DetailBody(
+                                info = info,
+                                selectedFlag = selectedFlag,
+                                selectedEpisode = selectedEpisode,
+                                collected = collected,
+                                sortReversed = sortReversed,
+                                showPreview = showPreview,
+                                onPreviewBounds = { previewBounds = if (showPreview) it else null },
+                                onPlayOrFullscreen = onToggleFullScreen,
+                                onToggleCollect = onToggleCollect,
+                                onToggleSort = onToggleSort,
+                                onQuickSearch = onQuickSearch,
+                                onPush = onPush,
+                                onShowDesc = onShowDesc,
+                                onCopyUrl = onCopyUrl,
+                                onSelectFlag = onSelectFlag,
+                                onSelectEpisode = onSelectEpisode,
+                                playFocusRequester = playFocusRequester,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 预览播放器宿主：始终同一槽位，窗口态按占位区偏移，全屏态铺满
+        val hostModifier = when {
+            fullScreen -> Modifier.fillMaxSize()
+            previewBounds != null -> {
+                val b = previewBounds!!
+                Modifier
+                    .offset { IntOffset(b.left.roundToInt(), b.top.roundToInt()) }
+                    .size(
+                        width = with(density) { b.width.toDp() },
+                        height = with(density) { b.height.toDp() },
+                    )
+            }
+            else -> Modifier.size(0.dp)
+        }
+        Box(hostModifier.clip(if (fullScreen) RoundedCornerShape(0.dp) else RoundedCornerShape(12.dp))) {
+            previewHost(Modifier.fillMaxSize())
+        }
+
+        if (!fullScreen && showPreview && previewBounds != null) {
+            val b = previewBounds!!
+            Box(
+                Modifier
+                    .offset { IntOffset(b.left.roundToInt(), b.top.roundToInt()) }
+                    .size(
+                        width = with(density) { b.width.toDp() },
+                        height = with(density) { b.height.toDp() },
+                    )
+                    // 仅响应触摸：不参与焦点体系，避免抢占遥控焦点
+                    .pointerInput(Unit) { detectTapGestures { onToggleFullScreen() } }
+            )
+        }
+
+        if (fullScreen) {
+            // 全屏时不再叠加返回按钮，退出全屏统一走系统返回键，避免遮挡画面
+        }
+    }
+}
+
+@Composable
+private fun DetailBody(
+    info: VodInfo,
+    selectedFlag: String?,
+    selectedEpisode: Int,
+    collected: Boolean,
+    sortReversed: Boolean,
+    showPreview: Boolean,
+    onPreviewBounds: (Rect?) -> Unit,
+    onPlayOrFullscreen: () -> Unit,
+    onToggleCollect: () -> Unit,
+    onToggleSort: () -> Unit,
+    onQuickSearch: () -> Unit,
+    onPush: () -> Unit,
+    onShowDesc: () -> Unit,
+    onCopyUrl: () -> Unit,
+    onSelectFlag: (String) -> Unit,
+    onSelectEpisode: (Int) -> Unit,
+    playFocusRequester: FocusRequester? = null,
+    modifier: Modifier = Modifier,
+) {
+    val windowSize = LocalWindowSize.current
+    // 遥控焦点链：操作按钮 → 当前高亮线路 → 当前高亮集数分组 → 当前播放集
+    val flagFocus = remember { FocusRequester() }
+    val groupFocus = remember { FocusRequester() }
+    val episodeFocus = remember { FocusRequester() }
+    val currentFlag = selectedFlag ?: info.playFlag ?: info.seriesFlags?.firstOrNull()?.name
+    val currentSeriesSize = info.seriesMap?.get(currentFlag)?.size ?: 0
+    val groupCount = remember(currentSeriesSize) { calculateGroupCount(currentSeriesSize) }
+    val groupTotal = if (currentSeriesSize == 0) 0 else (currentSeriesSize + groupCount - 1) / groupCount
+    val hasFlags = info.seriesFlags.orEmpty().any { !it.name.isNullOrBlank() }
+    // 向下入口：有线路优先当前线路，其次当前分组，最后当前播放集；都没有时交给默认 2D 搜索
+    val seriesEntry: FocusRequester? = when {
+        hasFlags -> flagFocus
+        groupTotal > 1 -> groupFocus
+        currentSeriesSize > 0 -> episodeFocus
+        else -> null
+    }
+    Column(
+        modifier
+            .fillMaxSize()
+            .padding(horizontal = if (windowSize == PolarisWindowSize.Compact) 16.dp else 24.dp)
+    ) {
+        if (windowSize == PolarisWindowSize.Compact) {
+            // 竖屏背景已是整幅海报：海报卡片只隐藏绘制，仍按原尺寸占位，保证下方控件位置不变
+            PreviewPlaceholder(
+                info = info,
+                showPreview = showPreview,
+                onPreviewBounds = onPreviewBounds,
+                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                visible = false,
+            )
+            InfoPanel(
+                info = info,
+                collected = collected,
+                sortReversed = sortReversed,
+                showPreview = showPreview,
+                onPlayOrFullscreen = onPlayOrFullscreen,
+                onToggleCollect = onToggleCollect,
+                onToggleSort = onToggleSort,
+                onQuickSearch = onQuickSearch,
+                onPush = onPush,
+                onShowDesc = onShowDesc,
+                onCopyUrl = onCopyUrl,
+                playFocusRequester = playFocusRequester,
+                seriesTopFocus = seriesEntry,
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+            )
+        } else {
+            Row(Modifier.fillMaxWidth()) {
+                // 播放器预览按 16:9 占位；海报模式展示完整竖版海报卡片，不裁剪主体
+                val posterModifier = if (showPreview) {
+                    Modifier.fillMaxWidth(0.41f).aspectRatio(16f / 9f)
+                } else {
+                    val configuration = LocalConfiguration.current
+                    val posterHeight = (configuration.screenHeightDp * 0.58f).dp
+                    Modifier.width(posterHeight * 2f / 3f).height(posterHeight)
+                }
+                PreviewPlaceholder(
+                    info = info,
+                    showPreview = showPreview,
+                    onPreviewBounds = onPreviewBounds,
+                    modifier = posterModifier,
+                )
+                InfoPanel(
+                    info = info,
+                    collected = collected,
+                    sortReversed = sortReversed,
+                    showPreview = showPreview,
+                    onPlayOrFullscreen = onPlayOrFullscreen,
+                    onToggleCollect = onToggleCollect,
+                    onToggleSort = onToggleSort,
+                    onQuickSearch = onQuickSearch,
+                    onPush = onPush,
+                    onShowDesc = onShowDesc,
+                    onCopyUrl = onCopyUrl,
+                    playFocusRequester = playFocusRequester,
+                    seriesTopFocus = seriesEntry,
+                    modifier = Modifier.weight(1f).padding(start = 14.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+        // 分隔线与线路按钮之间留出间距，避免贴在一起
+        Spacer(Modifier.height(8.dp))
+        SeriesSection(
+            info = info,
+            selectedFlag = selectedFlag,
+            selectedEpisode = selectedEpisode,
+            sortReversed = sortReversed,
+            onToggleSort = onToggleSort,
+            onSelectFlag = onSelectFlag,
+            onSelectEpisode = onSelectEpisode,
+            flagFocusRequester = if (hasFlags) flagFocus else null,
+            groupFocusRequester = if (groupTotal > 1) groupFocus else null,
+            episodeFocusRequester = if (currentSeriesSize > 0) episodeFocus else null,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun PreviewPlaceholder(
+    info: VodInfo,
+    showPreview: Boolean,
+    onPreviewBounds: (Rect?) -> Unit,
+    modifier: Modifier,
+    // 竖屏背景已是整幅海报：只保留占位空间，不绘制卡片
+    visible: Boolean = true,
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (visible) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
+            .onGloballyPositioned { onPreviewBounds(it.boundsInRoot()) },
+    ) {
+        if (visible && !showPreview) {
+            PolarisAsyncImage(info.pic, contentDescription = info.name, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun InfoPanel(
+    info: VodInfo,
+    collected: Boolean,
+    sortReversed: Boolean,
+    showPreview: Boolean,
+    onPlayOrFullscreen: () -> Unit,
+    onToggleCollect: () -> Unit,
+    onToggleSort: () -> Unit,
+    onQuickSearch: () -> Unit,
+    onPush: () -> Unit,
+    onShowDesc: () -> Unit,
+    onCopyUrl: () -> Unit,
+    playFocusRequester: FocusRequester? = null,
+    seriesTopFocus: FocusRequester? = null,
+    modifier: Modifier = Modifier,
+) {
+    val compact = LocalWindowSize.current == PolarisWindowSize.Compact
+    // 所有操作按钮统一向下指向线路/集数分组
+    val downToSeries = Modifier.focusProperties {
+        if (seriesTopFocus != null) down = seriesTopFocus
+    }
+    // 操作按钮：单行紧凑按钮，宽度 64、高度 34
+    val buttonWidth = 64.dp
+    // 按钮区贴住信息区底部（信息文字在上、操作按钮在下）
+    Column(
+        // 控制信息区高度，给下方集数列表留出更多行（提高布局密度）
+        modifier = modifier.heightIn(min = if (compact) 0.dp else 200.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column {
+            Text(
+                text = info.name ?: "",
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(6.dp))
+            val meta = buildList {
+                if (info.year > 0) add(info.year.toString())
+                info.area?.takeIf { it.isNotBlank() }?.let(::add)
+                info.lang?.takeIf { it.isNotBlank() }?.let(::add)
+                info.type?.takeIf { it.isNotBlank() }?.let(::add)
+            }.joinToString(" · ")
+            if (meta.isNotBlank()) {
+                Text(meta, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            val actor = info.actor?.trim().orEmpty()
+            if (actor.isNotBlank()) {
+                Text(
+                    text = stringResource(uiR.string.det_actor) + ": " + actor,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            val director = info.director?.trim().orEmpty()
+            if (director.isNotBlank()) {
+                Text(
+                    text = stringResource(uiR.string.det_dir) + ": " + director,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            val desc = removeHtmlTag(info.des)
+            if (desc.isNotBlank()) {
+                Text(
+                    text = desc,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    // 简介正文仅展示，不进入焦点体系；查看完整简介走下方「简介」按钮
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(top = 12.dp),
+        ) {
+            // 全屏 / 快搜 / 推送 / 简介 / 收藏 / 复制链接，单行紧凑排列
+            DetailActionButton(
+                text = if (showPreview) stringResource(R.string.detail_fullscreen) else stringResource(uiR.string.det_play),
+                primary = false,
+                width = buttonWidth,
+                onClick = onPlayOrFullscreen,
+                modifier = downToSeries.then(
+                    if (playFocusRequester != null) Modifier.focusRequester(playFocusRequester) else Modifier
+                ),
+            )
+            DetailActionButton(
+                text = stringResource(R.string.detail_quick_search),
+                width = buttonWidth,
+                onClick = onQuickSearch,
+                modifier = downToSeries,
+            )
+            DetailActionButton(
+                text = stringResource(uiR.string.det_push),
+                width = buttonWidth,
+                onClick = onPush,
+                modifier = downToSeries,
+            )
+            DetailActionButton(
+                text = stringResource(uiR.string.det_desc),
+                width = buttonWidth,
+                onClick = onShowDesc,
+                modifier = downToSeries,
+            )
+            DetailActionButton(
+                text = if (collected) stringResource(uiR.string.det_fav_star) else stringResource(uiR.string.det_fav_unstar),
+                selected = collected,
+                width = 74.dp,
+                onClick = onToggleCollect,
+                modifier = downToSeries,
+            )
+            // 复制播放地址：紧凑链接图标按钮
+            val linkShape = RoundedCornerShape(10.dp)
+            Box(
+                modifier = Modifier
+                    .size(width = 34.dp, height = 34.dp)
+                    .background(MaterialTheme.colorScheme.surfaceVariant, linkShape)
+                    .then(downToSeries)
+                    .polarisFocus(shape = linkShape, scale = 1.04f, onClick = onCopyUrl),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    PolarisIcons.Link,
+                    contentDescription = stringResource(R.string.detail_copy_url),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
+        }
+    }
+}
+
+/** 详情页操作按钮：尺寸 vs_100 × vs_40，样式走全局统一按钮 */
+@Composable
+private fun DetailActionButton(
+    text: String,
+    width: androidx.compose.ui.unit.Dp,
+    primary: Boolean = false,
+    selected: Boolean = false,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    PolarisActionButton(
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        variant = when {
+            primary -> PolarisButtonVariant.Primary
+            selected -> PolarisButtonVariant.Selected
+            else -> PolarisButtonVariant.Secondary
+        },
+        width = width,
+        height = 34.dp,
+        contentPadding = PaddingValues(horizontal = 3.dp),
+    )
+}
+
+@Composable
+private fun SeriesSection(
+    info: VodInfo,
+    selectedFlag: String?,
+    selectedEpisode: Int,
+    sortReversed: Boolean,
+    onToggleSort: () -> Unit,
+    onSelectFlag: (String) -> Unit,
+    onSelectEpisode: (Int) -> Unit,
+    flagFocusRequester: FocusRequester? = null,
+    groupFocusRequester: FocusRequester? = null,
+    episodeFocusRequester: FocusRequester? = null,
+    modifier: Modifier = Modifier,
+) {
+    val flag = selectedFlag ?: info.playFlag ?: info.seriesFlags?.firstOrNull()?.name
+    val series = info.seriesMap?.get(flag).orEmpty()
+    val windowSize = LocalWindowSize.current
+    // 剧集按钮每排数量
+    val span = when (windowSize) {
+        PolarisWindowSize.Compact -> 4
+        PolarisWindowSize.Medium -> 4
+        else -> 5
+    }
+    val groupCount = remember(series.size) { calculateGroupCount(series.size) }
+    val groupTotal = if (series.isEmpty()) 0 else (series.size + groupCount - 1) / groupCount
+    var groupIndex by remember(flag, series.size) {
+        mutableIntStateOf((selectedEpisode / groupCount.coerceAtLeast(1)).coerceIn(0, (groupTotal - 1).coerceAtLeast(0)))
+    }
+    LaunchedEffect(selectedEpisode, groupCount, groupTotal) {
+        if (groupTotal > 0) {
+            groupIndex = (selectedEpisode / groupCount.coerceAtLeast(1)).coerceIn(0, groupTotal - 1)
+        }
+    }
+
+    Column(modifier) {
+        // 第一行：线路/播放源标签
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            contentPadding = PaddingValues(horizontal = 2.dp),
+        ) {
+            itemsIndexed(info.seriesFlags.orEmpty()) { index, flagItem ->
+                val name = flagItem.name ?: return@itemsIndexed
+                val isCurrentFlag = name == (flag ?: "")
+                // 向下优先进入当前集数分组，无分组时直达当前播放集
+                val downTarget = groupFocusRequester ?: episodeFocusRequester
+                PolarisChip(
+                    text = name,
+                    selected = isCurrentFlag,
+                    height = 28.dp,
+                    modifier = Modifier
+                        .then(
+                            if (isCurrentFlag && flagFocusRequester != null) {
+                                Modifier.focusRequester(flagFocusRequester)
+                            } else Modifier
+                        )
+                        .then(
+                            if (downTarget != null) {
+                                Modifier.focusProperties { down = downTarget }
+                            } else Modifier
+                        ),
+                    onClick = { onSelectFlag(name) },
+                )
+            }
+        }
+        // 第二行：排序 + 分组区间（正序在区间按钮左侧）
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PolarisChip(
+                text = if (sortReversed) stringResource(uiR.string.det_sort_reverse)
+                else stringResource(uiR.string.det_sort_normal),
+                selected = sortReversed,
+                height = 28.dp,
+                modifier = Modifier.width(56.dp),
+                onClick = onToggleSort,
+            )
+            if (groupTotal > 1) {
+                Spacer(Modifier.width(6.dp))
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    contentPadding = PaddingValues(horizontal = 2.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    items((0 until groupTotal).toList()) { index ->
+                        val start = index * groupCount
+                        val end = minOf(start + groupCount, series.size)
+                        val label = if (info.reverseSort) {
+                            "${series.size - start}-${series.size - end + 1}"
+                        } else {
+                            "${start + 1}-$end"
+                        }
+                        val isCurrentGroup = index == groupIndex
+                        PolarisChip(
+                            text = label,
+                            selected = isCurrentGroup,
+                            height = 28.dp,
+                            // 当前分组向下直达当前播放集，向上回到当前线路
+                            modifier = Modifier
+                                .then(
+                                    if (isCurrentGroup && groupFocusRequester != null) {
+                                        Modifier.focusRequester(groupFocusRequester)
+                                    } else Modifier
+                                )
+                                .then(
+                                    if (isCurrentGroup && episodeFocusRequester != null) {
+                                        Modifier.focusProperties { down = episodeFocusRequester }
+                                    } else Modifier
+                                )
+                                .then(
+                                    if (isCurrentGroup && flagFocusRequester != null) {
+                                        Modifier.focusProperties { up = flagFocusRequester }
+                                    } else Modifier
+                                ),
+                            onClick = { groupIndex = index },
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        if (series.isEmpty()) {
+            PolarisEmpty(stringResource(R.string.detail_no_playlist), modifier = Modifier.weight(1f))
+        } else {
+            val start = groupIndex * groupCount
+            val end = minOf(start + groupCount, series.size)
+            val localItems = series.subList(start, end)
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(span),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                itemsIndexed(localItems, key = { index, _ -> "$flag-${start + index}" }) { index, item ->
+                    val absoluteIndex = start + index
+                    val selected = absoluteIndex == selectedEpisode
+                    // 集名过长时聚焦滚动显示，避免省略号截断后无法看全
+                    var focused by remember { mutableStateOf(false) }
+                    // 剧集按钮：紧凑高度、圆角（同 item_series）
+                    val epShape = RoundedCornerShape(8.dp)
+                    // 反向按键：集数向上先回到当前高亮分组（无分组时回线路）
+                    val upTarget = groupFocusRequester ?: flagFocusRequester
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(38.dp)
+                            // 当前播放集作为分组向下焦点目标
+                            .then(
+                                if (selected && episodeFocusRequester != null) {
+                                    Modifier.focusRequester(episodeFocusRequester)
+                                } else Modifier
+                            )
+                            .then(
+                                if (upTarget != null) Modifier.focusProperties { up = upTarget } else Modifier
+                            )
+                            .background(
+                                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                                else MaterialTheme.colorScheme.surfaceVariant,
+                                epShape,
+                            )
+                            .onFocusChanged { focused = it.isFocused }
+                            .polarisFocus(
+                                shape = epShape,
+                                scale = 1.04f,
+                                onClick = { if (absoluteIndex >= 0) onSelectEpisode(absoluteIndex) },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = item.name ?: "",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .padding(horizontal = 6.dp)
+                                .then(if (focused) Modifier.basicMarquee() else Modifier),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 与旧详情页一致的分组粒度：剧集越多每组分集数越大 */
+private fun calculateGroupCount(size: Int): Int = when {
+    size > 2500 -> 300
+    size > 1500 -> 200
+    size > 1000 -> 150
+    size > 500 -> 100
+    size > 300 -> 50
+    size > 100 -> 30
+    else -> 20
+}
+
+private fun removeHtmlTag(info: String?): String =
+    info?.replace(Regex("<.*?>"), "")?.trim() ?: ""
+
+@Composable
+private fun ApplyImmersive(fullScreen: Boolean) {
+    val view = LocalView.current
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val landscape = configuration.screenWidthDp >= configuration.screenHeightDp
+    val lightIcons = MaterialTheme.colorScheme.onBackground.luminance() < 0.5f
+    DisposableEffect(fullScreen, landscape, lightIcons) {
+        if (view.isInEditMode) return@DisposableEffect onDispose { }
+        val activity = context.findActivity() ?: return@DisposableEffect onDispose { }
+        val window = activity.window
+        val controller = WindowCompat.getInsetsController(window, view)
+        controller.isAppearanceLightStatusBars = lightIcons
+        controller.isAppearanceLightNavigationBars = lightIcons
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (fullScreen || landscape || DeviceUtils.isTvDevice(context)) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            controller.hide(WindowInsetsCompat.Type.statusBars())
+            controller.hide(WindowInsetsCompat.Type.navigationBars())
+        } else {
+            // 竖屏保留沉浸式状态栏与底部导航栏
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            controller.show(WindowInsetsCompat.Type.statusBars())
+            controller.show(WindowInsetsCompat.Type.navigationBars())
+        }
+        onDispose { }
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}

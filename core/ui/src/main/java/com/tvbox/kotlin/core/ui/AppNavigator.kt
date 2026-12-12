@@ -35,4 +35,9 @@ interface AppNavigator {
 
     /** 跳转推屏页（仅展示二维码与地址，推送 URL 由首页全局处理） */
     fun goPush(context: Context)
+
+    companion object {
+        /** 跳转首页时指定内嵌页面：空串=首页，history/collect/drive/push 等对应内嵌页 */
+        const val EXTRA_EMBEDDED_PAGE = "embeddedPage"
+    }
 }

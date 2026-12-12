@@ -177,7 +177,7 @@ class JarLoader {
             aliases[jarKey(source)] = key
             if (md5.startsWith("http")) {
                 val value = OkHttp.string(md5)
-                md5 = value?.trim() ?: ""
+                md5 = value.trim()
             }
             val file = fileForJar(source)
             when {
@@ -332,7 +332,13 @@ class JarLoader {
     private fun download(url: String, file: File): File {
         try {
             OkHttp.newCall(url).execute().use { response ->
-                val body = response.body ?: return file
+                // 必须校验 HTTP 状态码：否则 403/404 的 HTML 错误页会被当作 jar 落盘，
+                // 后续 DexClassLoader 解析失败，表现为该站点首页分类为空、搜索无结果。
+                if (!response.isSuccessful) {
+                    LOG.e(TAG, "download not successful: code=${response.code} url=$url")
+                    return file
+                }
+                val body = response.body
                 body.byteStream().use { input ->
                     FileOutputStream(create(file)).use { output ->
                         val buffer = ByteArray(BUFFER_SIZE)
@@ -382,7 +388,13 @@ class JarLoader {
     private fun fileForJar(jar: String): File = File(jarDir(), jarKey(jar) + ".jar")
 
     private fun jarDir(): File {
-        val dir = File(Init.context()?.cacheDir, "jar")
+        // 站点 jar 必须放在私有 files 目录：cacheDir 会被系统或清理工具回收，
+        // 电视盒子存储紧张时极易丢失，导致 jar 站点突然全部失效。
+        val context = Init.context()
+        val base: File = context?.filesDir
+            ?: context?.cacheDir
+            ?: File(System.getProperty("java.io.tmpdir") ?: ".")
+        val dir = File(base, "jar")
         if (!dir.exists()) dir.mkdirs()
         return dir
     }

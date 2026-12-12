@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="history_title">History</string>
+    <string name="history_delete">Delete</string>
+    <string name="history_done">Done</string>
+    <string name="history_clear">Clear</string>
+    <string name="history_delete_tip">Tap a poster to remove</string>
+    <string name="history_empty">No watch history</string>
+</resources>

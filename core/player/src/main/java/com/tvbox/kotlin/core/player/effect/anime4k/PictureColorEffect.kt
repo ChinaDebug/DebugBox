@@ -10,7 +10,7 @@ import androidx.media3.effect.GlEffect
 import androidx.media3.effect.GlShaderProgram
 
 /**
- * 画面调节效果（对标 AVBox PictureEffects）：饱和度/对比度/亮度/伽马/色相/色温/锐度/阴影提升。
+ * 画面调节效果：饱和度/对比度/亮度/伽马/色相/色温/锐度/阴影提升。
  * 参数按帧从 [Anime4kSettings] 读取，切换预设或拖动滑杆即时生效，无需重建效果链。
  */
 internal class PictureColorEffect : GlEffect {
@@ -123,7 +123,7 @@ internal class PictureColorProgram(hdr: Boolean) : BaseGlShaderProgram(hdr, 1) {
               }
               vec3 rgb = src.rgb;
 
-              // 细节锐化：标准非锐化掩模（对标 AVBox DetailAdjustEffect）。
+              // 细节锐化：标准非锐化掩模。
               // 用 4*center - 四邻域和（未除 4），强度是均值版的 4 倍；
               // 阈值遮罩只放大真实边缘，避免平坦区噪点被增强。
               if (uSharpness > 0.001) {

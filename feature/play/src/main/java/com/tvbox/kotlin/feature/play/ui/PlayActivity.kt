@@ -955,7 +955,7 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
             viewModel.title.value.ifEmpty { "TVBox" },
             viewModel.currentEpisode.value?.name.orEmpty(),
             mVideoView.duration.toLong().coerceAtLeast(0),
-            mVideoView.currentPosition.toLong().coerceAtLeast(0),
+            mVideoView.currentPosition.coerceAtLeast(0),
             mVideoView.isPlaying
         )
     }

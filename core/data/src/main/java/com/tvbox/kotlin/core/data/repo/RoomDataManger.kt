@@ -118,7 +118,7 @@ class RoomDataManger @Inject constructor(
                         // 旧版本记录无 playProgressKey：按历史中的线路+集索引构造稳定键清理
                         // （与进度缓存键格式一致：源key|影片id|线路|集索引|集id）
                         val flag = saved.playFlag ?: ""
-                        val series = saved.getFlagSeries(flag)?.getOrNull(saved.playEpisodeIndex)
+                        val series = saved.getFlagSeries(flag).getOrNull(saved.playEpisodeIndex)
                         val episodeId = series?.episodeId ?: series?.url ?: ""
                         if (episodeId.isEmpty()) "" else "$sourceKey|${saved.id}|$flag|${saved.playEpisodeIndex}|$episodeId"
                     }
@@ -261,7 +261,7 @@ class RoomDataManger @Inject constructor(
                             } else {
                                 // 旧版本记录无 playProgressKey：按历史中的线路+集索引构造稳定键清理
                                 val flag = saved.playFlag ?: ""
-                                val series = saved.getFlagSeries(flag)?.getOrNull(saved.playEpisodeIndex)
+                                val series = saved.getFlagSeries(flag).getOrNull(saved.playEpisodeIndex)
                                 val episodeId = series?.episodeId ?: series?.url ?: ""
                                 if (episodeId.isEmpty()) "" else "${record.sourceKey}|${saved.id}|$flag|${saved.playEpisodeIndex}|$episodeId"
                             }

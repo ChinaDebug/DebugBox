@@ -1,0 +1,747 @@
+package com.tvbox.kotlin.core.ui.dialog.compose
+
+import android.app.Activity
+import android.app.Dialog
+import android.content.Context
+import android.content.ContextWrapper
+import android.os.Build
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.core.view.WindowCompat
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.tvbox.kotlin.core.design.component.PolarisSolarLight
+import com.tvbox.kotlin.core.design.component.polarisGlass
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.tvbox.kotlin.core.design.focus.polarisFocus
+import com.tvbox.kotlin.core.design.scaffold.applyPolarisSystemBars
+import com.tvbox.kotlin.core.design.theme.PolarisTheme
+import com.tvbox.kotlin.core.ui.R as uiR
+import kotlinx.coroutines.delay
+
+/**
+ * Compose 弹窗宿主：全屏透明窗口，内容完全由 Compose + [PolarisTheme] 绘制。
+ *
+ * 迁移目标：替换 XML 弹窗布局，使弹窗与页面共用主题（明暗、主色、字体、焦点样式）。
+ * 子类在 init 中调用 [setDialogContent] 提供内容即可。
+ */
+open class PolarisComposeDialog(
+    context: Context,
+    private val dismissOnTouchOutside: Boolean = true,
+    // 背景遮罩透明度：0 表示不压暗。弹窗自身使用半透明玻璃底色保证可读性，默认取 0 保持与旧弹窗一致的观感。
+    private val scrimAlpha: Float = 0f,
+) : Dialog(context, uiR.style.PolarisComposeDialogStyle) {
+
+    private var dialogContent: (@Composable (close: () -> Unit) -> Unit)? = null
+
+    /** 持有 ComposeView：弹窗显示后需要把 Android 焦点交给它，遥控按键才能进入 Compose 焦点系统 */
+    private var composeView: ComposeView? = null
+
+    /** 必须在 show() 之前调用（通常在子类 init 中） */
+    protected fun setDialogContent(content: @Composable (close: () -> Unit) -> Unit) {
+        dialogContent = content
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val composeView = ComposeView(context).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            // Dialog 的 DecorView 不在 Activity 视图树内，需要手动挂接生命周期宿主
+            installComposeOwners(context)
+            // 允许 ComposeView 自身获得 Android 焦点，否则遥控按键不会进入 Compose 焦点系统
+            isFocusable = true
+            isFocusableInTouchMode = true
+        }
+        this.composeView = composeView
+        composeView.setContent {
+            PolarisTheme {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = scrimAlpha))
+                        // 只拦截触摸关闭，自身不可聚焦，避免抢走弹窗内容的遥控焦点
+                        .pointerInput(dismissOnTouchOutside) {
+                            detectTapGestures { if (dismissOnTouchOutside) dismiss() }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    dialogContent?.invoke { dismiss() }
+                }
+            }
+        }
+        setContentView(composeView)
+        setCanceledOnTouchOutside(dismissOnTouchOutside)
+        // 输入类弹窗键盘弹起时不顶动布局（SOFT_INPUT_ADJUST_NOTHING）
+        window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+        window?.setGravity(Gravity.CENTER)
+        window?.setLayout(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+        )
+    }
+
+    override fun show() {
+        super.show()
+        val window = window ?: return
+        // 弹窗窗口默认用自己的 statusBarColor 在状态栏区域刷黑底，必须显式透明才能透出下层页面
+        @Suppress("DEPRECATION")
+        run {
+            window.statusBarColor = android.graphics.Color.TRANSPARENT
+            window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        }
+        // 播放器等宿主窗口可能残留不可聚焦标记，弹窗必须确保自身可获取焦点
+        window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+        // 注意：不能把焦点交给 DecorView。DecorView 聚焦后方向键只会落到它自身，
+        // 不会进入 Compose 焦点系统，表现为弹窗按钮无法用遥控器导航。
+        // 焦点必须给 ComposeView 内部的 AndroidComposeView。
+        composeView?.let { view ->
+            view.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+            val focusHost = {
+                val host = if (view.childCount > 0) view.getChildAt(0) else view
+                host.isFocusable = true
+                host.isFocusableInTouchMode = true
+                if (!host.hasFocus()) host.requestFocus()
+            }
+            focusHost()
+            // 窗口首次显示时焦点可能尚未就绪，多次尝试把焦点交给 Compose 宿主
+            view.post { focusHost() }
+            view.postDelayed({ focusHost() }, 120)
+            view.postDelayed({ focusHost() }, 400)
+        }
+        // 竖屏：状态栏保持透明可见，内容延伸到状态栏下（与主题设置面板/首页沉浸一致）；
+        // 横屏：隐藏系统栏保持沉浸。之前横屏不处理会露出黑色状态栏
+        val portrait = context.resources.configuration.orientation ==
+            android.content.res.Configuration.ORIENTATION_PORTRAIT
+        val lightIcons = isLightTheme()
+        if (portrait) {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            // 窗口背景透明，状态栏区域才能透出下层画面而不是黑底
+            window.setBackgroundDrawable(
+                android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+            )
+            applyPolarisSystemBars(window, hide = false, lightIcons = lightIcons)
+        } else {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            // 横屏弹窗同样使用透明窗口背景：部分设备（如 Android 14 平板）会强制显示状态栏，
+            // 透明背景可保证状态栏区域透出页面而不是黑底
+            window.setBackgroundDrawable(
+                android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+            )
+            val hide = { applyPolarisSystemBars(window, hide = true, lightIcons = lightIcons) }
+            hide()
+            // 弹窗窗口刚显示时可能还未获得焦点，系统会丢弃隐藏请求，视觉上表现为横屏仍有黑色状态栏
+            window.decorView.post { runCatching(hide) }
+        }
+    }
+
+    /** 浅色主题下状态栏图标需要深色，保证在浅色页面背景上可见 */
+    private fun isLightTheme(): Boolean {
+        val mode = runCatching {
+            com.tvbox.kotlin.core.common.util.AppPreferences.getShared(context)
+                .getInt("polaris_theme_mode", 2)
+        }.getOrDefault(2)
+        return when (mode) {
+            1 -> true
+            2 -> false
+            else -> (context.resources.configuration.uiMode and
+                android.content.res.Configuration.UI_MODE_NIGHT_MASK) !=
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+        }
+    }
+}
+
+private fun View.installComposeOwners(context: Context) {
+    val activity = context.findActivity() ?: return
+    (activity as? androidx.lifecycle.LifecycleOwner)?.let { setViewTreeLifecycleOwner(it) }
+    (activity as? androidx.savedstate.SavedStateRegistryOwner)?.let {
+        setViewTreeSavedStateRegistryOwner(it)
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+/**
+ * 弹窗面板统一描边：光边跟随真实太阳位置——受光侧发亮、背光侧淡出，
+ * 避免整圈硬线；浅色主题用白高光 + 深色背光边，深色主题用亮边。
+ */
+@Composable
+fun Modifier.polarisDialogBorder(shape: Shape, alpha: Float = 0.55f): Modifier {
+    val light = MaterialTheme.colorScheme.background.luminance() >= 0.5f
+    val sun = PolarisSolarLight.sun
+    // 太阳在屏幕左半边时亮段从左上起，右半边时从右下起
+    val fromLeft = sun.x <= 0f
+    val start = if (fromLeft) Offset.Zero else Offset.Infinite
+    val end = if (fromLeft) Offset.Infinite else Offset.Zero
+    val brush = if (light) {
+        Brush.linearGradient(
+            0f to Color.White.copy(alpha = 0.95f * sun.intensity),
+            0.22f to Color.Black.copy(alpha = 0.05f),
+            0.6f to Color.Black.copy(alpha = 0.06f),
+            1f to Color.Black.copy(alpha = 0.12f),
+            start = start,
+            end = end,
+        )
+    } else {
+        Brush.linearGradient(
+            0f to Color.White.copy(alpha = ((alpha * 0.8f) * sun.intensity).coerceAtMost(0.6f)),
+            0.35f to Color.Transparent,
+            0.75f to Color.Transparent,
+            1f to Color.White.copy(alpha = 0.05f),
+            start = start,
+            end = end,
+        )
+    }
+    return this.border(1.dp, brush, shape)
+}
+
+/**
+ * 弹窗玻璃底色：沿用主题面底色并带透明度，取值接近 #D91D202A。
+ * 半透明可以让播放画面透出，避免弹窗像一块不透明色板挡住观影。
+ */
+@Composable
+fun polarisGlassSurfaceColor(alpha: Float = 0.86f): Color =
+    MaterialTheme.colorScheme.surface.copy(alpha = alpha)
+
+/** 统一弹窗卡片：主题面板底 + 圆角 + 内边距 */
+@Composable
+fun PolarisDialogCard(
+    modifier: Modifier = Modifier,
+    maxWidth: Dp = 600.dp,
+    contentPadding: Dp = 22.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(20.dp)
+    Surface(
+        modifier = modifier
+            // 外边距先扣除，再限制最大宽度，保证卡片本体宽度等于设定的 vs 尺寸（不被外边距吃掉）
+            .padding(horizontal = 20.dp, vertical = 24.dp)
+            .widthIn(max = maxWidth)
+            .fillMaxWidth()
+            // 光效玻璃：主题底 + 顶部镜面高光 + 明暗自适应描边
+            .polarisGlass(
+                shape = shape,
+                alpha = 0.05f,
+                borderAlpha = 0.55f,
+                tint = polarisGlassSurfaceColor(),
+            )
+            // 吞掉卡片区域的点击但自身不获取焦点，避免抢占弹窗初始焦点
+            .pointerInput(Unit) { detectTapGestures { } },
+        shape = shape,
+        color = Color.Transparent,
+    ) {
+        Column(Modifier.padding(contentPadding), content = content)
+    }
+}
+
+/**
+ * 弹窗初始焦点：等待弹窗窗口真正获得焦点后，再把焦点交给指定控件。
+ * 直接 requestFocus 容易在窗口未就绪时被根节点复位，导致遥控无法操作。
+ */
+@Composable
+fun PolarisDialogInitialFocus(focusRequester: FocusRequester) {
+    val view = LocalView.current
+    LaunchedEffect(focusRequester) {
+        repeat(40) {
+            delay(50)
+            if (view.hasWindowFocus()) {
+                if (runCatching { focusRequester.requestFocus() }.isSuccess) {
+                    return@LaunchedEffect
+                }
+            }
+        }
+    }
+}
+
+/**
+ * vs_xxx 虚拟毫米单位换算：
+ * 横屏以 1280mm 为屏宽基准，竖屏以 720mm 为屏宽基准（与 AutoSize 一致）。
+ * 例：横屏 853dp 宽时 vs_440 ≈ 293dp。
+ */
+@Composable
+fun polarisVs(valueMm: Int): Dp {
+    val configuration = LocalConfiguration.current
+    val designWidth = if (configuration.screenWidthDp >= configuration.screenHeightDp) {
+        1280f
+    } else {
+        720f
+    }
+    return (configuration.screenWidthDp * valueMm / designWidth).dp
+}
+
+/** 弹窗主操作按钮：primary 使用主题主色，否则使用次级面板色 */
+@Composable
+fun PolarisDialogButton(
+    text: String,
+    modifier: Modifier = Modifier,
+    primary: Boolean = false,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    val background = when {
+        !enabled -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+        primary -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.surfaceVariant
+    }
+    val contentColor = when {
+        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+        primary -> MaterialTheme.colorScheme.onPrimary
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    Box(
+        modifier = modifier
+            // 按钮高度 vs_50，宽度至少 vs_50，避免短文案按钮被拉成长条
+            .height(polarisVs(50))
+            .widthIn(min = polarisVs(50))
+            .clip(shape)
+            .background(background, shape)
+            // 实底按钮只叠加光斑与方向光边，保留原底色
+            .polarisGlass(shape = shape, borderAlpha = if (primary) 0.28f else 0.16f, sheenOnly = true)
+            .polarisFocus(shape = shape, scale = 1.02f, focusRing = 2.dp, onClick = onClick)
+            .padding(horizontal = polarisVs(10)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** 弹窗底部按钮排：按钮统一水平居中 */
+@Composable
+fun PolarisDialogActions(
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+/** 选择项：选中态主题色底，聚焦态加描边并提亮背景 */
+@Composable
+fun PolarisDialogOption(
+    text: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    focusRequester: FocusRequester? = null,
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
+    val primary = MaterialTheme.colorScheme.primary
+    val background = when {
+        focused -> primary.copy(alpha = 0.30f)
+        selected -> primary.copy(alpha = 0.18f)
+        // 未选中项也给浅底色，避免列表项之间混为一体
+        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+    }
+    val contentColor = when {
+        focused -> MaterialTheme.colorScheme.onSurface
+        selected -> primary
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = polarisVs(46))
+            .clip(shape)
+            .background(background, shape)
+            // 与弹窗按钮同一套光斑/光边
+            .polarisGlass(shape = shape, borderAlpha = 0.14f, sheenOnly = true)
+            .onFocusChanged { focused = it.isFocused }
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .polarisFocus(shape = shape, scale = 1f, focusRing = 2.dp, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (focused || selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** 弹窗标题：默认水平居中 */
+@Composable
+fun PolarisDialogTitle(
+    text: String,
+    modifier: Modifier = Modifier,
+    textAlign: TextAlign = TextAlign.Center,
+) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurface,
+        textAlign = textAlign,
+        modifier = modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(14.dp))
+}
+
+/** 弹窗提示文字：居中显示 */
+@Composable
+fun PolarisDialogMessage(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = modifier.fillMaxWidth(),
+    )
+}
+
+/** 设置行：左标签 + 右侧值（可选箭头），整行可聚焦点击，高度为 vs_50 */
+@Composable
+fun PolarisDialogSettingRow(
+    label: String,
+    value: String = "",
+    showArrow: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    var rowFocused by remember { mutableStateOf(false) }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = polarisVs(50))
+            .background(
+                // 聚焦时提亮为主题色，避免描边与背景双重高亮
+                if (rowFocused) MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)
+                else MaterialTheme.colorScheme.surfaceVariant,
+                shape,
+            )
+            .onFocusChanged { rowFocused = it.isFocused }
+            .polarisFocus(shape = shape, scale = 1.01f, onClick = onClick)
+            .padding(horizontal = polarisVs(20), vertical = polarisVs(10)),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (showArrow) {
+                    Spacer(Modifier.width(polarisVs(10)))
+                    Text(
+                        text = "›",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 弹窗输入框：主题面板底 + 单行文本，高度为 vs_50。
+ * 遥控上下键在输入框之间移动焦点，左右键保留光标移动。
+ */
+@Composable
+fun PolarisDialogTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    hint: String,
+    modifier: Modifier = Modifier,
+    focusRequester: FocusRequester? = null,
+) {
+    val focusManager = LocalFocusManager.current
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = polarisVs(50))
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(
+                1.dp,
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.40f),
+                shape,
+            )
+            .padding(horizontal = polarisVs(15), vertical = polarisVs(10)),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        if (value.isEmpty()) {
+            Text(
+                text = hint,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                color = MaterialTheme.colorScheme.onSurface,
+            ),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (event.key) {
+                        Key.DirectionUp -> {
+                            focusManager.moveFocus(FocusDirection.Up)
+                            true
+                        }
+                        Key.DirectionDown -> {
+                            focusManager.moveFocus(FocusDirection.Down)
+                            true
+                        }
+                        else -> false
+                    }
+                },
+        )
+    }
+}
+
+/**
+ * 网格选择面板：首页多仓弹窗与设置页多仓/站点弹窗共用同一套面板与选项尺寸，
+ * 避免两处弹窗宽度、列数、行高不一致。
+ *
+ * 竖屏（宽小于高）时按最长选项文本反推能放下的列数：两列仍能完整显示才用两列，
+ * 否则退回单列并把面板加宽，避免多列把长名字压成省略号。
+ *
+ * @param selected 当前选中项下标，传 -1 表示无选中项（仅用于临时选择，如首页多仓线路）
+ * @param widthMm 面板宽度（虚拟毫米，横屏按 1280、竖屏按 720 换算），-1 表示用默认宽度
+ * @param widthPx 面板宽度（像素），>0 时优先于 [widthMm]
+ * @param autoWidth 按最长选项文本测量宽度
+ */
+@Composable
+fun PolarisGridSelectPanel(
+    tip: String,
+    names: List<String>,
+    spanCount: Int,
+    onSelected: (Int) -> Unit,
+    onDismiss: () -> Unit,
+    selected: Int = -1,
+    widthMm: Int = -1,
+    widthPx: Int = -1,
+    autoWidth: Boolean = false,
+    footerText: String? = null,
+    onFooterClick: (() -> Unit)? = null,
+) {
+    val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
+    val screenWidthPx = with(density) { configuration.screenWidthDp.dp.toPx() }
+    val portrait = configuration.screenWidthDp < configuration.screenHeightDp
+    val designWidth = if (portrait) 720f else 1280f
+    // 按最长选项文本测量宽度，决定竖屏能放下几列
+    val measurer = rememberTextMeasurer()
+    val measureStyle = MaterialTheme.typography.bodyMedium
+    val maxTextWidth: Dp = with(density) {
+        (names.maxOfOrNull { measurer.measure(it, measureStyle, maxLines = 1).size.width } ?: 0)
+            .toDp()
+    }
+    val itemPadding = 28.dp // PolarisDialogOption 左右内边距 14dp×2
+    val listPadding = polarisVs(60) // 列表左右内边距 vs_30×2
+    val itemGap = polarisVs(10)
+    val maxPanelWidth = configuration.screenWidthDp.dp * if (portrait) 0.92f else 0.9f
+    val span = if (portrait) {
+        val twoColumnWidth = (maxTextWidth + itemPadding) * 2 + itemGap + listPadding
+        if (spanCount >= 2 && twoColumnWidth <= maxPanelWidth) 2 else 1
+    } else {
+        spanCount
+    }.coerceAtLeast(1)
+    val baseWidth: Dp = when {
+        widthPx > 0 -> with(density) { widthPx.toDp() }
+        widthMm > 0 -> with(density) { (widthMm * screenWidthPx / designWidth).toDp() }
+        autoWidth -> (maxTextWidth + itemPadding + listPadding)
+            .coerceIn(polarisVs(320), configuration.screenWidthDp.dp * 0.92f)
+        // 默认面板宽度 vs_320
+        else -> polarisVs(320)
+    }
+    // 竖屏：列数减少后按需加宽面板，保证最长选项不被省略
+    val panelWidth = if (portrait) {
+        val neededWidth = (maxTextWidth + itemPadding) * span + itemGap * (span - 1) + listPadding
+        maxOf(baseWidth, neededWidth).coerceAtMost(maxPanelWidth)
+    } else {
+        baseWidth
+    }
+    // 无选中项时把初始焦点交给第一项，遥控器进入弹窗即可操作
+    val focusIndex = if (selected in names.indices) selected else 0
+    val maxHeight = polarisVs(410)
+    val scrollState = rememberScrollState()
+    val initialRequester = remember { FocusRequester() }
+    LaunchedEffect(focusIndex) {
+        withFrameNanos { }
+        runCatching { initialRequester.requestFocus() }
+    }
+    val interaction = remember { MutableInteractionSource() }
+    Surface(
+        modifier = Modifier
+            .padding(horizontal = polarisVs(20), vertical = polarisVs(20))
+            .width(panelWidth)
+            .polarisGlass(
+                shape = RoundedCornerShape(20.dp),
+                alpha = 0.05f,
+                borderAlpha = 0.55f,
+                tint = polarisGlassSurfaceColor(),
+            )
+            .clickable(interactionSource = interaction, indication = null) { },
+        shape = RoundedCornerShape(20.dp),
+        color = Color.Transparent,
+    ) {
+        Column(Modifier.padding(top = polarisVs(20), bottom = polarisVs(30))) {
+            // 标题居中；footer 按钮绝对定位到右侧，避免与居中标题互相挤压
+            Box(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = polarisVs(20)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = tip,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (!footerText.isNullOrEmpty()) {
+                    PolarisDialogButton(
+                        text = footerText,
+                        modifier = Modifier.align(Alignment.CenterEnd),
+                    ) {
+                        onFooterClick?.invoke()
+                        onDismiss()
+                    }
+                }
+            }
+            Spacer(Modifier.height(polarisVs(12)))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxHeight)
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = polarisVs(30)),
+                verticalArrangement = Arrangement.spacedBy(itemGap),
+            ) {
+                names.chunked(span).forEachIndexed { rowIndex, row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(itemGap),
+                    ) {
+                        row.forEachIndexed { col, name ->
+                            val index = rowIndex * span + col
+                            PolarisDialogOption(
+                                text = name,
+                                selected = index == selected,
+                                modifier = Modifier.weight(1f),
+                                focusRequester = if (index == focusIndex) initialRequester else null,
+                                onClick = {
+                                    onSelected(index)
+                                    onDismiss()
+                                },
+                            )
+                        }
+                        repeat(span - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+    }
+}

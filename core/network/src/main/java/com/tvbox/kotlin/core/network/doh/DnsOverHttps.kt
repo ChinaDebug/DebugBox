@@ -127,7 +127,7 @@ class DnsOverHttps private constructor(builder: Builder) : Dns {
         if (response == null) {
             response = client.newCall(request).execute()
         }
-        return response.use { it.body?.bytes() ?: ByteArray(0) }
+        return response.use { it.body.bytes() }
     }
 
     private fun executeRequests(
@@ -151,7 +151,7 @@ class DnsOverHttps private constructor(builder: Builder) : Dns {
             })
         }
         try {
-            // 与 DoH client 超时对齐：请求卡住时主动取消并交给系统 DNS 兜底，避免无限期阻塞
+            // 与 DoH client 超时保持同一量级：请求卡住时主动取消并交给系统 DNS 兜底，避免无限期阻塞
             if (!latch.await(EXECUTE_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
                 networkRequests.forEach { it.cancel() }
             }
@@ -197,7 +197,7 @@ class DnsOverHttps private constructor(builder: Builder) : Dns {
             if (!response.isSuccessful) {
                 throw IOException("response: ${response.code} ${response.message}")
             }
-            val body: ResponseBody = response.body ?: throw IOException("response body null")
+            val body: ResponseBody = response.body
             if (body.contentLength() > MAX_RESPONSE_SIZE) {
                 throw IOException(
                     "response size exceeds limit ($MAX_RESPONSE_SIZE bytes): ${body.contentLength()} bytes"

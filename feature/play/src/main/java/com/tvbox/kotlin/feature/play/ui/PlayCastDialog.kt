@@ -1,131 +1,176 @@
 package com.tvbox.kotlin.feature.play.ui
 
-import android.app.Dialog
 import android.content.Context
-import android.view.LayoutInflater
-import android.view.View
-import android.view.ViewGroup
-import android.widget.ProgressBar
-import android.widget.TextView
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.server.cast.model.CastDevice
-import com.tvbox.kotlin.core.ui.dialog.BaseDialog
-import com.tvbox.kotlin.feature.play.R
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import com.tvbox.kotlin.core.ui.R as uiR
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisComposeDialog
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogButton
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogCard
+import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
 
 /**
- * 播放页投屏对话框。
- *
- * 与 [com.tvbox.kotlin.feature.push.ui.CastDialog] 结构一致，
- * 独立存在于 feature:play 以避免跨模块依赖。
- *
- * 选择设备后回调 [onDeviceSelected]，由调用方触发投屏。
+ * 播放页投屏对话框（Compose 版）。
+ * 展示扫描状态与设备列表，选择设备后回调 [onDeviceSelected]；
+ * 尺寸同 dialog_play_cast（vs_450 宽，列表 vs_200 高）。
  */
 class PlayCastDialog(
     context: Context,
     private val devices: StateFlow<List<CastDevice>>,
-    private val scanning: StateFlow<Boolean>
-) : BaseDialog(context, com.tvbox.kotlin.core.ui.R.style.CustomDialogStyle) {
-
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val adapter = DeviceAdapter()
-    private val rv: RecyclerView
-    private val progressBar: ProgressBar
-    private val tvScanning: TextView
-    private val tvEmpty: TextView
+    private val scanning: StateFlow<Boolean>,
+) : PolarisComposeDialog(context) {
 
     var onDeviceSelected: ((CastDevice) -> Unit)? = null
     var refreshCallback: (() -> Unit)? = null
     var cancelCallback: (() -> Unit)? = null
 
     init {
-        setContentView(R.layout.dialog_play_cast)
-        window?.setBackgroundDrawableResource(android.R.color.transparent)
-
-        rv = findViewById(R.id.recyclerView)
-        progressBar = findViewById(R.id.progressBar)
-        tvScanning = findViewById(R.id.tvScanning)
-        tvEmpty = findViewById(R.id.tvEmpty)
-
-        rv.layoutManager = LinearLayoutManager(context)
-        rv.adapter = adapter
-
-        adapter.onItemClick = { device ->
-            onDeviceSelected?.invoke(device)
-            dismiss()
-        }
-
-        findViewById<TextView>(R.id.btnRefresh).setOnClickListener {
-            refreshCallback?.invoke()
-        }
-        findViewById<TextView>(R.id.btnCancel).setOnClickListener {
-            cancelCallback?.invoke()
-            dismiss()
-        }
-
-        observeState()
-        setOnDismissListener { scope.cancel() }
-    }
-
-    private fun observeState() {
-        scope.launch {
-            devices.collect { list ->
-                adapter.setData(list)
-                tvEmpty.visibility = if (list.isEmpty() && !scanning.value) View.VISIBLE else View.GONE
-            }
-        }
-        scope.launch {
-            scanning.collect { isScanning ->
-                progressBar.visibility = if (isScanning) View.VISIBLE else View.GONE
-                tvScanning.visibility = if (isScanning) View.VISIBLE else View.GONE
-                if (!isScanning && adapter.itemCount == 0) {
-                    tvEmpty.visibility = View.VISIBLE
-                } else if (!isScanning) {
-                    tvEmpty.visibility = View.GONE
+        setDialogContent { close ->
+            val deviceList by devices.collectAsState()
+            val isScanning by scanning.collectAsState()
+            PolarisDialogCard(maxWidth = polarisVs(450), contentPadding = polarisVs(20)) {
+                Text(
+                    text = stringResource(uiR.string.cast_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(polarisVs(20)))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(polarisVs(200)),
+                ) {
+                    if (deviceList.isNotEmpty()) {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(polarisVs(10)),
+                        ) {
+                            items(deviceList) { device ->
+                                CastDeviceRow(device) {
+                                    onDeviceSelected?.invoke(device)
+                                    close()
+                                }
+                            }
+                        }
+                    }
+                    if (isScanning) {
+                        Column(
+                            modifier = Modifier.align(Alignment.Center),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            CircularProgressIndicator(
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.height(polarisVs(40)),
+                            )
+                            Spacer(Modifier.height(polarisVs(10)))
+                            Text(
+                                text = stringResource(uiR.string.cast_scanning),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    } else if (deviceList.isEmpty()) {
+                        Text(
+                            text = stringResource(uiR.string.cast_no_devices),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.align(Alignment.Center),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(polarisVs(20)))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(polarisVs(10)),
+                ) {
+                    PolarisDialogButton(
+                        text = stringResource(uiR.string.cast_refresh),
+                        modifier = Modifier.weight(1f),
+                    ) { refreshCallback?.invoke() }
+                    PolarisDialogButton(
+                        text = stringResource(uiR.string.cast_cancel),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        cancelCallback?.invoke()
+                        close()
+                    }
                 }
             }
         }
     }
+}
 
-    private inner class DeviceAdapter : RecyclerView.Adapter<DeviceAdapter.VH>() {
-        private val items = ArrayList<CastDevice>()
-        var onItemClick: ((CastDevice) -> Unit)? = null
-
-        fun setData(list: List<CastDevice>) {
-            items.clear()
-            items.addAll(list)
-            notifyDataSetChanged()
-        }
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
-            val view = LayoutInflater.from(parent.context)
-                .inflate(R.layout.item_play_cast_device, parent, false)
-            return VH(view)
-        }
-
-        override fun onBindViewHolder(holder: VH, position: Int) = holder.bind(items[position])
-
-        override fun getItemCount(): Int = items.size
-
-        inner class VH(itemView: View) : RecyclerView.ViewHolder(itemView) {
-            private val tvName: TextView = itemView.findViewById(R.id.tvDeviceName)
-            private val tvIp: TextView = itemView.findViewById(R.id.tvDeviceIp)
-
-            fun bind(device: CastDevice) {
-                tvName.text = device.name
-                tvIp.text = if (device.deviceType == CastDevice.DeviceType.DLNA) {
-                    "DLNA"
-                } else {
-                    "${device.hostAddress}:${device.port}"
-                }
-                itemView.setOnClickListener { onItemClick?.invoke(device) }
-            }
-        }
+@androidx.compose.runtime.Composable
+private fun CastDeviceRow(device: CastDevice, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
+    var focused by remember { mutableStateOf(false) }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = polarisVs(60))
+            .clip(shape)
+            .background(
+                if (focused) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                shape,
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .polarisFocus(shape = shape, scale = 1.0f, onClick = onClick)
+            .padding(horizontal = polarisVs(15), vertical = polarisVs(10)),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = device.name,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = if (device.deviceType == CastDevice.DeviceType.DLNA) {
+                "DLNA"
+            } else {
+                "${device.hostAddress}:${device.port}"
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
     }
 }

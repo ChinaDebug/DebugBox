@@ -84,7 +84,7 @@ open class DlnaStreamClient(private val configuration: Configuration) :
                 }
             }
             responseMessage.setHeaders(upnpHeaders)
-            val bytes = response.body?.bytes() ?: ByteArray(0)
+            val bytes = response.body.bytes()
             if (bytes.isNotEmpty()) responseMessage.setBodyCharacters(bytes)
             responseMessage
         } finally {

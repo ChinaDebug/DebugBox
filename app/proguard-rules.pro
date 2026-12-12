@@ -365,7 +365,6 @@
 -keep class com.tvbox.kotlin.app.thunder.** { *; }
 
 # Conscrypt TLS Provider 注册
--keep class org.conscrypt.** { *; }
 -dontwarn org.conscrypt.**
 
 # DLNA/UPnP（cling）：XML 绑定与设备描述依赖反射，必须整体保留

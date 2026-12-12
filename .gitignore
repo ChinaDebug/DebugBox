@@ -29,3 +29,6 @@ keystore.properties
 *.jks
 *.keystore
 *.p12
+
+# 本地待办
+TODO.md

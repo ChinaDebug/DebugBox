@@ -46,7 +46,7 @@ object LyricLoader {
                 val builder = Request.Builder().url(lrcUrl).get()
                 headers?.forEach { (k, v) -> builder.header(k, v) }
                 okHttpHelper.client().newCall(builder.build()).execute().use { resp ->
-                    if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
+                    if (resp.isSuccessful) resp.body.string() else ""
                 }
             } catch (_: Throwable) {
                 ""

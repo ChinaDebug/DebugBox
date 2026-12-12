@@ -110,7 +110,7 @@ class CastServer(
         return try {
             AppPreferences.getShared(appContext)
                 .getString(AppConstants.CAST_DEVICE_NAME, Build.MODEL)
-                ?.takeIf { it.isNotBlank() } ?: Build.MODEL
+                .takeIf { it.isNotBlank() } ?: Build.MODEL
         } catch (t: Throwable) {
             Build.MODEL
         }

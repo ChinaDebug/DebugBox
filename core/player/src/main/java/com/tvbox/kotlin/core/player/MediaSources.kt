@@ -33,7 +33,7 @@ import java.util.concurrent.atomic.AtomicReference
  */
 object MediaSources {
 
-    /** 磁力本地流查询标识（与 BtStreamServer.playUrl 对齐） */
+    /** 磁力本地流查询标识（与 BtStreamServer.playUrl 使用同一标识） */
     private const val BT_LOCAL_FLAG = "bt"
 
     /** 普通网络源读/连超时（秒） */

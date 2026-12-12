@@ -1,0 +1,90 @@
+package com.tvbox.kotlin.core.design.focus
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+
+/**
+ * 遥控与触摸双输入的统一焦点修饰符。
+ *
+ * 约束：
+ * - 焦点态必须有可见描边 + 轻微放大，触摸点击不依赖焦点；
+ * - 放大由 graphicsLayer 完成，不参与布局，父容器需预留 padding 防止裁切；
+ * - 传入 onClick 时同时具备点击与长按能力（DPAD_CENTER 长按映射为长按）。
+ */
+@OptIn(ExperimentalFoundationApi::class)
+fun Modifier.polarisFocus(
+    shape: Shape = RoundedCornerShape(12.dp),
+    accent: Color = Color.Unspecified,
+    scale: Float = 1.05f,
+    focusRing: Dp = 2.dp,
+    onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    onFocusChanged: ((Boolean) -> Unit)? = null,
+): Modifier = composed {
+    var focused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    // 描边颜色随主题明暗切换：深色用白色，浅色用深色，避免浅色主题下白框不可见
+    val lightTheme = MaterialTheme.colorScheme.background.luminance() >= 0.5f
+    val primary = when {
+        accent != Color.Unspecified -> accent
+        lightTheme -> MaterialTheme.colorScheme.onSurface
+        else -> Color.White
+    }
+    val scaleValue by animateFloatAsState(if (focused) scale else 1f, tween(120), label = "polarisFocusScale")
+    // 描边不做宽度动画：避免聚焦时每帧重绘整张卡片造成横向切换卡顿
+    val ringWidth = if (focused) focusRing else 0.dp
+
+    val input = if (onClick != null) {
+        Modifier.combinedClickable(
+            interactionSource = interactionSource,
+            indication = null,
+            onClick = onClick,
+            onLongClick = onLongClick,
+        )
+    } else {
+        Modifier.focusable(interactionSource = interactionSource)
+    }
+
+    // 只有聚焦时才绘制描边：0dp 宽度在部分实现上仍会画出一条 hairline，导致所有控件看起来都带边框
+    val ringModifier = if (focused && ringWidth > 0.dp) {
+        Modifier.border(ringWidth, primary, shape)
+    } else {
+        Modifier
+    }
+
+    this
+        .onFocusChanged {
+            focused = it.isFocused
+            onFocusChanged?.invoke(it.isFocused)
+        }
+        .then(input)
+        // 焦点项绘制在最上层，避免放大后的边缘被相邻卡片覆盖，看起来像被剪裁
+        .zIndex(if (focused) 1f else 0f)
+        .graphicsLayer {
+            scaleX = scaleValue
+            scaleY = scaleValue
+        }
+        .then(ringModifier)
+}

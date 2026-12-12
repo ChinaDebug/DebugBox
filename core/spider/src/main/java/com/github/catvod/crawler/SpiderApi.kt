@@ -121,7 +121,7 @@ open class SpiderApi {
             if ("POST".equals(method, ignoreCase = true)) builder.post(body(obj))
             val client = OkHttp.client()
             client.newCall(builder.build()).execute().use { response: Response ->
-                response.body?.string() ?: ""
+                response.body.string()
             }
         } catch (_: Throwable) {
             ""

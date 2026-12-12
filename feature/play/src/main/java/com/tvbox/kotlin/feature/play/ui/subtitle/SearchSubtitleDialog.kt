@@ -1,33 +1,80 @@
 package com.tvbox.kotlin.feature.play.ui.subtitle
 
-import android.app.Dialog
 import android.content.Context
-import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.TextUtils
 import android.view.KeyEvent
-import android.view.View
-import android.view.ViewGroup
-import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputMethodManager
-import android.widget.EditText
-import android.widget.ProgressBar
-import android.widget.TextView
 import android.widget.Toast
-import androidx.recyclerview.widget.RecyclerView
-import com.owen.tvrecyclerview.widget.TvRecyclerView
-import com.owen.tvrecyclerview.widget.V7LinearLayoutManager
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.tvbox.kotlin.core.design.component.polarisGlass
+import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.ui.R as uiR
-import com.tvbox.kotlin.core.ui.dialog.BaseDialog
-import com.tvbox.kotlin.feature.play.R
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisComposeDialog
+import com.tvbox.kotlin.core.ui.dialog.compose.polarisDialogBorder
+import com.tvbox.kotlin.core.ui.dialog.compose.polarisGlassSurfaceColor
+import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
+import kotlinx.coroutines.delay
+
+/** 压缩包搜索最大分页数 */
+private const val MAX_PAGE = 5
 
 /**
- * 在线搜索字幕弹窗（assrt.net）。
+ * 在线搜索字幕弹窗（Compose 版）。
  *
  * 搜索框支持遥控器焦点导航与回车搜索；结果列表支持分页加载；
  * 压缩包结果进入详情页展开内部字幕文件，返回键回到搜索结果。
+ * 尺寸同 dialog_search_subtitle：卡片 vs_960 × vs_480、内边距 vs_30。
  * 字幕加载结果通过 [SubtitleLoader] 回调宿主，宿主调用 [notifyLoadResult] 反馈加载结果。
  */
-class SearchSubtitleDialog(context: Context) : BaseDialog(context, uiR.style.CustomDialogStyle) {
+class SearchSubtitleDialog(context: Context) : PolarisComposeDialog(context) {
 
     /** 字幕加载回调，由宿主实现 */
     interface SubtitleLoader {
@@ -36,49 +83,50 @@ class SearchSubtitleDialog(context: Context) : BaseDialog(context, uiR.style.Cus
         fun onLoadError(error: String)
     }
 
-    private val mContext = context
-    private lateinit var mGridView: TvRecyclerView
-    private lateinit var searchAdapter: SearchSubtitleAdapter
-    private lateinit var subtitleSearchEt: EditText
-    private lateinit var loadingContainer: View
-    private lateinit var loadingTip: TextView
+    private val mainHandler = Handler(Looper.getMainLooper())
 
-    private var mSubtitleLoader: SubtitleLoader? = null
-
-    /** 搜索结果 item 聚焦后是否已恢复编辑框可聚焦（每次搜索重置） */
-    private var editTextFocusRestored = false
+    private var subtitleLoader: SubtitleLoader? = null
 
     /** 字幕搜索仓库，由宿主通过 [setSubtitleRepository] 注入 */
     private var subtitleRepository: SubtitleRepository? = null
 
+    // ---------------- 界面状态 ----------------
+    private var searchText by mutableStateOf("")
+    private var results by mutableStateOf<List<SubtitleBean>>(emptyList())
+    private var loading by mutableStateOf(false)
+    private var loadingTip by mutableStateOf("")
+    private var enableLoadMore by mutableStateOf(false)
+
+    /** 当前是否停留在搜索结果页（false 表示压缩包详情页） */
+    private var searchPage by mutableStateOf(true)
+    private var searchFieldFocused by mutableStateOf(false)
+
+    // ---------------- 搜索分页状态 ----------------
     private var page = 1
-    private val maxPage = 5
     private var searchWord = ""
-    private val zipSubtitles = mutableListOf<SubtitleBean>()
-    private var isSearchPag = true
     private var loadingMore = false
+    private val zipSubtitles = mutableListOf<SubtitleBean>()
+
+    /** 待应用的搜索词：弹窗构造时内容尚未组合，先缓存，首次组合后生效 */
+    private var pendingSearchWord: String? = null
+
+    // 由 Compose 注入的键盘/焦点控制，供返回键处理使用
+    private var hideKeyboard: (() -> Unit)? = null
+    private var focusSearchButton: (() -> Unit)? = null
 
     init {
         setOnKeyListener { _, keyCode, event ->
             if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
-                val imm = mContext.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-                // 输入法会话活跃且编辑框持焦点时，返回键先收起输入法并移出焦点；
-                // 再次返回（焦点已不在编辑框）即可正常关闭弹窗
-                if (imm?.isActive == true && subtitleSearchEt.hasFocus()) {
-                    imm.hideSoftInputFromWindow(subtitleSearchEt.windowToken, 0)
-                    subtitleSearchEt.clearFocus()
-                    // 焦点明确转移到搜索按钮，避免系统把焦点回退到编辑框
-                    // （否则再次返回仍走输入法分支，导致无法退出弹窗）
-                    findViewById<View>(com.tvbox.kotlin.feature.play.R.id.inputSubmit)?.requestFocus()
+                // 输入法/输入框持焦点时，返回键先收起输入法并移出焦点
+                if (searchFieldFocused) {
+                    hideKeyboard?.invoke()
+                    // 收起输入法后焦点交给搜索按钮，避免返回键反复只收键盘
+                    focusSearchButton?.invoke()
                     return@setOnKeyListener true
                 }
-                if (!isSearchPag) {
-                    // 压缩包详情页按返回键回到搜索结果
-                    isSearchPag = true
-                    loadingContainer.visibility = View.GONE
-                    mGridView.visibility = View.VISIBLE
-                    searchAdapter.setNewData(zipSubtitles)
-                    searchAdapter.enableLoadMore = page < maxPage
+                // 压缩包详情页按返回键回到搜索结果
+                if (!searchPage) {
+                    backToSearchList()
                     return@setOnKeyListener true
                 }
                 dismiss()
@@ -86,144 +134,242 @@ class SearchSubtitleDialog(context: Context) : BaseDialog(context, uiR.style.Cus
             }
             false
         }
+        setDialogContent { CardContent() }
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContentView(R.layout.dialog_search_subtitle)
-        window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
-        initView()
-    }
+    // ==================== 界面 ====================
 
-    private fun initView() {
-        loadingContainer = findViewById(R.id.loadingContainer)
-        loadingTip = findViewById(R.id.loadingTip)
-        mGridView = findViewById(R.id.mGridView)
-        subtitleSearchEt = findViewById(R.id.input_sub)
-        val searchBtn = findViewById<TextView>(R.id.inputSubmit)
+    @Composable
+    private fun CardContent() {
+        val keyboard = LocalSoftwareKeyboardController.current
+        val searchRequester = remember { FocusRequester() }
+        val searchButtonRequester = remember { FocusRequester() }
+        val firstResultRequester = remember { FocusRequester() }
+        val view = LocalView.current
+        val shape = RoundedCornerShape(18.dp)
 
-        searchAdapter = SearchSubtitleAdapter(
-            onClick = { subtitle, _ ->
-                if (mSubtitleLoader != null) {
-                    if (subtitle.isZip) {
-                        // 压缩包：进入详情页加载内部字幕文件列表
-                        isSearchPag = false
-                        loadingTip.text = mContext.getString(uiR.string.subtitle_search_loading_list)
-                        loadingContainer.visibility = View.VISIBLE
-                        mGridView.visibility = View.GONE
-                        repository()?.getSearchResultSubtitleUrls(subtitle) { data ->
-                            onDetailLoaded(data)
-                        }
+        SideEffect {
+            hideKeyboard = { keyboard?.hide() }
+            focusSearchButton = { runCatching { searchButtonRequester.requestFocus() } }
+        }
+
+        // 首次显示：填入搜索词并聚焦输入框（等待弹窗窗口真正获得焦点后再请求）
+        LaunchedEffect(Unit) {
+            pendingSearchWord?.let {
+                searchText = it
+                pendingSearchWord = null
+            }
+            repeat(40) {
+                delay(50)
+                if (view.hasWindowFocus()) {
+                    if (runCatching { searchRequester.requestFocus() }.isSuccess) {
+                        keyboard?.show()
+                        return@LaunchedEffect
+                    }
+                }
+            }
+        }
+        // 结果就绪后聚焦首项，便于遥控直接操作
+        LaunchedEffect(results) {
+            if (results.isNotEmpty() && !loading) {
+                delay(60)
+                runCatching { firstResultRequester.requestFocus() }
+            }
+        }
+
+        Surface(
+            modifier = Modifier
+                .widthIn(max = polarisVs(960))
+                .fillMaxWidth()
+                .height(polarisVs(480))
+                // 光效玻璃：主题底 + 顶部高光 + 方向光边
+                .polarisGlass(
+                    shape = shape,
+                    alpha = 0.05f,
+                    borderAlpha = 0.55f,
+                    tint = polarisGlassSurfaceColor(),
+                )
+                // 吞掉卡片区域的点击但自身不获取焦点，避免抢占输入框初始焦点
+                .pointerInput(Unit) { detectTapGestures { } },
+            shape = shape,
+            color = Color.Transparent,
+        ) {
+            Column(Modifier.fillMaxSize().padding(polarisVs(30))) {
+                SearchRow(
+                    searchRequester = searchRequester,
+                    searchButtonRequester = searchButtonRequester,
+                    onFocus = { focused ->
+                        searchFieldFocused = focused
+                        if (focused) keyboard?.show()
+                    },
+                )
+                Spacer(Modifier.height(polarisVs(10)))
+                Box(Modifier.fillMaxWidth().weight(1f)) {
+                    if (loading) {
+                        LoadingView()
                     } else {
-                        // 文件：直接加载字幕
-                        loadingTip.text = mContext.getString(uiR.string.subtitle_search_loading)
-                        loadingContainer.visibility = View.VISIBLE
-                        mGridView.visibility = View.GONE
-                        loadSubtitle(subtitle)
-                    }
-                }
-            },
-            onLoadMore = {
-                if (!loadingMore && searchAdapter.enableLoadMore && searchAdapter.itemCount > 0) {
-                    loadingMore = true
-                    repository()?.searchResult(searchWord, page) { data ->
-                        loadingMore = false
-                        onSearchResult(data)
-                    }
-                }
-            }
-        )
-        mGridView.setHasFixedSize(true)
-        // TvRecyclerView + V7LinearLayoutManager，居中/间距由布局 tv_* 属性提供
-        mGridView.layoutManager = V7LinearLayoutManager(mContext, 1, false)
-        mGridView.adapter = searchAdapter
-        mGridView.isFocusable = true
-        mGridView.isFocusableInTouchMode = true
-        mGridView.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-        mGridView.setOnItemListener(object : TvRecyclerView.OnItemListener {
-            override fun onItemPreSelected(tvRecyclerView: TvRecyclerView?, view: View?, position: Int) {}
-            override fun onItemSelected(tvRecyclerView: TvRecyclerView?, view: View?, position: Int) {
-                if (!editTextFocusRestored) {
-                    editTextFocusRestored = true
-                    restoreEditTextFocusable()
-                }
-            }
-            override fun onItemClick(tvRecyclerView: TvRecyclerView?, view: View?, position: Int) {}
-        })
-
-        // 软键盘搜索/完成按钮直接触发搜索
-        subtitleSearchEt.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_SEARCH ||
-                actionId == EditorInfo.IME_ACTION_DONE ||
-                actionId == EditorInfo.IME_ACTION_GO
-            ) {
-                search(subtitleSearchEt.text.toString().trim())
-                true
-            } else {
-                false
-            }
-        }
-        // 编辑框获取焦点时主动弹出软键盘
-        subtitleSearchEt.setOnFocusChangeListener { v, hasFocus ->
-            if (hasFocus) showSoftInput(v)
-        }
-        // 方向键在 ACTION_UP 处理移焦（与系统按键事件流一致），
-        // 回车/确认键直接触发搜索
-        subtitleSearchEt.setOnKeyListener { _, keyCode, event ->
-            if (event.action == KeyEvent.ACTION_UP) {
-                when (keyCode) {
-                    KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_CENTER -> {
-                        search(subtitleSearchEt.text.toString().trim())
-                        true
-                    }
-                    KeyEvent.KEYCODE_DPAD_DOWN -> {
-                        subtitleSearchEt.focusSearch(View.FOCUS_DOWN)?.requestFocus()
-                        true
-                    }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                        // 光标在末尾或文本为空时移焦右侧搜索按钮（文本中间保留光标右移）
-                        val len = subtitleSearchEt.text?.length ?: 0
-                        if (len == 0 || subtitleSearchEt.selectionStart == len) {
-                            subtitleSearchEt.focusSearch(View.FOCUS_RIGHT)?.requestFocus()
-                            true
-                        } else {
-                            false
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(polarisVs(10)),
+                        ) {
+                            itemsIndexed(results) { index, bean ->
+                                ResultRow(
+                                    bean = bean,
+                                    modifier = if (index == 0) {
+                                        Modifier.focusRequester(firstResultRequester)
+                                    } else {
+                                        Modifier
+                                    },
+                                    onClick = { openResult(bean) },
+                                )
+                            }
+                            if (enableLoadMore && results.isNotEmpty()) {
+                                item {
+                                    // 滚到末项时触发加载更多
+                                    LaunchedEffect(results.size) { loadMore() }
+                                    Spacer(Modifier.height(polarisVs(20)))
+                                }
+                            }
                         }
                     }
-                    else -> false
                 }
-            } else {
-                false
             }
         }
-        searchBtn.setOnClickListener {
-            search(subtitleSearchEt.text.toString().trim())
+    }
+
+    @Composable
+    private fun SearchRow(
+        searchRequester: FocusRequester,
+        searchButtonRequester: FocusRequester,
+        onFocus: (Boolean) -> Unit,
+    ) {
+        val shape = RoundedCornerShape(10.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth().height(polarisVs(50)),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(polarisVs(20)),
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxSize()
+                    .clip(shape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .border(
+                        1.dp,
+                        MaterialTheme.colorScheme.outline.copy(alpha = 0.40f),
+                        shape,
+                    )
+                    .padding(horizontal = polarisVs(20)),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (searchText.isEmpty()) {
+                    Text(
+                        text = stringResource(uiR.string.subtitle_search_hint),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                        maxLines = 1,
+                    )
+                }
+                BasicTextField(
+                    value = searchText,
+                    onValueChange = { searchText = it },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { search(searchText.trim()) }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(searchRequester)
+                        .onFocusChanged { onFocus(it.isFocused) },
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .width(polarisVs(120))
+                    .height(polarisVs(50))
+                    .clip(shape)
+                    .background(MaterialTheme.colorScheme.primary)
+                    .focusRequester(searchButtonRequester)
+                    .polarisFocus(
+                        shape = shape,
+                        scale = 1f,
+                        onClick = { search(searchText.trim()) },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(uiR.string.vod_sub_search),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                )
+            }
         }
-        searchAdapter.setNewData(emptyList())
-        // 应用构造期间缓存的搜索词
-        pendingSearchWord?.let { applySearchWord(it) }
     }
 
-    /** 主动显示软键盘 */
-    private fun showSoftInput(view: View) {
-        view.post {
-            val imm = mContext.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-            imm?.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
+    @Composable
+    private fun ResultRow(
+        bean: SubtitleBean,
+        modifier: Modifier = Modifier,
+        onClick: () -> Unit,
+    ) {
+        val shape = RoundedCornerShape(8.dp)
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(polarisVs(50))
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f), shape)
+                .polarisFocus(shape = shape, scale = 1f, onClick = onClick)
+                .padding(horizontal = polarisVs(20)),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = bean.name,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = stringResource(
+                    if (bean.isZip) uiR.string.subtitle_archive else uiR.string.subtitle_file
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                textAlign = TextAlign.End,
+                modifier = Modifier.width(polarisVs(80)),
+            )
         }
     }
 
-    /**
-     * 编辑框可聚焦。注意：isFocusable=false 会连带清掉 isFocusableInTouchMode，
-     * 若只恢复 isFocusable，触摸模式下点击编辑框无法聚焦、软键盘弹不出（遥控按键不受影响），
-     * 必须同时恢复 focusableInTouchMode。
-     */
-    private fun restoreEditTextFocusable() {
-        subtitleSearchEt.isFocusable = true
-        subtitleSearchEt.isFocusableInTouchMode = true
+    @Composable
+    private fun LoadingView() {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(polarisVs(15)),
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(polarisVs(50)),
+                    color = MaterialTheme.colorScheme.primary,
+                    strokeWidth = 3.dp,
+                )
+                Text(
+                    text = loadingTip,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
     }
 
-    /** 待应用的搜索词：弹窗构造时可能尚未初始化视图，先缓存，initView 后生效 */
-    private var pendingSearchWord: String? = null
+    // ==================== 搜索逻辑 ====================
 
     /** 设置搜索词（移除常见视频扩展名后填入搜索框） */
     fun setSearchWord(wd: String?) {
@@ -231,119 +377,111 @@ class SearchSubtitleDialog(context: Context) : BaseDialog(context, uiR.style.Cus
         word = word.replace(Regex("(?i)\\.(mp4|mkv|avi|mov|wmv|flv|ts)$"), "")
         word = word.trim()
         pendingSearchWord = word
-        if (::subtitleSearchEt.isInitialized) {
-            applySearchWord(word)
-        }
-    }
-
-    /** 将搜索词填入输入框并请求焦点 */
-    private fun applySearchWord(word: String) {
-        subtitleSearchEt.setText(word)
-        subtitleSearchEt.setSelection(word.length)
-        subtitleSearchEt.requestFocus()
     }
 
     /** 发起搜索 */
     fun search(wd: String) {
-        isSearchPag = true
-        if (!TextUtils.isEmpty(wd)) {
-            loadingTip.text = mContext.getString(uiR.string.subtitle_search_searching)
-            loadingContainer.visibility = View.VISIBLE
-            mGridView.visibility = View.GONE
-            searchWord = wd
-            // 搜索期间禁止编辑框被焦点回退抢占：列表清空/隐藏时系统会把焦点回退到
-            // 弹窗首个可聚焦组件（编辑框，聚焦会弹输入法），表现为"搜索未结束时抢焦点"；
-            // 结果返回后 onSearchResult 恢复可聚焦并聚焦结果列表
-            subtitleSearchEt.isFocusable = false
-            subtitleSearchEt.clearFocus()
-            editTextFocusRestored = false
-            searchAdapter.setNewData(emptyList())
-            page = 1
-            repository()?.searchResult(wd, page) { data ->
-                onSearchResult(data)
-            }
-        } else {
-            Toast.makeText(mContext, mContext.getString(uiR.string.subtitle_search_empty_input), Toast.LENGTH_SHORT).show()
+        if (TextUtils.isEmpty(wd)) {
+            Toast.makeText(context, context.getString(uiR.string.subtitle_search_empty_input), Toast.LENGTH_SHORT).show()
+            return
         }
+        searchPage = true
+        loadingTip = context.getString(uiR.string.subtitle_search_searching)
+        loading = true
+        searchWord = wd
+        page = 1
+        loadingMore = false
+        enableLoadMore = false
+        results = emptyList()
+        zipSubtitles.clear()
+        repository()?.searchResult(wd, page) { data -> onSearchResult(data) }
     }
 
     /** 搜索结果回调 */
     private fun onSearchResult(subtitleData: SubtitleData?) {
-        loadingContainer.visibility = View.GONE
-        mGridView.visibility = View.VISIBLE
+        loading = false
         if (subtitleData == null) {
-            restoreEditTextFocusable()
-            Toast.makeText(mContext, mContext.getString(uiR.string.subtitle_search_error), Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(uiR.string.subtitle_search_error), Toast.LENGTH_SHORT).show()
             return
         }
         val data = subtitleData.subtitleList
         if (data == null) {
-            restoreEditTextFocusable()
-            mGridView.post { Toast.makeText(mContext, mContext.getString(uiR.string.subtitle_search_no_result), Toast.LENGTH_SHORT).show() }
+            Toast.makeText(context, context.getString(uiR.string.subtitle_search_no_result), Toast.LENGTH_SHORT).show()
             return
         }
         if (data.isNotEmpty()) {
             if (subtitleData.isZip) {
                 if (subtitleData.isNew) {
-                    searchAdapter.setNewData(data)
+                    results = data
                     zipSubtitles.clear()
                     zipSubtitles.addAll(data)
                 } else {
-                    searchAdapter.addData(data)
+                    results = results + data
                     zipSubtitles.addAll(data)
                 }
                 page++
-                searchAdapter.enableLoadMore = page <= maxPage
+                enableLoadMore = page <= MAX_PAGE
             } else {
-                searchAdapter.setNewData(data)
-                searchAdapter.enableLoadMore = false
-            }
-            // 数据就绪且布局完成后再聚焦列表首项；编辑框可聚焦推迟到列表聚焦稳定后
-            // 再恢复（TvRecyclerView 聚焦 item 为异步过程），避免恢复可聚焦瞬间焦点
-            // 被系统回退到编辑框（抢一次焦点再闪回列表）
-            mGridView.post {
-                mGridView.requestFocus()
-                mGridView.postDelayed({
-                    restoreEditTextFocusable()
-                }, 200)
+                results = data
+                enableLoadMore = false
             }
         } else {
-            restoreEditTextFocusable()
-            searchAdapter.enableLoadMore = false
+            enableLoadMore = false
+        }
+    }
+
+    /** 加载更多（仅压缩包分页） */
+    private fun loadMore() {
+        if (loadingMore || !enableLoadMore || results.isEmpty()) return
+        loadingMore = true
+        repository()?.searchResult(searchWord, page) { data ->
+            loadingMore = false
+            onSearchResult(data)
+        }
+    }
+
+    /** 点击结果：压缩包进入详情页，普通字幕文件直接加载 */
+    private fun openResult(bean: SubtitleBean) {
+        if (bean.isZip) {
+            searchPage = false
+            loadingTip = context.getString(uiR.string.subtitle_search_loading_list)
+            loading = true
+            repository()?.getSearchResultSubtitleUrls(bean) { data -> onDetailLoaded(data) }
+        } else {
+            loadingTip = context.getString(uiR.string.subtitle_search_loading)
+            loading = true
+            loadSubtitle(bean)
         }
     }
 
     /** 压缩包详情页加载结果回调 */
     private fun onDetailLoaded(subtitleData: SubtitleData?) {
-        loadingContainer.visibility = View.GONE
-        mGridView.visibility = View.VISIBLE
-        if (subtitleData == null || subtitleData.subtitleList == null) {
+        loading = false
+        val data = subtitleData?.subtitleList
+        if (data.isNullOrEmpty()) {
             // 详情页无可用字幕时回到搜索列表
-            isSearchPag = true
-            searchAdapter.setNewData(zipSubtitles)
-            searchAdapter.enableLoadMore = page < maxPage
-            Toast.makeText(mContext, mContext.getString(uiR.string.subtitle_search_no_result), Toast.LENGTH_SHORT).show()
+            backToSearchList()
+            Toast.makeText(context, context.getString(uiR.string.subtitle_search_no_result), Toast.LENGTH_SHORT).show()
             return
         }
-        val data = subtitleData.subtitleList ?: return
-        if (data.isEmpty()) {
-            isSearchPag = true
-            searchAdapter.setNewData(zipSubtitles)
-            searchAdapter.enableLoadMore = page < maxPage
-            Toast.makeText(mContext, mContext.getString(uiR.string.subtitle_search_no_result), Toast.LENGTH_SHORT).show()
-            return
-        }
-        searchAdapter.setNewData(data)
-        searchAdapter.enableLoadMore = false
-        mGridView.post { mGridView.requestFocus() }
+        results = data
+        enableLoadMore = false
+    }
+
+    /** 返回搜索结果列表（压缩包详情页返回） */
+    private fun backToSearchList() {
+        searchPage = true
+        loading = false
+        results = zipSubtitles.toList()
+        enableLoadMore = page < MAX_PAGE
     }
 
     private fun loadSubtitle(subtitle: SubtitleBean) {
-        repository()?.getSubtitleUrl(subtitle, mSubtitleLoader ?: return)
+        repository()?.getSubtitleUrl(subtitle, subtitleLoader ?: return)
     }
 
     fun setSubtitleLoader(loader: SubtitleLoader) {
-        mSubtitleLoader = loader
+        subtitleLoader = loader
     }
 
     fun setSubtitleRepository(repository: SubtitleRepository) {
@@ -352,87 +490,30 @@ class SearchSubtitleDialog(context: Context) : BaseDialog(context, uiR.style.Cus
 
     private fun repository(): SubtitleRepository? {
         return subtitleRepository ?: run {
-            Toast.makeText(mContext, mContext.getString(uiR.string.subtitle_search_error), Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(uiR.string.subtitle_search_error), Toast.LENGTH_SHORT).show()
             null
         }
     }
 
     /** 通知字幕加载结果：成功关闭弹窗，失败恢复列表显示。可能从子线程回调 */
     fun notifyLoadResult(success: Boolean, message: String?) {
-        val context = mContext
-        val dialog = this
-        val runnable = Runnable {
+        mainHandler.post {
             if (!TextUtils.isEmpty(message)) {
                 Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
             }
             if (success) {
-                dialog.dismiss()
+                dismiss()
             } else {
-                loadingContainer.visibility = View.GONE
-                mGridView.visibility = View.VISIBLE
+                loading = false
             }
-        }
-        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
-            runnable.run()
-        } else {
-            android.os.Handler(android.os.Looper.getMainLooper()).post(runnable)
         }
     }
 
     override fun dismiss() {
         // 关闭弹窗时清空上次搜索结果，避免下次打开仍显示旧数据
-        searchAdapter.setNewData(emptyList())
+        results = emptyList()
         zipSubtitles.clear()
         page = 1
         super.dismiss()
-    }
-}
-
-/** 搜索结果列表适配器，最后一项可见时触发加载更多 */
-class SearchSubtitleAdapter(
-    private val onClick: (SubtitleBean, Int) -> Unit,
-    private val onLoadMore: () -> Unit
-) : RecyclerView.Adapter<SearchSubtitleAdapter.Holder>() {
-
-    private val data = mutableListOf<SubtitleBean>()
-
-    /** 是否启用加载更多（仅压缩包搜索分页时启用） */
-    var enableLoadMore = false
-
-    fun setNewData(list: List<SubtitleBean>) {
-        data.clear()
-        data.addAll(list)
-        notifyDataSetChanged()
-    }
-
-    fun addData(list: List<SubtitleBean>) {
-        data.addAll(list)
-        notifyDataSetChanged()
-    }
-
-    fun getData(): List<SubtitleBean> = data
-
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
-        val view = android.view.LayoutInflater.from(parent.context)
-            .inflate(R.layout.item_search_subtitle_result, parent, false)
-        return Holder(view)
-    }
-
-    override fun onBindViewHolder(holder: Holder, position: Int) {
-        val bean = data[position]
-        holder.tvName.text = bean.name
-        holder.tvInfo.text = if (bean.isZip) holder.itemView.context.getString(uiR.string.subtitle_archive) else holder.itemView.context.getString(uiR.string.subtitle_file)
-        holder.itemView.setOnClickListener { onClick(bean, position) }
-        // 滚动到末尾时触发加载更多
-        if (enableLoadMore && position >= itemCount - 1) {
-            onLoadMore()
-        }
-    }
-
-    override fun getItemCount(): Int = data.size
-
-    class Holder(itemView: View) : RecyclerView.ViewHolder(itemView) {
-        val tvName: TextView = itemView.findViewById(R.id.subtitleName)
-        val tvInfo: TextView = itemView.findViewById(R.id.subtitleNameInfo)
     }
 }

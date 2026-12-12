@@ -19,7 +19,7 @@ class OkhttpInterceptor : Interceptor {
         val response = chain.proceed(chain.request())
         val encoding = response.header("Content-Encoding")
         val body = response.body
-        if (body == null || encoding == null || encoding != "deflate") return response
+        if (encoding == null || encoding != "deflate") return response
         val inflaterStream = InflaterInputStream(body.byteStream(), Inflater(true))
         return response.newBuilder()
             .headers(response.headers)

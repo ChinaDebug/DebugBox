@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="detail_quick_search">快速搜索</string>
+    <string name="detail_copy_url">复制地址</string>
+    <string name="detail_fullscreen">全屏播放</string>
+    <string name="detail_episodes">选集</string>
+    <string name="detail_lines">线路</string>
+    <string name="detail_no_playlist">暂无播放列表</string>
+    <string name="detail_empty">详情加载失败</string>
+    <string name="detail_back">返回</string>
+</resources>

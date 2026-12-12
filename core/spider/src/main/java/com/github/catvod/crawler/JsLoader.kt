@@ -116,7 +116,7 @@ class JsLoader {
         }
         try {
             OkHttp.newCall(jar).execute().use { response ->
-                val body = response.body ?: return classes[key]
+                val body = response.body
                 cache.parentFile?.mkdirs()
                 body.byteStream().use { input ->
                     FileOutputStream(cache).use { output ->

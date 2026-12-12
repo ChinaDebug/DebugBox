@@ -106,8 +106,10 @@ class LiveViewModel @Inject constructor(
     private val logoFailedCache = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     /** logo 文件缓存有效期（24 小时） */
     private val LOGO_CACHE_EXPIRE_MS = 24 * 60 * 60 * 1000L
-    /** logo 文件缓存目录 */
-    private val LOGO_CACHE_DIR = "live_logo_cache"
+    /** logo 文件缓存目录（v2：旧目录存在并发写入产生的损坏图片） */
+    private val LOGO_CACHE_DIR = "live_logo_cache_v2"
+    /** logo 文件写入锁：前台与预加载可能同时缓存同一频道，串行化避免文件内容交错 */
+    private val logoFileLock = Any()
     /** 预加载进行中标记（避免重复启动） */
     @Volatile
     private var logoPreloading = false
@@ -916,25 +918,42 @@ class LiveViewModel @Inject constructor(
         return null
     }
 
-    /** 保存 logo 到内存与本地文件缓存 */
-    fun cacheLogo(epgid: String, drawable: android.graphics.drawable.Drawable) {
+    /**
+     * 保存 logo 到内存缓存，[persist] 为 true 时同时写文件缓存。
+     *
+     * 约束：
+     * - 只有静态 [BitmapDrawable] 才能落盘，动画/矢量 Drawable 在后台线程绘制会得到残缺图像；
+     * - 位图先 copy 成独立软件位图再压缩，避免复用中的位图被并发修改；
+     * - 临时文件写完后原子改名，防止并发写入产生花屏文件。
+     */
+    fun cacheLogo(epgid: String, drawable: android.graphics.drawable.Drawable, persist: Boolean = true) {
         channelLogoCache[epgid] = LogoCacheEntry(drawable, System.currentTimeMillis())
-        try {
-            val bitmap = if (drawable is android.graphics.drawable.BitmapDrawable) {
-                drawable.bitmap
-            } else {
-                val w = drawable.intrinsicWidth.takeIf { it > 0 } ?: 100
-                val h = drawable.intrinsicHeight.takeIf { it > 0 } ?: 100
-                val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
-                val canvas = android.graphics.Canvas(bmp)
-                drawable.setBounds(0, 0, canvas.width, canvas.height)
-                drawable.draw(canvas)
-                bmp
-            }
-            val file = getLogoCacheFile(epgid)
-            file.parentFile?.mkdirs()
-            file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        if (!persist) return
+        val bitmap = (drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return
+        if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return
+        val copy = try {
+            bitmap.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
         } catch (_: Throwable) {
+            null
+        } ?: return
+        try {
+            synchronized(logoFileLock) {
+                val file = getLogoCacheFile(epgid)
+                file.parentFile?.mkdirs()
+                val tmp = java.io.File(file.parentFile, "${file.name}.tmp")
+                tmp.outputStream().use { copy.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                if (tmp.length() <= 0L) {
+                    tmp.delete()
+                    return
+                }
+                if (!tmp.renameTo(file)) {
+                    file.delete()
+                    if (!tmp.renameTo(file)) tmp.delete()
+                }
+            }
+        } catch (_: Throwable) {
+        } finally {
+            copy.recycle()
         }
     }
 

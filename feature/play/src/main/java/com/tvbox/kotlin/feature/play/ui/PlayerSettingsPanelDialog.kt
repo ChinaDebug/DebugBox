@@ -1,14 +1,61 @@
 package com.tvbox.kotlin.feature.play.ui
 
 import android.content.Context
-import android.os.Bundle
-import android.view.Gravity
-import android.view.View
-import android.view.WindowManager
-import android.widget.SeekBar
-import android.widget.TextView
 import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import com.tvbox.kotlin.core.common.util.AppPreferences
+import com.tvbox.kotlin.core.design.component.polarisGlass
+import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.player.PlayerConstants
 import com.tvbox.kotlin.core.player.PlayerHelper
 import com.tvbox.kotlin.core.player.effect.anime4k.Anime4kEffects
@@ -17,11 +64,15 @@ import com.tvbox.kotlin.core.player.effect.anime4k.Anime4kStatus
 import com.tvbox.kotlin.core.player.effect.anime4k.Anime4kTier
 import com.tvbox.kotlin.core.player.effect.anime4k.PicturePreset
 import com.tvbox.kotlin.core.ui.R as uiR
-import com.tvbox.kotlin.core.ui.dialog.BaseDialog
 import com.tvbox.kotlin.core.ui.dialog.SelectDialog
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisComposeDialog
+import com.tvbox.kotlin.core.ui.dialog.compose.polarisDialogBorder
+import com.tvbox.kotlin.core.ui.dialog.compose.polarisGlassSurfaceColor
+import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
 import com.tvbox.kotlin.core.ui.setting.PlaybackSettings
-import com.tvbox.kotlin.feature.play.R
+import kotlinx.coroutines.delay
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /** 面板打开期间画质增强状态轮询间隔 */
 private const val STATUS_REFRESH_INTERVAL_MS = 500L
@@ -30,10 +81,10 @@ private const val STATUS_REFRESH_INTERVAL_MS = 500L
 private const val SOFT_DECODE_ALPHA = 0.4f
 
 /**
- * 播放器右侧设置面板：左侧分类、右侧功能项，收纳原底栏的字幕/弹幕/画质/音轨/视轨/屏显/缩放/解码器/片头片尾与投屏入口。
+ * 播放器右侧设置面板（Compose 版）：左侧分类、右侧功能项，收纳原底栏的字幕/弹幕/画质/音轨/视轨/屏显/缩放/解码器/片头片尾与投屏入口。
  *
- * 依赖宿主 [PlayHost] 提供播放器与状态，[ControllerListenerDelegate] 复用既有菜单行为；
- * 倍速滑块与画质增强即时生效，打开期间暂停控制栏自动隐藏。
+ * 尺寸同 dialog_player_settings：面板宽 vs_640、内边距 vs_20、分类栏 vs_180、
+ * 分类与功能行高 vs_50。倍速滑块与画质增强即时生效，打开期间暂停控制栏自动隐藏。
  */
 class PlayerSettingsPanelDialog(
     context: Context,
@@ -41,346 +92,503 @@ class PlayerSettingsPanelDialog(
     private val delegate: ControllerListenerDelegate,
     /** 打开时默认选中的分类下标：0 播放 / 1 画面 / 2 音视轨 / 3 弹幕字幕 / 4 屏显 / 5 投屏 */
     private val initialPage: Int = 0
-) : BaseDialog(context, uiR.style.CustomDialogStyle) {
-
-    private lateinit var categories: List<View>
-    private lateinit var pages: List<View>
-    /** 档位按钮与档位对应关系，用于高亮当前档位 */
-    private lateinit var tierViews: List<Pair<View, Anime4kTier>>
-
-    /** 预设按钮与预设枚举的对应关系（完整对齐 AVBox 预设 + 自定义） */
-    private val presetViews by lazy {
-        listOf(
-            R.id.ps_preset_original to PicturePreset.Original,
-            R.id.ps_preset_natural to PicturePreset.Natural,
-            R.id.ps_preset_vivid to PicturePreset.Vivid,
-            R.id.ps_preset_clear to PicturePreset.Clear,
-            R.id.ps_preset_bright to PicturePreset.Bright,
-            R.id.ps_preset_cinema to PicturePreset.Cinema,
-            R.id.ps_preset_soft to PicturePreset.Soft,
-            R.id.ps_preset_warm to PicturePreset.Warm,
-            R.id.ps_preset_cool to PicturePreset.Cool,
-            R.id.ps_preset_comfort to PicturePreset.Comfort,
-            R.id.ps_preset_anime to PicturePreset.Anime,
-            R.id.ps_preset_sport to PicturePreset.Sport,
-            R.id.ps_preset_game to PicturePreset.Game,
-            R.id.ps_preset_custom to PicturePreset.Custom
-        )
-    }
-
-    /** 缩放按钮与缩放类型的对应关系，用于高亮当前缩放 */
-    private val scaleViews = listOf(
-        R.id.ps_scale_default to PlayerConstants.SCREEN_SCALE_DEFAULT,
-        R.id.ps_scale_16_9 to PlayerConstants.SCREEN_SCALE_16_9,
-        R.id.ps_scale_4_3 to PlayerConstants.SCREEN_SCALE_4_3,
-        R.id.ps_scale_fill to PlayerConstants.SCREEN_SCALE_MATCH_PARENT,
-        R.id.ps_scale_original to PlayerConstants.SCREEN_SCALE_ORIGINAL,
-        R.id.ps_scale_crop to PlayerConstants.SCREEN_SCALE_CENTER_CROP
-    )
-
-    /** 当前选中的预设；手动改档位/锐化/去模糊后回到自定义 */
-    private var currentPreset: PicturePreset? = null
-
-    /** 软解直写 Surface 时视频效果链不会被执行，画面调节与增强统一禁用 */
-    private var softDecode = false
-
-    /** 上次展示的实际解码方式（true=软解），避免轮询重复 setText */
-    private var decodeCurrentSoft: Boolean? = null
+) : PolarisComposeDialog(context, scrimAlpha = 0f) {
 
     private val prefs: AppPreferences by lazy { AppPreferences.getShared(context) }
 
-    /** 屏显开关行：行 id / 值 id / 共享屏显项（key、默认值与控制栏菜单一致） */
-    private val screenDisplayRows = listOf(
-        Triple(R.id.ps_row_net_speed, R.id.ps_net_speed_value, ScreenDisplaySettings.items[0]),
-        Triple(R.id.ps_row_seek_time, R.id.ps_seek_time_value, ScreenDisplaySettings.items[1]),
-        Triple(R.id.ps_row_sys_time, R.id.ps_sys_time_value, ScreenDisplaySettings.items[2]),
-        Triple(R.id.ps_row_battery, R.id.ps_battery_value, ScreenDisplaySettings.items[3])
+    private val categories = listOf(
+        uiR.string.act_player,
+        uiR.string.player_tab_picture,
+        uiR.string.player_tab_audio,
+        uiR.string.player_tab_danmu,
+        uiR.string.player_tab_screen,
+        uiR.string.player_tab_cast,
     )
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContentView(R.layout.dialog_player_settings)
-        window?.apply {
-            setGravity(Gravity.END)
-            setLayout(
-                context.resources.getDimensionPixelSize(uiR.dimen.vs_640),
-                WindowManager.LayoutParams.MATCH_PARENT
+    private val scaleTypes = listOf(
+        PlayerConstants.SCREEN_SCALE_DEFAULT,
+        PlayerConstants.SCREEN_SCALE_16_9,
+        PlayerConstants.SCREEN_SCALE_4_3,
+        PlayerConstants.SCREEN_SCALE_MATCH_PARENT,
+        PlayerConstants.SCREEN_SCALE_ORIGINAL,
+        PlayerConstants.SCREEN_SCALE_CENTER_CROP,
+    )
+
+    private val speedOptions = PlayViewModel.SPEED_OPTIONS
+
+    // ---------------- 页面与播放状态 ----------------
+    private var page by mutableIntStateOf(initialPage.coerceIn(0, categories.lastIndex))
+    private var speedIndex by mutableIntStateOf(
+        speedOptions.indexOfFirst { it >= host.viewModel.speed.value }.takeIf { it >= 0 } ?: 0
+    )
+    private var playerName by mutableStateOf(PlayerHelper.getPlayerName(host.viewModel.playerType.value))
+    private var decodeModeName by mutableStateOf(PlaybackSettings.decodeModeName(context, prefs))
+    private var audioPassthrough by mutableStateOf(PlaybackSettings.audioPassthrough(prefs))
+    private var decodeCurrentText by mutableStateOf("")
+
+    // ---------------- 画面状态 ----------------
+    private var scaleType by mutableIntStateOf(host.viewModel.scaleType.value)
+    private var currentPreset by mutableStateOf(Anime4kSettings.currentPreset(context))
+    private var anime4kEnabled by mutableStateOf(Anime4kSettings.isEnabledPref(context))
+    private var deblur by mutableStateOf(Anime4kSettings.isDeblurPref(context))
+    private var tier by mutableStateOf(Anime4kTier.current(context))
+    private var softDecode by mutableStateOf(false)
+    private var statusText by mutableStateOf(context.getString(uiR.string.quality_status_off))
+
+    // ---------------- 屏显状态 ----------------
+    private var screenDisplayStates by mutableStateOf(
+        ScreenDisplaySettings.items.map { ScreenDisplaySettings.isEnabled(prefs, it) }
+    )
+
+    init {
+        setDialogContent { close ->
+            PanelContent(close)
+        }
+    }
+
+    // ==================== 面板骨架 ====================
+
+    @Composable
+    private fun PanelContent(close: () -> Unit) {
+        val shape = RoundedCornerShape(
+            topStart = polarisVs(20),
+            bottomStart = polarisVs(20),
+        )
+        val categoryRequesters = remember { List(categories.size) { FocusRequester() } }
+        val view = LocalView.current
+
+        // 打开时聚焦当前分类：等待弹窗窗口真正获得焦点后再请求，避免焦点被根节点复位
+        LaunchedEffect(Unit) {
+            repeat(40) {
+                delay(50)
+                if (view.hasWindowFocus()) {
+                    val ok = runCatching { categoryRequesters[page].requestFocus() }.isSuccess
+                    if (ok) return@LaunchedEffect
+                }
+            }
+        }
+        LaunchedEffect(Unit) {
+            while (true) {
+                updateEffectStatus()
+                delay(STATUS_REFRESH_INTERVAL_MS)
+            }
+        }
+
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .width(polarisVs(640))
+                    // 光效玻璃：主题底 + 顶部高光 + 方向光边
+                    .polarisGlass(
+                        shape = shape,
+                        alpha = 0.05f,
+                        borderAlpha = 0.55f,
+                        tint = polarisGlassSurfaceColor(),
+                    )
+                    // 吞掉面板区域的点击但自身不获取焦点，避免抢占分类初始焦点
+                    .pointerInput(Unit) { detectTapGestures { } },
+                shape = shape,
+                color = Color.Transparent,
+            ) {
+                Column(Modifier.padding(polarisVs(20))) {
+                    // 标题栏：标题居中，关闭按钮固定右侧
+                    Box(
+                        modifier = Modifier.fillMaxWidth().height(polarisVs(50)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = stringResource(uiR.string.act_settings),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Box(Modifier.align(Alignment.CenterEnd)) {
+                            CloseButton(onClick = close)
+                        }
+                    }
+                    Spacer(Modifier.height(polarisVs(10)))
+                    Row(Modifier.fillMaxWidth().weight(1f)) {
+                        // 分类栏
+                        Column(
+                            modifier = Modifier.width(polarisVs(180)).fillMaxHeight(),
+                            verticalArrangement = Arrangement.spacedBy(polarisVs(6)),
+                        ) {
+                            categories.forEachIndexed { index, labelRes ->
+                                CategoryItem(
+                                    text = stringResource(labelRes),
+                                    selected = page == index,
+                                    focusRequester = categoryRequesters[index],
+                                    onSelect = { page = index },
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(polarisVs(10)))
+                        // 功能页
+                        Box(Modifier.weight(1f).fillMaxHeight()) {
+                            when (page) {
+                                0 -> PlayPage(close)
+                                1 -> PicturePage()
+                                2 -> TrackPage(close, subtitle = false)
+                                3 -> TrackPage(close, subtitle = true)
+                                4 -> ScreenPage()
+                                else -> CastPage(close)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun CloseButton(onClick: () -> Unit) {
+        val shape = RoundedCornerShape(8.dp)
+        var focused by remember { mutableStateOf(false) }
+        val bg = if (focused) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+        }
+        Box(
+            modifier = Modifier
+                .width(polarisVs(40))
+                .height(polarisVs(40))
+                .clip(shape)
+                .background(bg, shape)
+                .onFocusChanged { focused = it.isFocused }
+                .polarisFocus(shape = shape, scale = 1f, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "✕",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
             )
-            setDimAmount(0f)
-        }
-        initCategories()
-        initPlayPage()
-        initScaleButtons()
-        initPicturePage()
-        initTrackPage()
-        initScreenPage()
-        initCastPage()
-        findViewById<View>(R.id.settings_scrim)?.setOnClickListener { dismiss() }
-        findViewById<View>(R.id.settings_close)?.setOnClickListener { dismiss() }
-        selectCategory(initialPage.coerceIn(0, pages.lastIndex))
-        refreshPlayValues()
-        refreshPicture()
-    }
-
-    override fun show() {
-        super.show()
-        val cat = categories.getOrNull(initialPage.coerceIn(0, categories.lastIndex))
-        cat?.post { cat.requestFocus() }
-    }
-
-    /** 分类栏与内容页一一对应 */
-    private fun initCategories() {
-        categories = listOf(
-            R.id.cat_play, R.id.cat_picture, R.id.cat_audio,
-            R.id.cat_danmu, R.id.cat_screen, R.id.cat_cast
-        ).map { findViewById<View>(it) }
-        pages = listOf(
-            R.id.page_play, R.id.page_picture, R.id.page_audio,
-            R.id.page_danmu, R.id.page_screen, R.id.page_cast
-        ).map { findViewById<View>(it) }
-        categories.forEachIndexed { index, view ->
-            view.setOnClickListener { selectCategory(index) }
-            view.setOnFocusChangeListener { _, hasFocus -> if (hasFocus) selectCategory(index) }
         }
     }
 
-    /** 切换分类：选中项高亮（透明度），内容页只显示当前页 */
-    private fun selectCategory(index: Int) {
-        categories.forEachIndexed { i, view ->
-            view.isActivated = i == index
-            view.alpha = if (i == index) 1f else 0.6f
+    @Composable
+    private fun CategoryItem(
+        text: String,
+        selected: Boolean,
+        focusRequester: FocusRequester,
+        onSelect: () -> Unit,
+    ) {
+        val shape = RoundedCornerShape(10.dp)
+        var focused by remember { mutableStateOf(false) }
+        // 同 shape_setting_model_focus：只保留一层背景 + 一层聚焦描边，
+        // 选中态用主题色底标出，不再额外画主题色描边（否则会出现红框+白框的双重边框）
+        val background = when {
+            focused -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+            selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
         }
-        pages.forEachIndexed { i, view ->
-            view.visibility = if (i == index) View.VISIBLE else View.GONE
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(polarisVs(50))
+                .clip(shape)
+                .background(background, shape)
+                .onFocusChanged { focused = it.isFocused }
+                .focusRequester(focusRequester)
+                .polarisFocus(
+                    shape = shape,
+                    scale = 1f,
+                    onFocusChanged = { if (it) onSelect() },
+                    onClick = onSelect,
+                )
+                .padding(start = polarisVs(20)),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurface,
+            )
         }
     }
 
     // ==================== 播放 ====================
 
-    private fun initPlayPage() {
-        val options = PlayViewModel.SPEED_OPTIONS
-        val seek = findViewById<SeekBar>(R.id.ps_speed)
-        val valueText = findViewById<TextView>(R.id.ps_speed_value)
-        val initial = options.indexOfFirst { it >= host.viewModel.speed.value }.takeIf { it >= 0 } ?: 0
-        seek.max = options.size - 1
-        seek.progress = initial
-        valueText.text = speedLabel(options[initial])
-        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (!fromUser) return
-                val speed = options[progress.coerceIn(0, options.lastIndex)]
-                valueText.text = speedLabel(speed)
-                host.viewModel.switchSpeed(speed)
-                host.controller.setSpeedText(speed)
+    @Composable
+    private fun PlayPage(close: () -> Unit) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(polarisVs(8)),
+        ) {
+            item { SectionLabel(stringResource(uiR.string.player_speed)) }
+            item {
+                // 倍速标题 → 细轨道滑块 → 当前倍速值
+                ThinSlider(
+                    value = speedIndex,
+                    max = speedOptions.lastIndex,
+                    onChange = { applySpeed(it) },
+                    onDragStateChanged = { dragging ->
+                        if (dragging) host.controller.pauseAutoHide() else host.controller.resumeAutoHide()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    text = speedLabel(speedOptions[speedIndex]),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
-
-            override fun onStartTrackingTouch(bar: SeekBar?) {
-                host.controller.pauseAutoHide()
+            item { PanelDivider() }
+            item {
+                SettingRow(
+                    label = stringResource(uiR.string.mn_play_type),
+                    value = playerName,
+                    onClick = {
+                        close()
+                        delegate.onPlayerClick()
+                    },
+                )
             }
-
-            override fun onStopTrackingTouch(bar: SeekBar?) {
-                host.controller.resumeAutoHide()
+            item {
+                SettingRow(
+                    label = stringResource(uiR.string.media_decode_mode),
+                    value = decodeModeName,
+                    onClick = { showDecodeModeDialog() },
+                )
             }
-        })
-
-        // 解码器切换会打开内核选择弹窗，先关闭面板避免弹窗叠层
-        findViewById<View>(R.id.ps_row_player)?.setOnClickListener {
-            dismiss()
-            delegate.onPlayerClick()
+            item {
+                SettingRow(
+                    label = stringResource(uiR.string.media_audio_passthrough),
+                    value = stringResource(
+                        if (audioPassthrough) uiR.string.state_on else uiR.string.state_off
+                    ),
+                    onClick = { showAudioPassthroughDialog() },
+                )
+            }
+            item {
+                Text(
+                    text = decodeCurrentText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = polarisVs(20), top = polarisVs(2)),
+                )
+            }
         }
+    }
 
-        // 解码模式：新档位在重新播放时由内核渲染器工厂读取，保存后提示用户
-        findViewById<View>(R.id.ps_row_decode)?.setOnClickListener {
-            SelectDialog(
+    /** 倍速：调节即时生效 */
+    private fun applySpeed(index: Int) {
+        val safe = index.coerceIn(0, speedOptions.lastIndex)
+        if (safe == speedIndex) return
+        speedIndex = safe
+        val speed = speedOptions[safe]
+        host.viewModel.switchSpeed(speed)
+        host.controller.setSpeedText(speed)
+    }
+
+    private fun showDecodeModeDialog() {
+        SelectDialog(
+            context,
+            context.getString(uiR.string.media_decode_mode),
+            PlaybackSettings.decodeModeNames(context),
+            { it },
+            1,
+            PlaybackSettings.decodeMode(prefs),
+        ) { _, pos ->
+            PlaybackSettings.saveDecodeMode(prefs, pos)
+            decodeModeName = PlaybackSettings.decodeModeName(context, prefs)
+            Toast.makeText(context, uiR.string.player_decode_mode_restart_tip, Toast.LENGTH_SHORT).show()
+        }.show()
+    }
+
+    private fun showAudioPassthroughDialog() {
+        val current = if (PlaybackSettings.audioPassthrough(prefs)) 1 else 0
+        SelectDialog(
+            context,
+            context.getString(uiR.string.media_select_audio_passthrough),
+            PlaybackSettings.audioPassthroughNames(context),
+            { it },
+            1,
+            current,
+        ) { _, pos ->
+            PlaybackSettings.saveAudioPassthrough(prefs, pos == 1)
+            audioPassthrough = PlaybackSettings.audioPassthrough(prefs)
+            Toast.makeText(
                 context,
-                context.getString(uiR.string.media_decode_mode),
-                PlaybackSettings.decodeModeNames(context),
-                { it },
-                1,
-                PlaybackSettings.decodeMode(prefs)
-            ) { _, pos ->
-                PlaybackSettings.saveDecodeMode(prefs, pos)
-                refreshDecodeMode()
-                Toast.makeText(context, uiR.string.player_decode_mode_restart_tip, Toast.LENGTH_SHORT).show()
-            }.show()
-        }
-        refreshDecodeMode()
-        refreshDecodeCurrent(Anime4kStatus.isSoftVideoRenderer(host.videoView.exoPlayer))
-
-        // 音频透传：压缩音轨直出外接解码设备，修改后需重新播放生效
-        findViewById<View>(R.id.ps_row_audio_passthrough)?.setOnClickListener {
-            val current = if (PlaybackSettings.audioPassthrough(prefs)) 1 else 0
-            SelectDialog(
-                context,
-                context.getString(uiR.string.media_select_audio_passthrough),
-                PlaybackSettings.audioPassthroughNames(context),
-                { it },
-                1,
-                current
-            ) { _, pos ->
-                PlaybackSettings.saveAudioPassthrough(prefs, pos == 1)
-                refreshAudioPassthrough()
-                Toast.makeText(
-                    context,
-                    uiR.string.media_audio_passthrough_restart_tip,
-                    Toast.LENGTH_SHORT
-                ).show()
-            }.show()
-        }
-        refreshAudioPassthrough()
-    }
-
-    private fun refreshAudioPassthrough() {
-        findViewById<TextView>(R.id.ps_audio_passthrough_value)?.text = context.getString(
-            if (PlaybackSettings.audioPassthrough(prefs)) {
-                uiR.string.state_on
-            } else {
-                uiR.string.state_off
-            }
-        )
-    }
-
-    private fun refreshDecodeMode() {
-        findViewById<TextView>(R.id.ps_decode_value)?.text =
-            PlaybackSettings.decodeModeName(context, prefs)
-    }
-
-    /**
-     * 刷新“当前解码方式”提示：配置的解码模式是意愿档位，实际生效的渲染器可能因
-     * 硬解不支持回落到 FFmpeg 软解，这里按当前活动视频渲染器展示真实状态。
-     */
-    private fun refreshDecodeCurrent(soft: Boolean) {
-        if (soft == decodeCurrentSoft) return
-        decodeCurrentSoft = soft
-        findViewById<TextView>(R.id.ps_decode_current)?.text = context.getString(
-            if (soft) uiR.string.media_decode_current_soft else uiR.string.media_decode_current_hard
-        )
-    }
-
-    private fun refreshPlayValues() {
-        findViewById<TextView>(R.id.ps_player_value)?.text =
-            PlayerHelper.getPlayerName(host.viewModel.playerType.value)
-        refreshScale()
-        refreshScreenDisplay()
-    }
-
-    private fun refreshScale() {
-        val current = host.viewModel.scaleType.value
-        scaleViews.forEach { (viewId, type) ->
-            val view = findViewById<View>(viewId) ?: return@forEach
-            val selected = type == current
-            view.isActivated = selected
-            view.alpha = if (selected) 1f else 0.6f
-        }
-    }
-
-    /** 画面缩放按钮：与画面预设一致，点击即生效并刷新选中态 */
-    private fun initScaleButtons() {
-        scaleViews.forEach { (viewId, type) ->
-            val view = findViewById<TextView>(viewId) ?: return@forEach
-            view.text = PlayerHelper.getScaleName(type)
-            view.setOnClickListener {
-                host.viewModel.switchScale(type)
-                host.controller.setScaleText(PlayerHelper.getScaleName(type))
-                refreshScale()
-            }
-        }
-    }
-
-    private fun refreshScreenDisplay() {
-        screenDisplayRows.forEach { (_, valueId, item) ->
-            findViewById<TextView>(valueId)?.text = context.getString(
-                if (ScreenDisplaySettings.isEnabled(prefs, item)) uiR.string.state_on else uiR.string.state_off
-            )
-        }
+                uiR.string.media_audio_passthrough_restart_tip,
+                Toast.LENGTH_SHORT,
+            ).show()
+        }.show()
     }
 
     // ==================== 画面 ====================
 
-    private fun initPicturePage() {
-        initPresetPage()
-        findViewById<View>(R.id.ps_row_anime4k)?.setOnClickListener {
-            if (blockedBySoftDecode()) return@setOnClickListener
-            val enabling = !Anime4kSettings.isEnabledPref(context)
-            Anime4kSettings.setEnabled(context, enabling)
-            // 开关改变 pass 结构，必须重建效果链
-            Anime4kEffects.applyTo(host.videoView)
-            refreshPicture()
-        }
-        // 档位改为横向选项直接选择，避免逐档点击循环
-        tierViews = listOf(
-            R.id.ps_tier_light to Anime4kTier.Light,
-            R.id.ps_tier_standard to Anime4kTier.Standard,
-            R.id.ps_tier_high to Anime4kTier.High,
-            R.id.ps_tier_ultra to Anime4kTier.Ultra,
-            R.id.ps_tier_upscale to Anime4kTier.UpscaleOnly
-        ).map { (id, tier) ->
-            val view = findViewById<View>(id)
-            (view as TextView).text = tier.label
-            view.setOnClickListener {
-                if (blockedBySoftDecode()) return@setOnClickListener
-                Anime4kTier.set(context, tier)
-                Anime4kEffects.applyTo(host.videoView)
-                refreshPicture()
-            }
-            view to tier
-        }
-        findViewById<View>(R.id.ps_row_deblur)?.setOnClickListener {
-            if (blockedBySoftDecode()) return@setOnClickListener
-            Anime4kSettings.setDeblur(context, !Anime4kSettings.isDeblurPref(context))
-            Anime4kEffects.applyTo(host.videoView)
-            refreshPicture()
-        }
-    }
-
-    /** 画面预设：普通预设一键应用；自定义打开 AVBox 风格的自定义调节对话框 */
-    private fun initPresetPage() {
-        currentPreset = Anime4kSettings.currentPreset(context)
-        presetViews.forEach { (viewId, preset) ->
-            findViewById<View>(viewId)?.setOnClickListener {
-                if (blockedBySoftDecode()) return@setOnClickListener
-                if (preset == PicturePreset.Custom) {
-                    PictureCustomDialog(host) {
-                        currentPreset = PicturePreset.Custom
-                        applyPictureParams()
-                        refreshPicture()
-                    }.show()
-                    return@setOnClickListener
-                }
-                Anime4kSettings.applyPreset(context, preset)
-                currentPreset = preset
-                applyPictureParams()
-                refreshPicture()
-            }
-        }
-    }
-
-    /** 刷新预设按钮选中态 */
-    private fun refreshPreset() {
+    @Composable
+    private fun PicturePage() {
         val dim = if (softDecode) SOFT_DECODE_ALPHA else 1f
-        presetViews.forEach { (viewId, preset) ->
-            val view = findViewById<View>(viewId) ?: return@forEach
-            val selected = preset == currentPreset
-            view.isActivated = selected
-            view.alpha = (if (selected) 1f else 0.6f) * dim
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(polarisVs(8)),
+        ) {
+            item { SectionLabel(stringResource(uiR.string.mn_ratio)) }
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(polarisVs(40)),
+                    horizontalArrangement = Arrangement.spacedBy(polarisVs(5)),
+                ) {
+                    scaleTypes.forEach { type ->
+                        OptionButton(
+                            text = PlayerHelper.getScaleName(type),
+                            selected = scaleType == type,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            onClick = {
+                                host.viewModel.switchScale(type)
+                                host.controller.setScaleText(PlayerHelper.getScaleName(type))
+                                scaleType = type
+                            },
+                        )
+                    }
+                }
+            }
+            item { SectionLabel(stringResource(uiR.string.player_preset)) }
+            items(PicturePreset.entries.filter { it != PicturePreset.Custom }.chunked(7)) { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(polarisVs(40)),
+                    horizontalArrangement = Arrangement.spacedBy(polarisVs(5)),
+                ) {
+                    row.forEach { preset ->
+                        OptionButton(
+                            text = preset.label,
+                            selected = currentPreset == preset,
+                            modifier = Modifier.weight(1f).fillMaxHeight().alpha(dim),
+                            onClick = {
+                                if (blockedBySoftDecode()) return@OptionButton
+                                Anime4kSettings.applyPreset(context, preset)
+                                currentPreset = preset
+                                applyPictureParams()
+                            },
+                        )
+                    }
+                }
+            }
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(polarisVs(40)),
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    OptionButton(
+                        text = PicturePreset.Custom.label,
+                        selected = currentPreset == PicturePreset.Custom,
+                        modifier = Modifier.width(polarisVs(200)).fillMaxHeight().alpha(dim),
+                        onClick = {
+                            if (blockedBySoftDecode()) return@OptionButton
+                            PictureCustomDialog(host) {
+                                currentPreset = PicturePreset.Custom
+                                applyPictureParams()
+                            }.show()
+                        },
+                    )
+                }
+            }
+            item {
+                SettingRow(
+                    label = stringResource(uiR.string.quality_enable),
+                    value = stringResource(
+                        if (anime4kEnabled) uiR.string.state_on else uiR.string.state_off
+                    ),
+                    modifier = Modifier.alpha(dim),
+                    onClick = {
+                        if (blockedBySoftDecode()) return@SettingRow
+                        anime4kEnabled = !Anime4kSettings.isEnabledPref(context)
+                        Anime4kSettings.setEnabled(context, anime4kEnabled)
+                        // 开关改变 pass 结构，必须重建效果链
+                        Anime4kEffects.applyTo(host.videoView)
+                        updateEffectStatus()
+                    },
+                )
+            }
+            item {
+                Text(
+                    text = statusText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            item { SectionLabel(stringResource(uiR.string.player_tier)) }
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(polarisVs(45)),
+                    horizontalArrangement = Arrangement.spacedBy(polarisVs(4)),
+                ) {
+                    Anime4kTier.entries.forEach { item ->
+                        OptionButton(
+                            text = item.label,
+                            selected = tier == item,
+                            modifier = Modifier.weight(1f).fillMaxHeight().alpha(dim),
+                            onClick = {
+                                if (blockedBySoftDecode()) return@OptionButton
+                                Anime4kTier.set(context, item)
+                                Anime4kEffects.applyTo(host.videoView)
+                                tier = item
+                                updateEffectStatus()
+                            },
+                        )
+                    }
+                }
+            }
+            item {
+                SettingRow(
+                    label = stringResource(uiR.string.quality_deblur),
+                    value = stringResource(
+                        if (deblur) uiR.string.state_on else uiR.string.state_off
+                    ),
+                    modifier = Modifier.alpha(dim),
+                    onClick = {
+                        if (blockedBySoftDecode()) return@SettingRow
+                        deblur = !Anime4kSettings.isDeblurPref(context)
+                        Anime4kSettings.setDeblur(context, deblur)
+                        Anime4kEffects.applyTo(host.videoView)
+                        updateEffectStatus()
+                    },
+                )
+            }
         }
     }
 
-    /** 刷新增强实际生效状态：构建在 GL 线程异步完成，面板打开期间由轮询持续更新 */
-    private fun refreshEffectStatus() {
-        val status = findViewById<TextView>(R.id.ps_anime4k_status) ?: return
-        // 软解状态会随起播/切轨变化，发现不一致时只重绘置灰态，不重排轮询
+    /**
+     * 画面预设/色彩/锐度变化：这些参数由 PictureColorEffect 逐帧读取，
+     * 效果链结构不变，无需重建，只需让暂停中的画面重绘一帧。
+     */
+    private fun applyPictureParams() {
+        host.videoView.exoPlayer?.let(Anime4kEffects::redrawPausedFrame)
+    }
+
+    /** 软解下视频效果链不会被执行：拦截画面调节与增强的修改，只提示原因 */
+    private fun blockedBySoftDecode(): Boolean {
+        if (!softDecode) return false
+        Toast.makeText(context, uiR.string.quality_soft_decode_tip, Toast.LENGTH_SHORT).show()
+        return true
+    }
+
+    /**
+     * 刷新增强实际生效状态：着色器编译与首帧绘制在 GL 线程异步完成，
+     * 面板打开期间轮询直到状态自动翻转。
+     */
+    private fun updateEffectStatus() {
         val soft = Anime4kStatus.isSoftVideoRenderer(host.videoView.exoPlayer)
-        if (soft != softDecode) {
-            softDecode = soft
-            applyPictureState()
-        }
-        refreshDecodeCurrent(soft)
-        status.text = when {
+        softDecode = soft
+        decodeCurrentText = context.getString(
+            if (soft) uiR.string.media_decode_current_soft else uiR.string.media_decode_current_hard
+        )
+        statusText = when {
             !Anime4kSettings.isEnabledPref(context) ->
                 context.getString(uiR.string.quality_status_off)
             // FFmpeg 软解直接写 Surface，不经过视频效果链，增强不可能生效
-            softDecode ->
+            soft ->
                 context.getString(uiR.string.quality_status_soft_decode)
             Anime4kStatus.unavailable() ->
                 context.getString(uiR.string.quality_status_failed)
@@ -394,114 +602,318 @@ class PlayerSettingsPanelDialog(
             else ->
                 context.getString(uiR.string.quality_status_building)
         }
+        // 外部可能修改了增强设置（如设置页），同步界面状态
+        anime4kEnabled = Anime4kSettings.isEnabledPref(context)
+        deblur = Anime4kSettings.isDeblurPref(context)
+        tier = Anime4kTier.current(context)
+        currentPreset = Anime4kSettings.currentPreset(context)
     }
 
-    /**
-     * 持续刷新状态：着色器编译与首帧绘制在 GL 线程异步完成，耗时不定（实测 2 秒以上），
-     * 单次延时读取会一直停在“编译中/等待画面刷新”，改为面板打开期间轮询直到状态自动翻转。
-     */
-    private fun scheduleEffectStatusRefresh() {
-        val status = findViewById<TextView>(R.id.ps_anime4k_status) ?: return
-        status.removeCallbacks(refreshStatusRunnable)
-        status.postDelayed(refreshStatusRunnable, STATUS_REFRESH_INTERVAL_MS)
-    }
+    // ==================== 音视轨 / 弹幕字幕 ====================
 
-    private val refreshStatusRunnable = object : Runnable {
-        override fun run() {
-            if (!isShowing) return
-            refreshEffectStatus()
-            findViewById<TextView>(R.id.ps_anime4k_status)
-                ?.postDelayed(this, STATUS_REFRESH_INTERVAL_MS)
-        }
-    }
-
-    private fun refreshPicture() {
-        softDecode = Anime4kStatus.isSoftVideoRenderer(host.videoView.exoPlayer)
-        applyPictureState()
-        refreshEffectStatus()
-        scheduleEffectStatusRefresh()
-    }
-
-    /** 按当前设置与软解状态重绘画面页：开关文本、档位选中态、置灰透明度 */
-    private fun applyPictureState() {
-        val dim = if (softDecode) SOFT_DECODE_ALPHA else 1f
-        findViewById<TextView>(R.id.ps_anime4k_value)?.text = context.getString(
-            if (Anime4kSettings.isEnabledPref(context)) uiR.string.state_on else uiR.string.state_off
-        )
-        findViewById<View>(R.id.ps_row_anime4k)?.alpha = dim
-        val current = Anime4kTier.current(context)
-        tierViews.forEach { (view, tier) ->
-            view.isActivated = tier == current
-            view.alpha = (if (tier == current) 1f else 0.5f) * dim
-        }
-        findViewById<TextView>(R.id.ps_deblur_value)?.text = context.getString(
-            if (Anime4kSettings.isDeblurPref(context)) uiR.string.state_on else uiR.string.state_off
-        )
-        findViewById<View>(R.id.ps_row_deblur)?.alpha = dim
-        refreshPreset()
-    }
-
-    /** 软解下视频效果链不会被执行：拦截画面调节与增强的修改，只提示原因 */
-    private fun blockedBySoftDecode(): Boolean {
-        if (!softDecode) return false
-        Toast.makeText(context, uiR.string.quality_soft_decode_tip, Toast.LENGTH_SHORT).show()
-        return true
-    }
-
-    /**
-     * 画面预设/色彩/锐度变化：这些参数由 PictureColorEffect 逐帧读取，
-     * 效果链结构不变，无需重建，只需让暂停中的画面重绘一帧。
-     */
-    private fun applyPictureParams() {
-        host.videoView.exoPlayer?.let(Anime4kEffects::redrawPausedFrame)
-    }
-
-    override fun onStop() {
-        findViewById<TextView>(R.id.ps_anime4k_status)?.removeCallbacks(refreshStatusRunnable)
-        super.onStop()
-    }
-
-    // ==================== 音视频 / 弹幕字幕 ====================
-
-    private fun initTrackPage() {
-        // 音轨/视轨入口常显，单轨时也可进入查看当前轨道，不再按轨道数量隐藏
-        findViewById<View>(R.id.ps_row_audio)?.setOnClickListener {
-            dismiss()
-            delegate.onAudioClick()
-        }
-        findViewById<View>(R.id.ps_row_video)?.setOnClickListener {
-            dismiss()
-            delegate.onVideoClick()
-        }
-        findViewById<View>(R.id.ps_row_subtitle)?.setOnClickListener {
-            dismiss()
-            delegate.onSubtitleClick()
-        }
-        // 弹幕入口常显：源未提供弹幕字段时，仍可进入设置弹窗使用在线弹幕搜索
-        findViewById<View>(R.id.ps_row_danmu)?.setOnClickListener {
-            dismiss()
-            delegate.onDanmuClick()
+    @Composable
+    private fun TrackPage(close: () -> Unit, subtitle: Boolean) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(polarisVs(8)),
+        ) {
+            if (!subtitle) {
+                item {
+                    SettingRow(
+                        label = stringResource(uiR.string.vod_audio),
+                        onClick = {
+                            close()
+                            delegate.onAudioClick()
+                        },
+                    )
+                }
+                item {
+                    SettingRow(
+                        label = stringResource(uiR.string.vod_video),
+                        onClick = {
+                            close()
+                            delegate.onVideoClick()
+                        },
+                    )
+                }
+            } else {
+                item {
+                    SettingRow(
+                        label = stringResource(uiR.string.vod_sub_option),
+                        onClick = {
+                            close()
+                            delegate.onSubtitleClick()
+                        },
+                    )
+                }
+                item {
+                    SettingRow(
+                        label = stringResource(uiR.string.danmu_setting),
+                        onClick = {
+                            close()
+                            delegate.onDanmuClick()
+                        },
+                    )
+                }
+            }
         }
     }
 
     // ==================== 屏显 ====================
 
-    private fun initScreenPage() {
-        screenDisplayRows.forEach { (rowId, _, item) ->
-            findViewById<View>(rowId)?.setOnClickListener {
-                ScreenDisplaySettings.setEnabled(prefs, item, !ScreenDisplaySettings.isEnabled(prefs, item))
-                refreshScreenDisplay()
-                PlayerMenuHelper.applyScreenDisplay(context, host.controller)
+    @Composable
+    private fun ScreenPage() {
+        val labels = listOf(
+            uiR.string.screen_display_net_speed,
+            uiR.string.screen_display_seek_time,
+            uiR.string.screen_display_sys_time,
+            uiR.string.screen_display_battery,
+        )
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(polarisVs(8)),
+        ) {
+            labels.forEachIndexed { index, labelRes ->
+                item {
+                    SettingRow(
+                        label = stringResource(labelRes),
+                        value = stringResource(
+                            if (screenDisplayStates[index]) uiR.string.state_on else uiR.string.state_off
+                        ),
+                        onClick = {
+                            val item = ScreenDisplaySettings.items[index]
+                            ScreenDisplaySettings.setEnabled(
+                                prefs,
+                                item,
+                                !ScreenDisplaySettings.isEnabled(prefs, item),
+                            )
+                            screenDisplayStates =
+                                ScreenDisplaySettings.items.map { ScreenDisplaySettings.isEnabled(prefs, it) }
+                            PlayerMenuHelper.applyScreenDisplay(context, host.controller)
+                        },
+                    )
+                }
             }
         }
     }
 
     // ==================== 投屏 ====================
 
-    private fun initCastPage() {
-        findViewById<View>(R.id.ps_row_cast)?.setOnClickListener {
-            dismiss()
-            delegate.onCastClick()
+    @Composable
+    private fun CastPage(close: () -> Unit) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(polarisVs(8)),
+        ) {
+            item {
+                SettingRow(
+                    label = stringResource(uiR.string.push_cast_btn),
+                    onClick = {
+                        close()
+                        delegate.onCastClick()
+                    },
+                )
+            }
+        }
+    }
+
+    // ==================== 通用控件 ====================
+
+    /**
+     * 细轨道滑块：SeekBar 观感（2dp 轨道 + 小圆点），
+     * 不绘制聚焦边框，聚焦/拖动时仅通过加粗轨道与放大圆点反馈。
+     */
+    @Composable
+    private fun ThinSlider(
+        value: Int,
+        max: Int,
+        onChange: (Int) -> Unit,
+        modifier: Modifier = Modifier,
+        onDragStateChanged: ((Boolean) -> Unit)? = null,
+    ) {
+        val accent = MaterialTheme.colorScheme.primary
+        var focused by remember { mutableStateOf(false) }
+        var dragging by remember { mutableStateOf(false) }
+        val safeMax = max.coerceAtLeast(1)
+        val fraction = (value.toFloat() / safeMax).coerceIn(0f, 1f)
+
+        fun commit(x: Float, width: Int) {
+            if (width <= 0) return
+            val f = (x / width).coerceIn(0f, 1f)
+            onChange((f * safeMax).roundToInt().coerceIn(0, safeMax))
+        }
+
+        BoxWithConstraints(
+            modifier = modifier
+                .height(polarisVs(30))
+                .onFocusChanged { focused = it.isFocused }
+                .focusable()
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (event.key) {
+                        Key.DirectionLeft -> {
+                            onChange((value - 1).coerceIn(0, safeMax))
+                            true
+                        }
+                        Key.DirectionRight -> {
+                            onChange((value + 1).coerceIn(0, safeMax))
+                            true
+                        }
+                        else -> false
+                    }
+                }
+                .pointerInput(safeMax) {
+                    detectTapGestures { offset -> commit(offset.x, size.width) }
+                }
+                .pointerInput(safeMax) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            dragging = true
+                            onDragStateChanged?.invoke(true)
+                            commit(offset.x, size.width)
+                        },
+                        onDragEnd = {
+                            dragging = false
+                            onDragStateChanged?.invoke(false)
+                        },
+                        onDragCancel = {
+                            dragging = false
+                            onDragStateChanged?.invoke(false)
+                        },
+                    ) { change, _ ->
+                        change.consume()
+                        commit(change.position.x, size.width)
+                    }
+                },
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            val active = focused || dragging
+            val trackHeight = if (active) 3.dp else 2.dp
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(trackHeight)
+                    .clip(CircleShape)
+                    // 跟随主题的轨道底色：浅色主题下固定白色几乎不可见
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)),
+            )
+            Box(
+                Modifier
+                    .fillMaxWidth(fraction)
+                    .height(trackHeight)
+                    .clip(CircleShape)
+                    .background(accent),
+            )
+            val thumbSize = if (active) 10.dp else 7.dp
+            Box(
+                Modifier
+                    .offset(x = (maxWidth - thumbSize) * fraction)
+                    .size(thumbSize)
+                    .background(MaterialTheme.colorScheme.onSurface, CircleShape),
+            )
+        }
+    }
+
+    @Composable
+    private fun SectionLabel(text: String) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = polarisVs(2)),
+        )
+    }
+
+    @Composable
+    private fun PanelDivider() {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.30f)),
+        )
+    }
+
+    /** 功能行：左标签 + 右侧值，尺寸 vs_50 */
+    @Composable
+    private fun SettingRow(
+        label: String,
+        value: String = "",
+        modifier: Modifier = Modifier,
+        onClick: () -> Unit,
+    ) {
+        val shape = RoundedCornerShape(10.dp)
+        var focused by remember { mutableStateOf(false) }
+        // 常态只有玻璃底，聚焦时叠加主题色底 + 单层白描边
+        val background = if (focused) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+        }
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(polarisVs(50))
+                .clip(shape)
+                .background(background, shape)
+                .onFocusChanged { focused = it.isFocused }
+                .polarisFocus(shape = shape, scale = 1f, onClick = onClick)
+                .padding(horizontal = polarisVs(20)),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.weight(1f))
+                if (value.isNotEmpty()) {
+                    Text(
+                        text = value,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+
+    /** 选项按钮：预设/缩放/档位按钮，选中态主题色高亮 */
+    @Composable
+    private fun OptionButton(
+        text: String,
+        selected: Boolean,
+        modifier: Modifier = Modifier,
+        onClick: () -> Unit,
+    ) {
+        val shape = RoundedCornerShape(8.dp)
+        var focused by remember { mutableStateOf(false) }
+        // 选中态只换背景，聚焦时主题色更浓 + 单层白描边，避免红框与白框叠加
+        val background = when {
+            focused -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+            selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+        }
+        Box(
+            modifier = modifier
+                .clip(shape)
+                .background(background, shape)
+                .onFocusChanged { focused = it.isFocused }
+                .polarisFocus(shape = shape, scale = 1f, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+            )
         }
     }
 

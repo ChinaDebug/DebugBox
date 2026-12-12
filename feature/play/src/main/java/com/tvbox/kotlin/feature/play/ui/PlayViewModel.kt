@@ -136,11 +136,11 @@ class PlayViewModel @Inject constructor(
     private val _currentEpisode = MutableStateFlow<VodInfo.VodSeries?>(null)
     val currentEpisode: StateFlow<VodInfo.VodSeries?> = _currentEpisode.asStateFlow()
 
-    /** 当前解码器类型，取值参考 [PlayerConstants.PLAYER_TYPE_*] */
+    /** 当前解码器类型，取值见 [PlayerConstants.PLAYER_TYPE_*] */
     private val _playerType = MutableStateFlow(PlayerConstants.PLAYER_TYPE_MEDIA3)
     val playerType: StateFlow<Int> = _playerType.asStateFlow()
 
-    /** 当前缩放类型，取值参考 [PlayerConstants.SCREEN_SCALE_*] */
+    /** 当前缩放类型，取值见 [PlayerConstants.SCREEN_SCALE_*] */
     private val _scaleType = MutableStateFlow(0)
     val scaleType: StateFlow<Int> = _scaleType.asStateFlow()
 
@@ -478,7 +478,7 @@ class PlayViewModel @Inject constructor(
                     // （同一站的首个地址常与主地址相同，播放失败时避免重复切换同地址）
                     backupSeenUrls.add(normalizeVideoUrl(resolved.url))
                     // 后台收集备用地址（其他解析站竞速结果），首个播放失败时依次尝试
-                    startCollectBackups(resolvedPair?.second)
+                    startCollectBackups(resolvedPair.second)
                     val mergedHeaders = mergeHeaders(headers, resolved.headers)
                     // 仅超级解析（type 4 聚合竞速）提示具体命中站名：竞速结果已带站名，
                     // 其余解析路径 sourceName 为空不提示（手动选择/普通默认解析器用户已知来源）
@@ -1030,6 +1030,7 @@ class PlayViewModel @Inject constructor(
 
     /**
      * 播放下一集。
+     * 倒序播放时"下一集"沿索引递减方向走，与详情页/选集弹窗的倒序列表一致。
      * @return 下一集 URL，null 表示无下一集
      */
     fun playNext(): String? {
@@ -1037,8 +1038,8 @@ class PlayViewModel @Inject constructor(
         val flag = info.playFlag ?: return null
         val seriesList = info.seriesMap?.get(flag) ?: return null
         val oldIndex = info.playEpisodeIndex
-        val nextIndex = oldIndex + 1
-        if (nextIndex >= seriesList.size) return null
+        val nextIndex = oldIndex + if (info.reverseSort) -1 else 1
+        if (nextIndex !in seriesList.indices) return null
         info.playEpisodeIndex = nextIndex
         // 同步组内索引，保证 getplayIndex()（进度键/解析取集依赖）与当前集一致
         val groupCount = maxOf(info.playGroupCount, 1)
@@ -1056,6 +1057,7 @@ class PlayViewModel @Inject constructor(
 
     /**
      * 播放上一集。
+     * 倒序播放时"上一集"沿索引递增方向走，与详情页/选集弹窗的倒序列表一致。
      * @return 上一集 URL，null 表示无上一集
      */
     fun playPrevious(): String? {
@@ -1063,8 +1065,8 @@ class PlayViewModel @Inject constructor(
         val flag = info.playFlag ?: return null
         val seriesList = info.seriesMap?.get(flag) ?: return null
         val oldIndex = info.playEpisodeIndex
-        val prevIndex = oldIndex - 1
-        if (prevIndex < 0) return null
+        val prevIndex = oldIndex + if (info.reverseSort) 1 else -1
+        if (prevIndex !in seriesList.indices) return null
         info.playEpisodeIndex = prevIndex
         // 同步组内索引，保证 getplayIndex() 与当前集一致
         val groupCount = maxOf(info.playGroupCount, 1)
@@ -1284,7 +1286,7 @@ class PlayViewModel @Inject constructor(
     /**
      * 进度键：以已实际开始播放的集（startPlayUrl 装配时标记）为准。
      * 保存/恢复/清除统一用该键：切集解析期间播放器仍是旧集（标记未更新）则落到旧集键，
-     * 新集装配后标记更新为新集，键随之切换，与旧版"播放器绑定 progressKey"等价。
+     * 新集装配后标记更新为新集，键随之切换，等价于让播放器绑定当前集的 progressKey。
      */
     private fun resolveProgressKey(url: String): String {
         val info = _vodInfo.value ?: return PROGRESS_KEY_PREFIX + (MD5.string2MD5(url) ?: url)
@@ -1297,7 +1299,7 @@ class PlayViewModel @Inject constructor(
         }
     }
 
-    /** 播放器实际装配目标集后标记：后续进度键绑定该集（等价旧版 setProgressKey） */
+    /** 播放器实际装配目标集后标记：后续进度键绑定该集（即 setProgressKey 的作用） */
     fun markPlaybackStarted() {
         val info = _vodInfo.value ?: return
         playbackStartedFlag = info.playFlag

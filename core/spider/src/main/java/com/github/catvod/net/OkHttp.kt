@@ -90,7 +90,7 @@ object OkHttp {
 
     @JvmStatic
     fun string(url: String): String = try {
-        if (url.startsWith("http")) newCall(url).execute().body?.string() ?: ""
+        if (url.startsWith("http")) newCall(url).execute().body.string()
         else ""
     } catch (_: Exception) {
         ""

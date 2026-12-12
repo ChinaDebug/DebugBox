@@ -5,6 +5,7 @@ val buildTime = rootProject.extra["buildTime"] as String
 
 plugins {
     alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.android.application)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
@@ -82,8 +83,8 @@ android {
 
     flavorDimensions += listOf("abi", "brand")
     productFlavors {
-        create("arm64") { dimension = "abi"; ndk { abiFilters += "arm64-v8a" } }
         create("arm32") { dimension = "abi"; ndk { abiFilters += "armeabi-v7a" } }
+        create("arm64") { dimension = "abi"; ndk { abiFilters += "arm64-v8a" } }
         create("generic") { dimension = "brand" }
     }
 
@@ -97,6 +98,7 @@ android {
     buildFeatures {
         dataBinding = true
         buildConfig = true
+        compose = true
     }
 
     lint {
@@ -143,6 +145,7 @@ dependencies {
     implementation(libs.navigation.ui)
 
     implementation(project(":core:common"))
+    implementation(project(":core:design"))
     implementation(project(":core:ui"))
     implementation(project(":core:network"))
     implementation(project(":core:data"))
@@ -168,6 +171,8 @@ dependencies {
     implementation(libs.loadsir)
     implementation(libs.flow.layout)
     implementation(libs.jsoup)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
     // BT 引擎本地 HTTP 边下边播服务
     implementation(libs.nanohttpd)
     coreLibraryDesugaring(libs.desugar.jdk.libs)

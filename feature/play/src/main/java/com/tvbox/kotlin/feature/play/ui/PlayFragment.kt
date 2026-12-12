@@ -159,6 +159,19 @@ class PlayFragment : Fragment() {
     /** 视图就绪前调用 setData 时暂存的播放数据，onViewCreated 后重放 */
     private var pendingData: Bundle? = null
 
+    /** 详情页小窗预览标记：小窗需要可被圆角裁剪的纹理渲染层 */
+    private var previewWindow = false
+
+    /**
+     * 详情页小窗预览的渲染层切换。
+     * SurfaceView 在独立窗口层渲染，不受 Compose 圆角裁剪影响，小窗会出现圆角锯齿与边缘黑线，
+     * 预览时改用 TextureView；全屏切回 SurfaceView 保留解码性能。
+     */
+    fun setPreviewWindow(preview: Boolean) {
+        previewWindow = preview
+        if (_binding != null) mVideoView.previewWindowMode = preview
+    }
+
     // ------------------------------------------------------------------
     // 能力控制器装配
     // ------------------------------------------------------------------
@@ -225,6 +238,8 @@ class PlayFragment : Fragment() {
         PlayerMenuHelper.applyScreenDisplay(requireContext(), mController)
         // 视图就绪前 setData 缓存的播放数据在此重放，避免详情页快速进入时播放链路丢失
         pendingData?.let { pendingData = null; setData(it) }
+        // 详情页小窗预览：使用可裁剪的纹理渲染层
+        if (previewWindow) mVideoView.previewWindowMode = true
     }
 
     // ------------------------------------------------------------------
@@ -410,7 +425,7 @@ class PlayFragment : Fragment() {
             viewModel.title.value.ifEmpty { "TVBox" },
             viewModel.currentEpisode.value?.name.orEmpty(),
             mVideoView.duration.toLong().coerceAtLeast(0),
-            mVideoView.currentPosition.toLong().coerceAtLeast(0),
+            mVideoView.currentPosition.coerceAtLeast(0),
             mVideoView.isPlaying
         )
     }

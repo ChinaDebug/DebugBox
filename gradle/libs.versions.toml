@@ -24,6 +24,14 @@ room = "3.0.3"
 androidxSqlite = "2.7.1"
 datastore = "1.1.7"
 
+# ---------- Jetpack Compose ----------
+compose = "1.12.1"
+material3 = "1.5.0"
+# Material 动态取色
+materialKolor = "5.0.1"
+activityCompose = "1.11.0"
+navigationCompose = "2.9.3"
+
 # ---------- 依赖注入 ----------
 hilt = "2.60.1"
 hiltNavigation = "1.2.0"
@@ -56,7 +64,6 @@ media3 = "1.11.1"
 # ---------- 其他工具库 ----------
 brotli = "0.1.2"
 mmkv = "1.3.17"
-conscrypt = "2.6.1"
 checkerQual = "3.13.0"
 sardineAndroid = "0.9"
 nanohttpd = "nanohttpd-project-2.3.1"
@@ -92,6 +99,20 @@ datastore-preferences = { module = "androidx.datastore:datastore-preferences", v
 navigation-fragment = { module = "androidx.navigation:navigation-fragment-ktx", version.ref = "navigation" }
 navigation-ui = { module = "androidx.navigation:navigation-ui-ktx", version.ref = "navigation" }
 
+# ---------- Jetpack Compose ----------
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
+androidx-compose-runtime = { module = "androidx.compose.runtime:runtime", version.ref = "compose" }
+androidx-compose-ui = { module = "androidx.compose.ui:ui", version.ref = "compose" }
+androidx-compose-ui-graphics = { module = "androidx.compose.ui:ui-graphics", version.ref = "compose" }
+androidx-compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview", version.ref = "compose" }
+androidx-compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling", version.ref = "compose" }
+androidx-compose-foundation = { module = "androidx.compose.foundation:foundation", version.ref = "compose" }
+androidx-compose-animation = { module = "androidx.compose.animation:animation", version.ref = "compose" }
+androidx-material3 = { module = "androidx.compose.material3:material3", version.ref = "material3" }
+androidx-navigation-compose = { module = "androidx.navigation:navigation-compose", version.ref = "navigationCompose" }
+androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
+androidx-hilt-navigation-compose = { module = "androidx.hilt:hilt-navigation-compose", version.ref = "hiltNavigation" }
+
 # ---------- 依赖注入 ----------
 hilt-android = { module = "com.google.dagger:hilt-android", version.ref = "hilt" }
 hilt-compiler = { module = "com.google.dagger:hilt-android-compiler", version.ref = "hilt" }
@@ -112,8 +133,10 @@ loadsir = { module = "com.kingja.loadsir:loadsir", version.ref = "loadsir" }
 autosize = { group = "me.jessyan", name = "autosize", version.ref = "autosize" }
 flow-layout = { module = "com.github.alidili:FlowLayout", version.ref = "flowLayout" }
 coil = { module = "io.coil-kt.coil3:coil", version.ref = "coil" }
+coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
 coil-svg = { module = "io.coil-kt.coil3:coil-svg", version.ref = "coil" }
+materialkolor = { module = "com.materialkolor:material-kolor", version.ref = "materialKolor" }
 zxing = { module = "com.google.zxing:core", version.ref = "zxing" }
 danmaku-flame-master = { module = "com.github.ctiao:DanmakuFlameMaster", version.ref = "danmakuFlameMaster" }
 
@@ -131,7 +154,6 @@ media3-effect = { module = "androidx.media3:media3-effect", version.ref = "media
 # ---------- 其他工具库 ----------
 brotli = { module = "org.brotli:dec", version.ref = "brotli" }
 mmkv = { module = "com.tencent:mmkv", version.ref = "mmkv" }
-conscrypt = { module = "org.conscrypt:conscrypt-android", version.ref = "conscrypt" }
 checker-qual = { module = "org.checkerframework:checker-qual", version.ref = "checkerQual" }
 sardine-android = { module = "com.github.thegrizzlylabs:sardine-android", version.ref = "sardineAndroid" }
 nanohttpd = { module = "com.github.NanoHttpd.nanohttpd:nanohttpd", version.ref = "nanohttpd" }
@@ -152,6 +174,7 @@ desugar-jdk-libs = { module = "com.android.tools:desugar_jdk_libs", version.ref 
 android-application = { id = "com.android.application", version.ref = "androidGradlePlugin" }
 android-library = { id = "com.android.library", version.ref = "androidGradlePlugin" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
 chaquo-python = { id = "com.chaquo.python", version.ref = "chaquoPython" }

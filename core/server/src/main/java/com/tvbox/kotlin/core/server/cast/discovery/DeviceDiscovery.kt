@@ -115,7 +115,7 @@ class DeviceDiscovery(private val context: Context) : CoroutineScope {
             } ?: return
             response.use { resp ->
                 if (!resp.isSuccessful) return
-                val body = resp.body?.string() ?: return
+                val body = resp.body.string()
                 val info = DeviceInfo.fromJson(body) ?: return
                 // 再次确认不是本机
                 if (ip == getLocalIp()) return

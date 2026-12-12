@@ -31,7 +31,7 @@ class VideoDetailFetcherImpl @Inject constructor(
         withContext(Dispatchers.IO) {
             try {
                 val source = apiConfig.getSource(sourceKey) ?: return@withContext null
-                val spider = apiConfig.getCSP(source) ?: return@withContext null
+                val spider = apiConfig.getCSP(source)
                 val future = executor.submit<String?> {
                     runCatching { spider.detailContent(listOf(vodId)) }.getOrNull()
                 }

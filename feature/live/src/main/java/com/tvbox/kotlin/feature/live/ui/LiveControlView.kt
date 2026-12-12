@@ -3,18 +3,15 @@ package com.tvbox.kotlin.feature.live.ui
 import android.content.Context
 import android.util.AttributeSet
 import android.view.GestureDetector
-import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import com.tvbox.kotlin.core.player.PlayerConstants
-import com.tvbox.kotlin.feature.live.R
 import kotlin.math.abs
 
 /**
- * 直播控制器：加载 [R.layout.player_live_control_view]，
- * 将单击、长按、滑动与播放状态回调给宿主
- * （状态由宿主从 [com.tvbox.kotlin.core.player.MyVideoView] 监听器转发调用 [onPlayStateChanged]）。
+ * 直播控制器：纯手势层，将单击、长按、滑动与播放状态回调给宿主。
+ * 状态由宿主从 [com.tvbox.kotlin.core.player.MyVideoView] 监听器转发调用 [onPlayStateChanged]。
  *
  * 交互：
  * - 单击屏幕左 2/5：弹出频道列表
@@ -53,17 +50,8 @@ class LiveControlView @JvmOverloads constructor(
     private val gestureDetector = GestureDetector(context, this)
 
     init {
-        LayoutInflater.from(context).inflate(R.layout.player_live_control_view, this, true)
+        // 直播画面不叠加点播控制层，仅保留透明手势区域
         setOnTouchListener(this)
-        // 隐藏点播专用控件：该布局复用了点播控制布局，
-        // 其中的转圈迷你顶栏、暂停进度浮层、快进快退进度、
-        // 音量/亮度弹窗等均不适用于直播，避免直播画面右上角常驻多余控件
-        findViewById<View>(R.id.top_container_hide)?.visibility = View.GONE
-        findViewById<View>(R.id.tv_pause_container)?.visibility = View.GONE
-        findViewById<View>(R.id.tv_progress_container)?.visibility = View.GONE
-        findViewById<View>(R.id.tv_slide_progress_text)?.visibility = View.GONE
-        findViewById<View>(R.id.dialog_volume)?.visibility = View.GONE
-        findViewById<View>(R.id.dialog_bright)?.visibility = View.GONE
     }
 
     fun setListener(listener: Listener) {

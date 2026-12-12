@@ -146,7 +146,7 @@ class GlobalBridge(
                 else runtime.setProperty(header, key, JSUtils<Any>().toArray(runtime, values))
             }
             runtime.setProperty(obj, "headers", header)
-            res.body?.use { body ->
+            res.body.use { body ->
                 val bytes = body.bytes()
                 when (req.buffer) {
                     1 -> {

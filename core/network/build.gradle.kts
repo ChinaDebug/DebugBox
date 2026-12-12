@@ -27,7 +27,6 @@ dependencies {
     api(libs.okhttp)
     api(libs.okio)
 
-    implementation(libs.conscrypt)
     implementation(libs.brotli)
     implementation(libs.jsoup)
 

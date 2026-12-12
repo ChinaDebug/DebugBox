@@ -80,7 +80,7 @@ class CacheManager @Inject constructor(
         if (sourceKey.isNullOrEmpty() || vodInfo == null || vodInfo.id.isNullOrEmpty()) return
         val seriesMap = vodInfo.seriesMap ?: return
         seriesMap.forEach { (playFlag, seriesList) ->
-            seriesList?.forEach { vs ->
+            seriesList.forEach { vs ->
                 val episodeId = vs.episodeId ?: return@forEach
                 val progressKey = sourceKey + vodInfo.id + playFlag + episodeId
                 val md5 = MD5.string2MD5(progressKey) ?: return@forEach

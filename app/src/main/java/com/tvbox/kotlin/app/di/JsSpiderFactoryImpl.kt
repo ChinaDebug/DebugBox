@@ -89,7 +89,7 @@ class JsSpiderFactoryImpl @Inject constructor(
         return try {
             val request = Request.Builder().url(url).build()
             okHttpHelper.client().newCall(request).execute().use { response ->
-                val body = response.body ?: return null
+                val body = response.body
                 val text = body.string()
                 cacheFile.parentFile?.let { if (!it.exists()) it.mkdirs() }
                 runCatching { cacheFile.writeText(text) }

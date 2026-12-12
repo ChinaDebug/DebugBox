@@ -1,9 +1,6 @@
 package com.undcover.freedom.pyramid
 
 import android.content.Context
-import android.content.pm.PackageManager
-import android.os.Build
-import android.os.Environment
 import com.tvbox.kotlin.core.common.LOG
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
@@ -119,10 +116,8 @@ class PythonLoader private constructor() {
             LOG.w(TAG, "PythonLoader 未初始化，跳过 getSpider")
             return null
         }
-        if (!hasStoragePermission()) {
-            LOG.w(TAG, "存储权限未授予，跳过 Python 爬虫加载")
-            return null
-        }
+        // 插件下载到应用内部 filesDir/py_plugins，不依赖外部存储权限；
+        // TV 设备通常无法授予 MANAGE_EXTERNAL_STORAGE，这里不能再以存储权限作为加载前提。
         // 命中缓存
         spiders[key]?.let { return it }
 
@@ -154,18 +149,6 @@ class PythonLoader private constructor() {
             LOG.e(TAG, "加载 Python 爬虫失败: key=$key, api=$api, error=${e.message}")
             null
         }
-    }
-
-    /** 检查存储权限 */
-    private fun hasStoragePermission(): Boolean {
-        val context = appContext ?: return false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-            context.applicationInfo.targetSdkVersion >= Build.VERSION_CODES.R
-        ) {
-            return Environment.isExternalStorageManager()
-        }
-        return context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
-            PackageManager.PERMISSION_GRANTED
     }
 
     /** 清空所有缓存的 Spider 实例 */

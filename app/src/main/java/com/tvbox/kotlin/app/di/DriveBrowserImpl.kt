@@ -124,7 +124,7 @@ class DriveBrowserImpl @Inject constructor(
         }
         return try {
             okHttpHelper.client().newCall(builder.build()).execute().use { response ->
-                response.body?.string() ?: ""
+                response.body.string()
             }
         } catch (_: Throwable) {
             ""

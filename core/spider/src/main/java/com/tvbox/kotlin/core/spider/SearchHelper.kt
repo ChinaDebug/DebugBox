@@ -91,21 +91,32 @@ class SearchHelper @Inject constructor(
     private fun getApi(): String =
         appPreferences.getString(AppConstants.API_URL, AppConstants.DEFAULT_API_URL)
 
-    /** 获取当前接口下参与搜索的站点映射，首次自动勾选全部可搜索站点 */
+    /** 获取当前接口下参与搜索的站点映射，首次自动勾选全部可搜索站点，并补齐订阅新增站点 */
     fun getSourcesForSearch(): HashMap<String, String>? {
         val api = getApi()
         if (api.isEmpty()) return null
         val all = readAll()
+        val searchableKeys = apiConfig.getSourceBeanList()
+            .filter { it.isSearchable() }
+            .mapNotNull { it.key }
         var checked = all[api]
-        if (!all.containsKey(api)) {
+        if (checked == null) {
             checked = HashMap()
-            for (bean in apiConfig.getSourceBeanList()) {
-                if (bean.isSearchable()) checked!![bean.key ?: ""] = "1"
-            }
-            all[api] = checked!!
+            searchableKeys.forEach { checked[it] = "1" }
+            all[api] = checked
             writeAll(all)
+            return checked
         }
-        return checked ?: HashMap()
+        // 订阅扩容后的新站点自动勾选；value 为 "0" 表示用户手动取消，保持不选。
+        var changed = false
+        for (key in searchableKeys) {
+            if (!checked.containsKey(key)) {
+                checked[key] = "1"
+                changed = true
+            }
+        }
+        if (changed) writeAll(all)
+        return checked
     }
 
     /** 持久化当前接口下的搜索站点勾选状态 */

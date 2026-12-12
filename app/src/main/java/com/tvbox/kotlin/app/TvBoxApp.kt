@@ -29,7 +29,11 @@ import javax.inject.Provider
  * 负责触发各核心模块的初始化：偏好加载、爬虫上下文、本地服务、字体、AutoSize 等。
  */
 @HiltAndroidApp
-class TvBoxApp : Application() {
+class TvBoxApp : Application(), coil3.SingletonImageLoader.Factory {
+
+    /** Compose 图片加载统一复用 core:ui 已装配的 OkHttp/SVG/暂停拦截器加载器 */
+    override fun newImageLoader(context: coil3.PlatformContext): coil3.ImageLoader =
+        com.tvbox.kotlin.core.ui.ImageLoaderFactory.loader(this)
 
     @Inject
     lateinit var preferencesProvider: Provider<AppPreferences>

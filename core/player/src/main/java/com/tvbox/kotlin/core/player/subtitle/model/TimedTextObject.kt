@@ -51,6 +51,6 @@ class TimedTextObject {
         styling = used
     }
 
-    fun toSRT(): Array<String> = FormatSRT().toFile(this) as Array<String>
-    fun toASS(): Array<String> = FormatASS().toFile(this) as Array<String>
+    fun toSRT(): Array<String> = FormatSRT().toFile(this)
+    fun toASS(): Array<String> = FormatASS().toFile(this)
 }

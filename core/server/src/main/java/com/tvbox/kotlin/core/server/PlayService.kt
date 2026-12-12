@@ -527,7 +527,7 @@ class PlayService : Service() {
             }
         }
 
-        /** 获取当前媒体会话（供系统层/调试使用；普通播放器宿主用 [syncPlayback] 同步即可） */
+        /** 获取当前媒体会话（供系统层查询；普通播放器宿主用 [syncPlayback] 同步即可） */
         @JvmStatic
         fun getMediaSession(): MediaSession? = session
     }

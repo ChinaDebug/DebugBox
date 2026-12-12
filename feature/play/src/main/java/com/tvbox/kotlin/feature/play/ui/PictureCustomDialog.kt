@@ -1,136 +1,173 @@
 package com.tvbox.kotlin.feature.play.ui
 
-import android.os.Bundle
-import android.view.Gravity
-import android.view.View
-import android.view.Window
-import android.view.WindowManager
-import android.widget.SeekBar
-import android.widget.TextView
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.player.effect.anime4k.Anime4kSettings
 import com.tvbox.kotlin.core.ui.R as uiR
-import com.tvbox.kotlin.core.ui.dialog.BaseDialog
-import com.tvbox.kotlin.feature.play.R
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisComposeDialog
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogButton
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogCard
+import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
 import java.util.Locale
 
 /**
- * 自定义画面调节（对标 AVBox 的 Custom 预设）：
+ * 自定义画面调节（Compose 版）：
  * 饱和度 / 对比度 / 亮度 / 伽马 / 色温 / 色相 / 锐度 / 阴影提升，
- * 确认后立即生效并持久化；锐度独立于画质增强开关，通过画面调节效果按帧生效。
+ * 确认后立即生效并持久化。弹窗不压暗画面，便于边看边调。
+ * 尺寸同 dialog_picture_custom（vs_700 宽）。
  */
 class PictureCustomDialog(
     private val host: PlayHost,
-    private val onApplied: () -> Unit
-) : BaseDialog(host.context, uiR.style.CustomDialogStyle) {
+    private val onApplied: () -> Unit,
+) : PolarisComposeDialog(host.context, scrimAlpha = 0f) {
 
-    private lateinit var saturation: SeekBar
-    private lateinit var contrast: SeekBar
-    private lateinit var brightness: SeekBar
-    private lateinit var gamma: SeekBar
-    private lateinit var temperature: SeekBar
-    private lateinit var hue: SeekBar
-    private lateinit var sharpen: SeekBar
-    private lateinit var shadow: SeekBar
+    private class Param(
+        val labelRes: Int,
+        val min: Float,
+        val max: Float,
+        val format: (Float) -> String,
+    )
+
+    private val params = listOf(
+        Param(uiR.string.picture_saturation, 0.5f, 2.0f, ::percent),
+        Param(uiR.string.picture_contrast, 0.5f, 1.8f, ::percent),
+        Param(uiR.string.picture_brightness, -0.2f, 0.2f, ::signedPercent),
+        Param(uiR.string.picture_gamma, 0.5f, 2.0f, ::decimal),
+        Param(uiR.string.picture_temperature, -100f, 100f, ::integer),
+        Param(uiR.string.picture_hue, -180f, 180f, ::integer),
+        Param(uiR.string.picture_sharpen, 0f, 0.8f, ::decimal),
+        Param(uiR.string.picture_shadow, 0f, 0.6f, ::decimal),
+    )
+
+    private val values = mutableStateListOf(
+        Anime4kSettings.saturation(),
+        Anime4kSettings.contrast(),
+        Anime4kSettings.brightness(),
+        Anime4kSettings.gamma(),
+        Anime4kSettings.temperature(),
+        Anime4kSettings.hue(),
+        Anime4kSettings.sharpen(),
+        Anime4kSettings.shadowLift(),
+    )
 
     init {
-        requestWindowFeature(Window.FEATURE_NO_TITLE)
-    }
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContentView(R.layout.dialog_picture_custom)
-        window?.setGravity(Gravity.CENTER)
-        window?.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-        window?.setDimAmount(0f)
-        setCanceledOnTouchOutside(true)
-
-        saturation = findViewById(R.id.sb_saturation)
-        contrast = findViewById(R.id.sb_contrast)
-        brightness = findViewById(R.id.sb_brightness)
-        gamma = findViewById(R.id.sb_gamma)
-        temperature = findViewById(R.id.sb_temperature)
-        hue = findViewById(R.id.sb_hue)
-        sharpen = findViewById(R.id.sb_sharpen)
-        shadow = findViewById(R.id.sb_shadow)
-
-        loadCurrent()
-        bindBars()
-        findViewById<View>(R.id.btn_pc_default).setOnClickListener { resetDefault() }
-        findViewById<View>(R.id.btn_pc_cancel).setOnClickListener { dismiss() }
-        findViewById<View>(R.id.btn_pc_close).setOnClickListener { dismiss() }
-        findViewById<View>(R.id.btn_pc_confirm).setOnClickListener {
-            Anime4kSettings.setColor(
-                context,
-                valueOf(saturation, 0.5f, 2.0f),
-                valueOf(contrast, 0.5f, 1.8f),
-                valueOf(brightness, -0.2f, 0.2f),
-                valueOf(gamma, 0.5f, 2.0f),
-                valueOf(temperature, -100f, 100f),
-                valueOf(hue, -180f, 180f),
-                valueOf(shadow, 0f, 0.6f),
-                valueOf(sharpen, 0f, 0.8f),
-            )
-            onApplied.invoke()
-            dismiss()
-        }
-        saturation.requestFocus()
-    }
-
-    /** 绑定滑杆拖动时的数值展示 */
-    private fun bindBar(bar: SeekBar, min: Float, max: Float, labelId: Int, format: (Float) -> String) {
-        bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
-                val current = bar ?: return
-                findViewById<TextView>(labelId)?.text = format(valueOf(current, min, max))
+        setDialogContent { close ->
+            PolarisDialogCard(maxWidth = polarisVs(700), contentPadding = polarisVs(30)) {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(uiR.string.preset_custom_adjust),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Box(Modifier.align(Alignment.CenterEnd)) {
+                        CloseButton(onClick = { close() })
+                    }
+                }
+                Spacer(Modifier.height(polarisVs(10)))
+                params.forEachIndexed { index, param ->
+                    val value = values.getOrElse(index) { param.min }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(polarisVs(45)),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(param.labelRes),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.width(polarisVs(160)),
+                        )
+                        Slider(
+                            value = value,
+                            onValueChange = { values[index] = it },
+                            valueRange = param.min..param.max,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(polarisVs(40)),
+                        )
+                        Text(
+                            text = param.format(value),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.width(polarisVs(80)),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(polarisVs(20)))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(polarisVs(10)),
+                ) {
+                    PolarisDialogButton(
+                        text = stringResource(uiR.string.picture_reset_default),
+                        modifier = Modifier.weight(1f),
+                    ) { resetDefault() }
+                    PolarisDialogButton(
+                        text = stringResource(uiR.string.dialog_cancel),
+                        modifier = Modifier.weight(1f),
+                    ) { close() }
+                    PolarisDialogButton(
+                        text = stringResource(uiR.string.dialog_confirm),
+                        modifier = Modifier.weight(1f),
+                        primary = true,
+                    ) {
+                        Anime4kSettings.setColor(
+                            host.context,
+                            values[0],
+                            values[1],
+                            values[2],
+                            values[3],
+                            values[4],
+                            values[5],
+                            values[7],
+                            values[6],
+                        )
+                        onApplied()
+                        close()
+                    }
+                }
             }
-
-            override fun onStartTrackingTouch(bar: SeekBar?) {}
-            override fun onStopTrackingTouch(bar: SeekBar?) {}
-        })
-    }
-
-    private fun bindBars() {
-        bindBar(saturation, 0.5f, 2.0f, R.id.tv_saturation, ::percent)
-        bindBar(contrast, 0.5f, 1.8f, R.id.tv_contrast, ::percent)
-        bindBar(brightness, -0.2f, 0.2f, R.id.tv_brightness, ::signedPercent)
-        bindBar(gamma, 0.5f, 2.0f, R.id.tv_gamma, ::decimal)
-        bindBar(temperature, -100f, 100f, R.id.tv_temperature, ::integer)
-        bindBar(hue, -180f, 180f, R.id.tv_hue, ::integer)
-        bindBar(sharpen, 0f, 0.8f, R.id.tv_sharpen, ::decimal)
-        bindBar(shadow, 0f, 0.6f, R.id.tv_shadow, ::decimal)
-    }
-
-    private fun valueOf(bar: SeekBar, min: Float, max: Float): Float =
-        min + (max - min) * bar.progress / bar.max
-
-    private fun toProgress(bar: SeekBar, min: Float, max: Float, value: Float): Int =
-        (((value - min) / (max - min)) * bar.max).toInt().coerceIn(0, bar.max)
-
-    private fun setValue(bar: SeekBar, labelId: Int, min: Float, max: Float, value: Float, format: (Float) -> String) {
-        bar.progress = toProgress(bar, min, max, value)
-        findViewById<TextView>(labelId)?.text = format(valueOf(bar, min, max))
-    }
-
-    private fun loadCurrent() {
-        setValue(saturation, R.id.tv_saturation, 0.5f, 2.0f, Anime4kSettings.saturation(), ::percent)
-        setValue(contrast, R.id.tv_contrast, 0.5f, 1.8f, Anime4kSettings.contrast(), ::percent)
-        setValue(brightness, R.id.tv_brightness, -0.2f, 0.2f, Anime4kSettings.brightness(), ::signedPercent)
-        setValue(gamma, R.id.tv_gamma, 0.5f, 2.0f, Anime4kSettings.gamma(), ::decimal)
-        setValue(temperature, R.id.tv_temperature, -100f, 100f, Anime4kSettings.temperature(), ::integer)
-        setValue(hue, R.id.tv_hue, -180f, 180f, Anime4kSettings.hue(), ::integer)
-        setValue(sharpen, R.id.tv_sharpen, 0f, 0.8f, Anime4kSettings.sharpen(), ::decimal)
-        setValue(shadow, R.id.tv_shadow, 0f, 0.6f, Anime4kSettings.shadowLift(), ::decimal)
+        }
     }
 
     private fun resetDefault() {
-        setValue(saturation, R.id.tv_saturation, 0.5f, 2.0f, Anime4kSettings.DEFAULT_SATURATION, ::percent)
-        setValue(contrast, R.id.tv_contrast, 0.5f, 1.8f, Anime4kSettings.DEFAULT_CONTRAST, ::percent)
-        setValue(brightness, R.id.tv_brightness, -0.2f, 0.2f, Anime4kSettings.DEFAULT_BRIGHTNESS, ::signedPercent)
-        setValue(gamma, R.id.tv_gamma, 0.5f, 2.0f, Anime4kSettings.DEFAULT_GAMMA, ::decimal)
-        setValue(temperature, R.id.tv_temperature, -100f, 100f, Anime4kSettings.DEFAULT_TEMPERATURE, ::integer)
-        setValue(hue, R.id.tv_hue, -180f, 180f, Anime4kSettings.DEFAULT_HUE, ::integer)
-        setValue(sharpen, R.id.tv_sharpen, 0f, 0.8f, Anime4kSettings.DEFAULT_SHARPEN, ::decimal)
-        setValue(shadow, R.id.tv_shadow, 0f, 0.6f, Anime4kSettings.DEFAULT_SHADOW_LIFT, ::decimal)
+        values[0] = Anime4kSettings.DEFAULT_SATURATION
+        values[1] = Anime4kSettings.DEFAULT_CONTRAST
+        values[2] = Anime4kSettings.DEFAULT_BRIGHTNESS
+        values[3] = Anime4kSettings.DEFAULT_GAMMA
+        values[4] = Anime4kSettings.DEFAULT_TEMPERATURE
+        values[5] = Anime4kSettings.DEFAULT_HUE
+        values[6] = Anime4kSettings.DEFAULT_SHARPEN
+        values[7] = Anime4kSettings.DEFAULT_SHADOW_LIFT
     }
 
     private fun percent(value: Float): String = String.format(Locale.US, "%.0f%%", value * 100)
@@ -140,4 +177,25 @@ class PictureCustomDialog(
     private fun decimal(value: Float): String = String.format(Locale.US, "%.2f", value)
 
     private fun integer(value: Float): String = String.format(Locale.US, "%.0f", value)
+
+    @androidx.compose.runtime.Composable
+    private fun CloseButton(onClick: () -> Unit) {
+        val shape = RoundedCornerShape(10.dp)
+        Box(
+            modifier = Modifier
+                .width(polarisVs(40))
+                .heightIn(min = polarisVs(40))
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceVariant, shape)
+                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), shape)
+                .polarisFocus(shape = shape, scale = 1.04f, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "✕",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
 }

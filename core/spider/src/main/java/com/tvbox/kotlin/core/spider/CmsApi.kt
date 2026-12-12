@@ -60,7 +60,7 @@ class CmsApi @Inject constructor(
             call.execute().use { resp ->
                 if (!resp.isSuccessful) return resp.code to null
                 val body = resp.body
-                resp.code to decodeBody(body?.bytes(), body?.contentType()?.charset())
+                resp.code to decodeBody(body.bytes(), body.contentType()?.charset())
             }
         } catch (_: Throwable) {
             0 to null
@@ -320,7 +320,7 @@ class CmsApi @Inject constructor(
             obj.put("vod_pic", v.pic ?: "")
             obj.put("vod_lang", v.lang ?: "")
             obj.put("vod_area", v.area ?: "")
-            obj.put("vod_year", v.year ?: 0)
+            obj.put("vod_year", v.year)
             obj.put("vod_remarks", v.note ?: "")
             obj.put("vod_actor", v.actor ?: "")
             obj.put("vod_director", v.director ?: "")

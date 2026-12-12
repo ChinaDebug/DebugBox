@@ -1,32 +1,70 @@
 package com.tvbox.kotlin.feature.setting.ui.dialog
 
-import android.app.Dialog
 import android.content.Context
-import android.os.Bundle
 import android.os.Environment
-import android.view.View
-import android.view.Window
-import android.widget.EditText
-import android.widget.ImageView
-import android.widget.TextView
 import android.widget.Toast
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.tvbox.kotlin.core.common.AppConstants
 import com.tvbox.kotlin.core.common.EventHub
 import com.tvbox.kotlin.core.common.TypedEvent
 import com.tvbox.kotlin.core.common.util.HawkListHelper
+import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.server.ControlManager
 import com.tvbox.kotlin.core.ui.QRCodeGen
 import com.tvbox.kotlin.core.ui.R as uiR
-import com.tvbox.kotlin.core.ui.dialog.BaseDialog
 import com.tvbox.kotlin.core.ui.dialog.LocalFilePickerDialog
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisComposeDialog
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogButton
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogCard
+import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
 import com.tvbox.kotlin.feature.setting.ui.SettingViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /**
- * 订阅设置对话框。
+ * 订阅设置对话框（Compose 版）。
  * 展示本机二维码与访问地址，提供点播/直播/EPG 三个输入框；
  * 点播地址支持历史、清除、本地配置文件选择（file:// 与 ./ 归一化为 clan://localhost/，
  * 经本机 HTTP /file/ 服务读取本地文件）。
@@ -34,168 +72,246 @@ import kotlinx.coroutines.launch
 class ApiDialog(
     context: Context,
     private val viewModel: SettingViewModel,
-    private val controlManager: ControlManager
-) : BaseDialog(context, uiR.style.CustomDialogStyle) {
+    private val controlManager: ControlManager,
+) : PolarisComposeDialog(context) {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private val apiState = mutableStateOf(viewModel.apiUrl.value.orEmpty())
+    private val liveState = mutableStateOf(viewModel.liveUrl.value.orEmpty())
+    private val epgState = mutableStateOf(viewModel.epgUrl.value.orEmpty())
 
     init {
-        requestWindowFeature(Window.FEATURE_NO_TITLE)
-    }
+        setDialogContent { close ->
+            // web 订阅设置"确定"推送：仅同步到对应输入框，不保存
+            LaunchedEffect(Unit) {
+                EventHub.events.collect { event ->
+                    if (event is TypedEvent) {
+                        when (event.type) {
+                            ControlManager.TYPE_API_URL_CHANGE ->
+                                (event.payload as? String)?.let { apiState.value = it }
+                            ControlManager.TYPE_LIVE_URL_CHANGE ->
+                                (event.payload as? String)?.let { liveState.value = it }
+                            ControlManager.TYPE_EPG_URL_CHANGE ->
+                                (event.payload as? String)?.let { epgState.value = it }
+                        }
+                    }
+                }
+            }
+            val address = remember {
+                runCatching { controlManager.startServer() }
+                runCatching { controlManager.getAddress(false) }.getOrDefault("")
+            }
+            val qrCode = remember(address) {
+                runCatching { QRCodeGen.generateBitmap(address, 300, 300)?.asImageBitmap() }.getOrNull()
+            }
+            val landscape = LocalConfiguration.current.screenWidthDp >=
+                LocalConfiguration.current.screenHeightDp
 
-    private val scope = CoroutineScope(Dispatchers.Main.immediate)
-
-    /** 事件收集任务：web 推送接口地址时同步到编辑框（仅同步不保存） */
-    private var eventJob: Job? = null
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContentView(uiR.layout.dialog_api)
-        setCanceledOnTouchOutside(true)
-
-        val ivQRCode = findViewById<ImageView>(uiR.id.ivQRCode)
-        val tvAddress = findViewById<TextView>(uiR.id.tvAddress)
-        val inputApi = findViewById<EditText>(uiR.id.input)
-        val inputLive = findViewById<EditText>(uiR.id.input_live)
-        val inputEpg = findViewById<EditText>(uiR.id.input_epg)
-
-        inputApi.setText(viewModel.apiUrl.value)
-        inputLive.setText(viewModel.liveUrl.value)
-        inputEpg.setText(viewModel.epgUrl.value)
-
-        // 监听 web 订阅设置"确定"推送：仅同步到对应编辑框，不保存（由"提交全部并重载"统一落盘）
-        eventJob = scope.launch {
-            EventHub.events.collect { event ->
-                if (event is TypedEvent) {
-                    when (event.type) {
-                        ControlManager.TYPE_API_URL_CHANGE ->
-                            (event.payload as? String)?.let { inputApi.setText(it) }
-                        ControlManager.TYPE_LIVE_URL_CHANGE ->
-                            (event.payload as? String)?.let { inputLive.setText(it) }
-                        ControlManager.TYPE_EPG_URL_CHANGE ->
-                            (event.payload as? String)?.let { inputEpg.setText(it) }
+            PolarisDialogCard(maxWidth = polarisVs(1020), contentPadding = polarisVs(30)) {
+                if (landscape) {
+                    Row(Modifier.fillMaxWidth()) {
+                        QrPanel(qrCode, Modifier.width(polarisVs(300)), polarisVs(300))
+                        Spacer(Modifier.width(polarisVs(20)))
+                        Column(Modifier.weight(1f)) {
+                            // 说明文字：位于输入框上方居中显示
+                            Text(
+                                text = stringResource(uiR.string.api_scan_hint, address),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Spacer(Modifier.height(polarisVs(10)))
+                            UrlFields(
+                                    apiState = apiState,
+                                    liveState = liveState,
+                                    epgState = epgState,
+                                    onApiHistory = { showApiHistory { apiState.value = it } },
+                                    onLiveHistory = { showLiveHistory { liveState.value = it } },
+                                    onEpgHistory = { showEpgHistory { epgState.value = it } },
+                                    onApiLocal = {
+                                        pickLocalConfigFile(listOf("json", "txt")) { clan ->
+                                            apiState.value = clan
+                                            if (clan != viewModel.apiUrl.value) {
+                                                scope.launch {
+                                                    viewModel.saveApiUrl(clan)
+                                                    toast(uiR.string.toast_cache_cleared)
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onLiveLocal = {
+                                        pickLocalConfigFile(listOf("txt", "json", "m3u")) { clan ->
+                                            liveState.value = clan
+                                            if (clan != viewModel.liveUrl.value) {
+                                                scope.launch { viewModel.saveLiveUrl(clan) }
+                                            }
+                                        }
+                                    },
+                                    onEpgLocal = {
+                                        pickLocalConfigFile(listOf("xml", "gz", "json")) { clan ->
+                                            epgState.value = clan
+                                            if (clan != viewModel.epgUrl.value) {
+                                                scope.launch { viewModel.saveEpgUrl(clan) }
+                                            }
+                                        }
+                                    },
+                                    onApiClear = { apiState.value = "" },
+                                    onLiveClear = { liveState.value = "" },
+                                    onEpgClear = { epgState.value = "" },
+                                )
+                                Spacer(Modifier.height(polarisVs(10)))
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                    PolarisDialogButton(
+                                        text = context.getString(uiR.string.dialog_confirm),
+                                        modifier = Modifier.width(polarisVs(120)),
+                                        primary = true,
+                                    ) {
+                                        submit(close)
+                                    }
+                                }
+                            }
+                        }
+                } else {
+                    // 竖屏面向移动端：本机二维码/访问地址无使用场景，直接隐藏，只保留地址输入
+                    Column(Modifier.fillMaxWidth()) {
+                        UrlFields(
+                            apiState = apiState,
+                            liveState = liveState,
+                            epgState = epgState,
+                            onApiHistory = { showApiHistory { apiState.value = it } },
+                            onLiveHistory = { showLiveHistory { liveState.value = it } },
+                            onEpgHistory = { showEpgHistory { epgState.value = it } },
+                            onApiLocal = {
+                                pickLocalConfigFile(listOf("json", "txt")) { clan ->
+                                    apiState.value = clan
+                                    if (clan != viewModel.apiUrl.value) {
+                                        scope.launch {
+                                            viewModel.saveApiUrl(clan)
+                                            toast(uiR.string.toast_cache_cleared)
+                                        }
+                                    }
+                                }
+                            },
+                            onLiveLocal = {
+                                pickLocalConfigFile(listOf("txt", "json", "m3u")) { clan ->
+                                    liveState.value = clan
+                                    if (clan != viewModel.liveUrl.value) {
+                                        scope.launch { viewModel.saveLiveUrl(clan) }
+                                    }
+                                }
+                            },
+                            onEpgLocal = {
+                                pickLocalConfigFile(listOf("xml", "gz", "json")) { clan ->
+                                    epgState.value = clan
+                                    if (clan != viewModel.epgUrl.value) {
+                                        scope.launch { viewModel.saveEpgUrl(clan) }
+                                    }
+                                }
+                            },
+                            onApiClear = { apiState.value = "" },
+                            onLiveClear = { liveState.value = "" },
+                            onEpgClear = { epgState.value = "" },
+                        )
+                        Spacer(Modifier.height(polarisVs(10)))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            PolarisDialogButton(
+                                text = context.getString(uiR.string.dialog_confirm),
+                                modifier = Modifier.width(polarisVs(120)),
+                                primary = true,
+                            ) {
+                                submit(close)
+                            }
+                        }
                     }
                 }
             }
         }
+    }
 
-        refreshQRCode(ivQRCode, tvAddress)
-
-        // 确定：归一化地址并保存（点播/直播/EPG 统一将 file:// 与 ./ 转成本机 clan 地址，
-        // 经 App 内置 HTTP /file/ 读取本地文件）
-        findViewById<View>(uiR.id.inputSubmit).setOnClickListener {
-            var newApi = normalizeConfigAddress(inputApi.text.toString().trim())
-            val newLive = normalizeConfigAddress(inputLive.text.toString().trim())
-            val newEpg = normalizeConfigAddress(inputEpg.text.toString().trim())
-            if (newApi.isNotEmpty()) {
-                HawkListHelper.addToList(AppConstants.API_HISTORY, newApi, 20)
-                scope.launch {
-                    if (newApi != viewModel.apiUrl.value) {
-                        viewModel.saveApiUrl(newApi)
-                        Toast.makeText(context, context.getString(uiR.string.toast_cache_cleared), Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-            if (newLive.isNotEmpty()) {
-                HawkListHelper.addToList(AppConstants.LIVE_HISTORY, newLive, 20)
-            }
-            if (newEpg.isNotEmpty()) {
-                HawkListHelper.addToList(AppConstants.EPG_HISTORY, newEpg, 20)
-            }
+    /** 确定：归一化地址并保存（点播/直播/EPG 统一将 file:// 与 ./ 转成本机 clan 地址） */
+    private fun submit(close: () -> Unit) {
+        val newApi = normalizeConfigAddress(apiState.value.trim())
+        val newLive = normalizeConfigAddress(liveState.value.trim())
+        val newEpg = normalizeConfigAddress(epgState.value.trim())
+        if (newApi.isNotEmpty()) {
+            HawkListHelper.addToList(AppConstants.API_HISTORY, newApi, 20)
             scope.launch {
-                viewModel.saveLiveUrl(newLive)
-                viewModel.saveEpgUrl(newEpg)
-            }
-            dismiss()
-        }
-
-        // 点播历史 / 清除
-        findViewById<View>(uiR.id.apiHistory).setOnClickListener {
-            val history = HawkListHelper.getList(AppConstants.API_HISTORY)
-            if (history.isEmpty()) {
-                Toast.makeText(context, context.getString(uiR.string.toast_no_api_history), Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            ApiHistoryDialog(context, AppConstants.API_HISTORY, context.getString(uiR.string.dia_history_list)) { value ->
-                inputApi.setText(value)
-                if (value != viewModel.apiUrl.value) {
-                    scope.launch {
-                        viewModel.saveApiUrl(value)
-                        Toast.makeText(context, context.getString(uiR.string.toast_cache_cleared), Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }.show()
-        }
-        findViewById<View>(uiR.id.apiClear).setOnClickListener { inputApi.setText("") }
-
-        // 本地配置文件选择：点播订阅 json/txt，选主存储文件转本机 clan 地址并立即保存
-        findViewById<View>(uiR.id.apiLocal).setOnClickListener {
-            pickLocalConfigFile(listOf("json", "txt")) { clan ->
-                inputApi.setText(clan)
-                if (clan != viewModel.apiUrl.value) {
-                    scope.launch {
-                        viewModel.saveApiUrl(clan)
-                        Toast.makeText(
-                            context,
-                            context.getString(uiR.string.toast_cache_cleared),
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
+                if (newApi != viewModel.apiUrl.value) {
+                    viewModel.saveApiUrl(newApi)
+                    toast(uiR.string.toast_cache_cleared)
                 }
             }
         }
-
-        // 直播历史 / 清除
-        findViewById<View>(uiR.id.liveHistory).setOnClickListener {
-            val history = HawkListHelper.getList(AppConstants.LIVE_HISTORY)
-            if (history.isEmpty()) {
-                Toast.makeText(context, context.getString(uiR.string.toast_no_live_history), Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            ApiHistoryDialog(context, AppConstants.LIVE_HISTORY, context.getString(uiR.string.dia_history_live)) { value ->
-                inputLive.setText(value)
-                scope.launch { viewModel.saveLiveUrl(value) }
-            }.show()
+        if (newLive.isNotEmpty()) {
+            HawkListHelper.addToList(AppConstants.LIVE_HISTORY, newLive, 20)
         }
-        findViewById<View>(uiR.id.liveClear).setOnClickListener { inputLive.setText("") }
-
-        // 本地文件选择：直播源 txt/json/m3u
-        findViewById<View>(uiR.id.liveLocal).setOnClickListener {
-            pickLocalConfigFile(listOf("txt", "json", "m3u")) { clan ->
-                inputLive.setText(clan)
-                if (clan != viewModel.liveUrl.value) {
-                    scope.launch { viewModel.saveLiveUrl(clan) }
-                }
-            }
+        if (newEpg.isNotEmpty()) {
+            HawkListHelper.addToList(AppConstants.EPG_HISTORY, newEpg, 20)
         }
-
-        // EPG 历史 / 清除
-        findViewById<View>(uiR.id.EPGHistory).setOnClickListener {
-            val history = HawkListHelper.getList(AppConstants.EPG_HISTORY)
-            if (history.isEmpty()) {
-                Toast.makeText(context, context.getString(uiR.string.toast_no_epg_history), Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            ApiHistoryDialog(context, AppConstants.EPG_HISTORY, context.getString(uiR.string.dia_history_epg)) { value ->
-                inputEpg.setText(value)
-                scope.launch { viewModel.saveEpgUrl(value) }
-            }.show()
+        scope.launch {
+            viewModel.saveLiveUrl(newLive)
+            viewModel.saveEpgUrl(newEpg)
         }
-        findViewById<View>(uiR.id.epgClear).setOnClickListener { inputEpg.setText("") }
-
-        // 本地文件选择：EPG xml/gz/json
-        findViewById<View>(uiR.id.epgLocal).setOnClickListener {
-            pickLocalConfigFile(listOf("xml", "gz", "json")) { clan ->
-                inputEpg.setText(clan)
-                if (clan != viewModel.epgUrl.value) {
-                    scope.launch { viewModel.saveEpgUrl(clan) }
-                }
-            }
-        }
+        close()
     }
 
-    override fun onStop() {
-        eventJob?.cancel()
-        eventJob = null
-        super.onStop()
+    private fun showApiHistory(onPick: (String) -> Unit) {
+        val history = HawkListHelper.getList(AppConstants.API_HISTORY)
+        if (history.isEmpty()) {
+            toast(uiR.string.toast_no_api_history)
+            return
+        }
+        ApiHistoryDialog(
+            context,
+            AppConstants.API_HISTORY,
+            context.getString(uiR.string.dia_history_list),
+        ) { value ->
+            onPick(value)
+            if (value != viewModel.apiUrl.value) {
+                scope.launch {
+                    viewModel.saveApiUrl(value)
+                    toast(uiR.string.toast_cache_cleared)
+                }
+            }
+        }.show()
+    }
+
+    private fun showLiveHistory(onPick: (String) -> Unit) {
+        val history = HawkListHelper.getList(AppConstants.LIVE_HISTORY)
+        if (history.isEmpty()) {
+            toast(uiR.string.toast_no_live_history)
+            return
+        }
+        ApiHistoryDialog(
+            context,
+            AppConstants.LIVE_HISTORY,
+            context.getString(uiR.string.dia_history_live),
+        ) { value ->
+            onPick(value)
+            scope.launch { viewModel.saveLiveUrl(value) }
+        }.show()
+    }
+
+    private fun showEpgHistory(onPick: (String) -> Unit) {
+        val history = HawkListHelper.getList(AppConstants.EPG_HISTORY)
+        if (history.isEmpty()) {
+            toast(uiR.string.toast_no_epg_history)
+            return
+        }
+        ApiHistoryDialog(
+            context,
+            AppConstants.EPG_HISTORY,
+            context.getString(uiR.string.dia_history_epg),
+        ) { value ->
+            onPick(value)
+            scope.launch { viewModel.saveEpgUrl(value) }
+        }.show()
+    }
+
+    private fun toast(resId: Int) {
+        Toast.makeText(context, context.getString(resId), Toast.LENGTH_SHORT).show()
     }
 
     /**
@@ -212,11 +328,8 @@ class ApiDialog(
         return result
     }
 
-    /** 打开本地配置文件选择：选主存储文件转成本机 clan 地址，非主存储路径提示；onPicked 回调 clan 地址 */
-    private fun pickLocalConfigFile(
-        extensions: List<String>,
-        onPicked: (clanUrl: String) -> Unit
-    ) {
+    /** 打开本地配置文件选择：选主存储文件转成本机 clan 地址，非主存储路径提示 */
+    private fun pickLocalConfigFile(extensions: List<String>, onPicked: (clanUrl: String) -> Unit) {
         val storageRoot = Environment.getExternalStorageDirectory().absolutePath
         LocalFilePickerDialog(context).apply {
             mode = LocalFilePickerDialog.PickMode.FILE
@@ -229,11 +342,7 @@ class ApiDialog(
                         null
                     }
                     if (clan == null) {
-                        Toast.makeText(
-                            context,
-                            context.getString(uiR.string.toast_local_config_unsupported),
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        toast(uiR.string.toast_local_config_unsupported)
                         return
                     }
                     onPicked(clan)
@@ -241,14 +350,153 @@ class ApiDialog(
             }
         }.show()
     }
+}
 
-    private fun refreshQRCode(ivQRCode: ImageView, tvAddress: TextView) {
-        try {
-            controlManager.startServer()
-        } catch (_: Throwable) {
+/** 本机访问二维码 */
+@Composable
+private fun QrPanel(
+    qrCode: ImageBitmap?,
+    modifier: Modifier,
+    qrSize: Dp,
+) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        if (qrCode != null) {
+            Image(
+                bitmap = qrCode,
+                contentDescription = null,
+                modifier = Modifier.size(qrSize),
+            )
         }
-        val address = controlManager.getAddress(false)
-        tvAddress.text = context.getString(uiR.string.api_scan_hint, address)
-        ivQRCode.setImageBitmap(QRCodeGen.generateBitmap(address, 300, 300))
+    }
+}
+
+/** 三组订阅地址输入行 */
+@Composable
+private fun UrlFields(
+    apiState: androidx.compose.runtime.MutableState<String>,
+    liveState: androidx.compose.runtime.MutableState<String>,
+    epgState: androidx.compose.runtime.MutableState<String>,
+    onApiHistory: () -> Unit,
+    onLiveHistory: () -> Unit,
+    onEpgHistory: () -> Unit,
+    onApiLocal: () -> Unit,
+    onLiveLocal: () -> Unit,
+    onEpgLocal: () -> Unit,
+    onApiClear: () -> Unit,
+    onLiveClear: () -> Unit,
+    onEpgClear: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(polarisVs(8))) {
+        UrlField(
+            value = apiState.value,
+            hint = stringResource(uiR.string.hint_api_url),
+            onValueChange = { apiState.value = it },
+            onHistory = onApiHistory,
+            onLocal = onApiLocal,
+            onClear = onApiClear,
+        )
+        UrlField(
+            value = liveState.value,
+            hint = stringResource(uiR.string.hint_live_url),
+            onValueChange = { liveState.value = it },
+            onHistory = onLiveHistory,
+            onLocal = onLiveLocal,
+            onClear = onLiveClear,
+        )
+        UrlField(
+            value = epgState.value,
+            hint = stringResource(uiR.string.hint_epg_url),
+            onValueChange = { epgState.value = it },
+            onHistory = onEpgHistory,
+            onLocal = onEpgLocal,
+            onClear = onEpgClear,
+        )
+    }
+}
+
+/** 单行地址输入 + 历史/本地/清除按钮 */
+@Composable
+private fun UrlField(
+    value: String,
+    hint: String,
+    onValueChange: (String) -> Unit,
+    onHistory: () -> Unit,
+    onLocal: () -> Unit,
+    onClear: () -> Unit,
+) {
+    val focusManager = LocalFocusManager.current
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = polarisVs(50))
+                .background(MaterialTheme.colorScheme.surfaceVariant, shape)
+                .padding(horizontal = polarisVs(8), vertical = polarisVs(10)),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (value.isEmpty()) {
+                Text(
+                    text = hint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                    maxLines = 1,
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodySmall.copy(
+                    color = MaterialTheme.colorScheme.onSurface,
+                ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onPreviewKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (event.key) {
+                            // 遥控上下键在输入框之间移动焦点，左右键保留光标移动
+                            Key.DirectionUp -> {
+                                focusManager.moveFocus(FocusDirection.Up)
+                                true
+                            }
+                            Key.DirectionDown -> {
+                                focusManager.moveFocus(FocusDirection.Down)
+                                true
+                            }
+                            else -> false
+                        }
+                    },
+            )
+        }
+        Spacer(Modifier.width(polarisVs(5)))
+        ApiRowButton(uiR.drawable.hm_history, onHistory)
+        Spacer(Modifier.width(polarisVs(5)))
+        ApiRowButton(uiR.drawable.icon_sdcard, onLocal)
+        Spacer(Modifier.width(polarisVs(5)))
+        ApiRowButton(uiR.drawable.icon_clear, onClear)
+    }
+}
+
+@Composable
+private fun ApiRowButton(iconRes: Int, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier = Modifier
+            .size(polarisVs(50))
+            .background(MaterialTheme.colorScheme.surfaceVariant, shape)
+            .polarisFocus(shape = shape, scale = 1.04f, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="collect_title">Favorites</string>
+    <string name="collect_delete">Delete</string>
+    <string name="collect_done">Done</string>
+    <string name="collect_clear">Clear</string>
+    <string name="collect_delete_tip">Tap a poster to remove</string>
+    <string name="collect_empty">No favorites yet</string>
+</resources>

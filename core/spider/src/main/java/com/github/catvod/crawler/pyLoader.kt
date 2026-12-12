@@ -1,10 +1,5 @@
 package com.github.catvod.crawler
 
-import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Build
-import android.os.Environment
-import androidx.core.content.ContextCompat
 import com.github.catvod.Init
 import com.github.catvod.crawler.python.IPyLoader
 import com.tvbox.kotlin.core.common.EventHub
@@ -26,7 +21,6 @@ class pyLoader : IPyLoader {
     companion object {
         const val TYPE_PY_LOADER_READY = "py_loader_ready"
         const val TYPE_PY_LOADER_ERROR = "py_loader_error"
-        const val TYPE_STORAGE_PERMISSION_DENIED = "storage_permission_denied"
     }
 
     private val spiders = ConcurrentHashMap<String, Spider>()
@@ -87,10 +81,8 @@ class pyLoader : IPyLoader {
         spiders[key]?.let { return it }
         if (!isInitialized) return SpiderNull()
         return try {
-            if (!hasStoragePermission()) {
-                EventHub.post(TypedEvent(TYPE_STORAGE_PERMISSION_DENIED))
-                return SpiderNull()
-            }
+            // Python 插件存放于应用内部 filesDir/py_plugins，不依赖外部存储权限；
+            // TV 设备常无法授予 MANAGE_EXTERNAL_STORAGE，不能以此阻断 py 站点加载。
             // PythonLoader.getSpider 返回 Chaquopy 的 PyObject（Runner 包装），
             // 由 PySpider 桥接为 Spider 接口实现
             val runner = pythonLoader.getSpider(key, getPyUrl(cls, ext))
@@ -126,20 +118,5 @@ class pyLoader : IPyLoader {
             builder.append(if (api.contains("?")) "&" else "?").append("extend=").append(ext)
         }
         return builder.toString()
-    }
-
-    private fun hasStoragePermission(): Boolean {
-        val context = Init.context() ?: return false
-        // Android 11+ 且 targetSdkVersion>=30 检查 MANAGE_EXTERNAL_STORAGE 特殊权限
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-            context.applicationInfo.targetSdkVersion >= Build.VERSION_CODES.R
-        ) {
-            return Environment.isExternalStorageManager()
-        }
-        // Android 10 及以下使用传统存储权限
-        return ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.WRITE_EXTERNAL_STORAGE
-        ) == PackageManager.PERMISSION_GRANTED
     }
 }

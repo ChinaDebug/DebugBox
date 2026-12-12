@@ -1,59 +1,92 @@
 package com.tvbox.kotlin.feature.push.ui
 
+import android.content.Context
 import android.os.Bundle
+import android.util.TypedValue
 import android.widget.Toast
-import androidx.activity.OnBackPressedCallback
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import com.tvbox.kotlin.core.ui.BaseBindingActivity
-import com.tvbox.kotlin.core.ui.QRCodeGen
+import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.ui.graphics.Color
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.tvbox.kotlin.core.common.AppConstants
+import com.tvbox.kotlin.core.common.LOG
+import com.tvbox.kotlin.core.common.util.AppPreferences
+import com.tvbox.kotlin.core.common.util.LocaleHelper
+import com.tvbox.kotlin.core.design.theme.PolarisAccent
+import com.tvbox.kotlin.core.design.theme.PolarisTheme
+import com.tvbox.kotlin.core.design.window.ProvideWindowSize
 import com.tvbox.kotlin.core.ui.R as uiR
-import com.tvbox.kotlin.feature.push.databinding.ActivityPushBinding
+import com.tvbox.kotlin.feature.push.ui.compose.PushScreen
 import dagger.hilt.android.AndroidEntryPoint
-import me.jessyan.autosize.utils.AutoSizeUtils
+import kotlinx.coroutines.launch
 
 /**
- * 推屏页：仅展示局域网推屏地址二维码与地址文本。
- *
- * 手机/电脑扫描二维码或直接浏览器访问地址即可向本机推送 URL，
- * 收到推送 URL 后由 [com.tvbox.kotlin.feature.home.ui.HomeActivity] 全局处理并跳转播放。
+ * 推屏页入口（Compose）。
+ * 负责主题/语言与提示消息，界面由 [PushScreen] 承载。
  */
 @AndroidEntryPoint
-class PushActivity : BaseBindingActivity<ActivityPushBinding>() {
-
-    override val layoutId = com.tvbox.kotlin.feature.push.R.layout.activity_push
+class PushActivity : AppCompatActivity() {
 
     private val viewModel: PushViewModel by viewModels()
 
-    override fun initView(savedInstanceState: Bundle?) {
-        // 顶部返回回调
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                isEnabled = false
-                onBackPressedDispatcher.onBackPressed()
+    override fun attachBaseContext(newBase: Context) {
+        val lang = try {
+            if (AppPreferences.getShared(newBase).getInt(AppConstants.HOME_LOCALE, 0) == 0) "zh" else "en"
+        } catch (_: Throwable) {
+            "zh"
+        }
+        super.attachBaseContext(LocaleHelper.onAttach(newBase, lang))
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        applyThemePreference()
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val accent = resolveAccentColor()
+        setContent {
+            ProvideWindowSize {
+                PolarisTheme(accent = accent) {
+                    PushScreen(viewModel = viewModel, onBack = { finish() })
+                }
             }
-        })
+        }
+        observeMessages()
     }
 
-    override fun initData() {
-        collectStarted(viewModel.address) { address -> renderAddress(address) }
-        collectStarted(viewModel.toast) { msg ->
-            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-        }
-        collectStarted(viewModel.error) { msg ->
-            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    private fun observeMessages() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    viewModel.toast.collect { Toast.makeText(this@PushActivity, it, Toast.LENGTH_SHORT).show() }
+                }
+                launch {
+                    viewModel.error.collect { Toast.makeText(this@PushActivity, it, Toast.LENGTH_SHORT).show() }
+                }
+            }
         }
     }
 
-    /** 渲染二维码与地址文本 */
-    private fun renderAddress(address: String) {
-        if (address.isEmpty()) {
-            binding.ivQRCode.setImageDrawable(null)
-            binding.tvAddress.text = getString(uiR.string.push_addr_failed)
-            return
+    private fun resolveAccentColor(): Color {
+        val typedValue = TypedValue()
+        theme.resolveAttribute(uiR.attr.color_theme, typedValue, true)
+        return if (typedValue.type in TypedValue.TYPE_FIRST_COLOR_INT..TypedValue.TYPE_LAST_COLOR_INT) {
+            Color(typedValue.data)
+        } else {
+            PolarisAccent
         }
-        binding.tvAddress.text = getString(uiR.string.api_scan_hint, address)
-        val size = AutoSizeUtils.mm2px(this, 300f)
-        val bitmap = QRCodeGen.generateBitmap(address, size, size, 4)
-        binding.ivQRCode.setImageBitmap(bitmap)
+    }
+
+    /** 按用户主题偏好应用主题，必须在 super.onCreate 之前调用 */
+    private fun applyThemePreference() {
+        try {
+            // 主题样式固定为液态玻璃，不再按多主题偏好切换
+            setTheme(uiR.style.NetfxTheme)
+        } catch (e: Throwable) {
+            LOG.e("applyThemePreference", e)
+        }
     }
 }

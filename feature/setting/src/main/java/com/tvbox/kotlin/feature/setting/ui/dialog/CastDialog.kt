@@ -1,109 +1,217 @@
 package com.tvbox.kotlin.feature.setting.ui.dialog
 
-import android.app.Dialog
 import android.content.Context
 import android.os.Build
-import android.os.Bundle
-import android.view.View
-import android.view.Window
-import android.widget.EditText
-import android.widget.TextView
 import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.tvbox.kotlin.core.common.AppConstants
 import com.tvbox.kotlin.core.common.util.AppPreferences
+import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.server.cast.CastBridge
 import com.tvbox.kotlin.core.ui.R as uiR
-import com.tvbox.kotlin.core.ui.dialog.BaseDialog
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisComposeDialog
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogActions
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogButton
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogCard
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogTitle
+import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /**
- * 投屏设置对话框。
- * - 允许接收投屏：开关切换时实际启动/停止投屏接收服务（本机是否可被其他设备搜索到），
- *   并通过 [onStateChanged] 通知宿主同步显示状态；
- * - 投屏设备名：自定义风格输入弹窗，设置本机对外展示的设备名（投屏发现/设备列表可见）。
+ * 投屏设置对话框（Compose 版）。
+ * - 允许接收投屏：切换时实际启动/停止投屏接收服务，并通知宿主刷新状态；
+ * - 投屏设备名：点击后在弹窗内展开输入框，保存后立即生效。
  */
 class CastDialog(
     context: Context,
-    private val onStateChanged: (() -> Unit)? = null
-) : BaseDialog(context, uiR.style.CustomDialogStyle) {
+    private val onStateChanged: (() -> Unit)? = null,
+) : PolarisComposeDialog(context) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-
     private val appPreferences = AppPreferences.getShared(context)
 
+    private val enableState = mutableStateOf(true)
+    private val nameState = mutableStateOf("")
+    private val editingName = mutableStateOf(false)
+    private val nameInput = mutableStateOf("")
+    private val nameFocus = FocusRequester()
+
     init {
-        requestWindowFeature(Window.FEATURE_NO_TITLE)
-    }
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContentView(uiR.layout.dialog_cast)
-        setCanceledOnTouchOutside(true)
-        val tvCastEnable = findViewById<TextView>(uiR.id.tvCastEnable)
-        val tvCastName = findViewById<TextView>(uiR.id.tvCastName)
-        val llCastEnable = findViewById<View>(uiR.id.llCastEnable)
-        val llCastName = findViewById<View>(uiR.id.llCastName)
-
-        fun refresh() {
-            val enable = appPreferences.getBoolean(AppConstants.CAST_ENABLE, true)
-            tvCastEnable.text = context.getString(if (enable) uiR.string.state_on else uiR.string.state_off)
-            val name = appPreferences.getString(AppConstants.CAST_DEVICE_NAME, Build.MODEL)
-                ?.takeIf { it.isNotBlank() } ?: Build.MODEL
-            tvCastName.text = name
-        }
         refresh()
-
-        // 允许接收投屏：切换开关并实际启动/停止投屏接收服务
-        llCastEnable.setOnClickListener {
-            scope.launch {
-                val enable = !appPreferences.getBoolean(AppConstants.CAST_ENABLE, true)
-                appPreferences.put(AppConstants.CAST_ENABLE, enable)
-                try {
-                    val bridge = CastBridge.getInstance(context)
-                    if (enable) {
-                        bridge.startCastServer()
-                    } else {
-                        bridge.stopCastServer()
+        setDialogContent { close ->
+            PolarisDialogCard(maxWidth = polarisVs(460), contentPadding = polarisVs(30)) {
+                PolarisDialogTitle(context.getString(uiR.string.mn_cast_setting))
+                CastSettingRow(
+                    label = context.getString(uiR.string.cast_enable),
+                    value = context.getString(
+                        if (enableState.value) uiR.string.state_on else uiR.string.state_off
+                    ),
+                    onClick = { toggleCastEnable() },
+                )
+                Spacer(Modifier.height(polarisVs(10)))
+                CastSettingRow(
+                    label = context.getString(uiR.string.cast_device_name),
+                    value = nameState.value,
+                    showArrow = true,
+                    onClick = {
+                        nameInput.value = nameState.value
+                        editingName.value = true
+                    },
+                )
+                if (editingName.value) {
+                    Spacer(Modifier.height(polarisVs(12)))
+                    BasicTextField(
+                        value = nameInput.value,
+                        onValueChange = { nameInput.value = it },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(nameFocus)
+                            .background(
+                                MaterialTheme.colorScheme.surfaceVariant,
+                                RoundedCornerShape(10.dp),
+                            )
+                            .padding(horizontal = polarisVs(14), vertical = polarisVs(12)),
+                    )
+                    LaunchedEffect(Unit) { runCatching { nameFocus.requestFocus() } }
+                    Spacer(Modifier.height(polarisVs(12)))
+                    PolarisDialogActions {
+                        PolarisDialogButton(context.getString(uiR.string.dialog_cancel)) {
+                            editingName.value = false
+                        }
+                        PolarisDialogButton(
+                            context.getString(uiR.string.dialog_confirm),
+                            primary = true,
+                        ) {
+                            val name = nameInput.value.trim()
+                            if (name.isEmpty()) {
+                                Toast.makeText(
+                                    context,
+                                    context.getString(uiR.string.cast_device_name),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            } else {
+                                scope.launch { appPreferences.put(AppConstants.CAST_DEVICE_NAME, name) }
+                                nameState.value = name
+                                editingName.value = false
+                                Toast.makeText(
+                                    context,
+                                    context.getString(uiR.string.toast_cast_name_saved),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        }
                     }
-                } catch (t: Throwable) {
                 }
-                refresh()
-                onStateChanged?.invoke()
+                Spacer(Modifier.height(polarisVs(16)))
+                PolarisDialogActions {
+                    PolarisDialogButton(context.getString(uiR.string.dialog_confirm), primary = true) {
+                        close()
+                    }
+                }
             }
         }
-
-        // 投屏设备名：自定义风格输入弹窗，保存后投屏发现/设备列表即时生效
-        llCastName.setOnClickListener { showNameInputDialog() }
     }
 
-    private fun showNameInputDialog() {
-        val dialog = BaseDialog(context, uiR.style.CustomDialogStyle)
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        dialog.setContentView(uiR.layout.dialog_cast_name)
-        dialog.setCanceledOnTouchOutside(true)
+    private fun refresh() {
+        enableState.value = appPreferences.getBoolean(AppConstants.CAST_ENABLE, true)
+        nameState.value = appPreferences.getString(AppConstants.CAST_DEVICE_NAME, Build.MODEL)
+            .takeIf { it.isNotBlank() } ?: Build.MODEL
+    }
 
-        val input = dialog.findViewById<EditText>(uiR.id.input_cast_name)
-        val current = appPreferences.getString(AppConstants.CAST_DEVICE_NAME, Build.MODEL)
-        input.setText(current)
-        input.setSelection(input.text.length)
-
-        dialog.findViewById<View>(uiR.id.btn_cast_name_ok).setOnClickListener {
-            val name = input.text.toString().trim()
-            if (name.isEmpty()) {
-                Toast.makeText(context, context.getString(uiR.string.cast_device_name), Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
+    private fun toggleCastEnable() {
+        val enable = !enableState.value
+        scope.launch {
+            appPreferences.put(AppConstants.CAST_ENABLE, enable)
+            try {
+                val bridge = CastBridge.getInstance(context)
+                if (enable) bridge.startCastServer() else bridge.stopCastServer()
+            } catch (_: Throwable) {
             }
-            scope.launch {
-                appPreferences.put(AppConstants.CAST_DEVICE_NAME, name)
-            }
-            Toast.makeText(context, context.getString(uiR.string.toast_cast_name_saved), Toast.LENGTH_SHORT).show()
-            findViewById<TextView>(uiR.id.tvCastName).text = name
-            dialog.dismiss()
         }
-        dialog.findViewById<View>(uiR.id.btn_cast_name_cancel).setOnClickListener { dialog.dismiss() }
-        dialog.show()
+        enableState.value = enable
+        onStateChanged?.invoke()
+    }
+}
+
+/** 设置行：左标签 + 右值（可带箭头），整行可聚焦点击 */
+@Composable
+private fun CastSettingRow(
+    label: String,
+    value: String,
+    showArrow: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = polarisVs(50))
+            .background(MaterialTheme.colorScheme.surfaceVariant, shape)
+            .polarisFocus(shape = shape, scale = 1.01f, onClick = onClick)
+            .padding(horizontal = polarisVs(20), vertical = polarisVs(10)),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (showArrow) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "›",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
     }
 }

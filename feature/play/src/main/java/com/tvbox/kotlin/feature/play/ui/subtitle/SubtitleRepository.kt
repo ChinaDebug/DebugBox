@@ -27,7 +27,7 @@ import org.jsoup.Jsoup
  * - [searchResult]：搜索页抓取压缩包列表（支持分页）；
  * - [getSearchResultSubtitleUrls]：进入压缩包详情页抓取内部字幕文件；
  * - [getSubtitleUrl]：解析真实下载地址（跟随重定向取 location）。
- * 复用全局 [OkHttpHelper]（DoH DNS + Conscrypt SSL + Cookie 与缓存），
+ * 复用全局 [OkHttpHelper]（DoH DNS + 系统 TLS 兼容 + Cookie 与缓存），
  * 避免自建裸客户端在部分网络环境下 DNS/HTTPS 握手失败导致搜不到字幕。
  * 所有回调均切回主线程执行。
  */
@@ -109,7 +109,7 @@ class SubtitleRepository @Inject constructor(
                     return
                 }
                 try {
-                    val content = response.body?.string() ?: ""
+                    val content = response.body.string()
                     val doc = Jsoup.parse(content)
                     val data = mutableListOf<SubtitleBean>()
                     val items = doc.select(".resultcard .sublist_box_title a.introtitle")
@@ -174,7 +174,7 @@ class SubtitleRepository @Inject constructor(
                     return
                 }
                 try {
-                    val content = response.body?.string() ?: ""
+                    val content = response.body.string()
                     val doc = Jsoup.parse(content)
                     val data = mutableListOf<SubtitleBean>()
                     val items = doc.select("#detail-filelist .waves-effect")

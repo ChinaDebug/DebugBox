@@ -266,7 +266,7 @@ class SearchViewModel @Inject constructor(
         sources.remove(home)
         sources.add(0, home)
         val searchSources = sources.filter { bean ->
-            bean.isSearchable() && checkedSources.containsKey(bean.key) &&
+            bean.isSearchable() && checkedSources[bean.key] == "1" &&
                 (bean.key == null || !crashedSources.contains(bean.key))
         }
 
@@ -597,7 +597,7 @@ class SearchViewModel @Inject constructor(
                     .addQueryParameter("channelID", "0")
                     .addQueryParameter("v", "2972330")
                 val request = Request.Builder().url(builder.build()).build()
-                val result = okHttpHelper.client().newCall(request).execute().use { it.body?.string() ?: "" }
+                val result = okHttpHelper.client().newCall(request).execute().use { it.body.string() }
                 if (result.isBlank()) return@launchIO
                 val obj = JSONObject(result)
                 val data = obj.optJSONObject("data") ?: return@launchIO
@@ -646,7 +646,7 @@ class SearchViewModel @Inject constructor(
                     .addQueryParameter("page_size", "50")
                     .addQueryParameter("key", key)
                 val request = Request.Builder().url(builder.build()).build()
-                val result = okHttpHelper.client().newCall(request).execute().use { it.body?.string() ?: "" }
+                val result = okHttpHelper.client().newCall(request).execute().use { it.body.string() }
                 if (result.isBlank()) emptyList() else parseRecWords(result)
             } catch (_: Throwable) {
                 emptyList()

@@ -48,7 +48,6 @@
 
         <activity
             android:name="com.tvbox.kotlin.feature.splash.ui.SplashActivity"
-            android:screenOrientation="sensorLandscape"
             android:exported="true"
             android:theme="@style/SplashTheme"
             android:noHistory="true">
@@ -61,7 +60,6 @@
 
         <activity
             android:name="com.tvbox.kotlin.feature.home.ui.HomeActivity"
-            android:screenOrientation="sensorLandscape"
             android:exported="false"
             android:launchMode="singleTask"
             android:theme="@style/SplashTheme"
@@ -69,13 +67,11 @@
 
         <activity
             android:name="com.tvbox.kotlin.feature.play.ui.PlayActivity"
-            android:screenOrientation="sensorLandscape"
             android:supportsPictureInPicture="true"
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation" />
 
         <activity
             android:name="com.tvbox.kotlin.feature.detail.ui.DetailActivity"
-            android:screenOrientation="sensorLandscape"
             android:supportsPictureInPicture="true"
             android:launchMode="singleTask"
             android:exported="true"
@@ -87,41 +83,33 @@
         </activity>
 
         <activity
-            android:name="com.tvbox.kotlin.feature.history.ui.HistoryActivity"
-            android:screenOrientation="sensorLandscape" />
+            android:name="com.tvbox.kotlin.feature.history.ui.HistoryActivity" />
 
         <activity
             android:name="com.tvbox.kotlin.feature.live.ui.LivePlayActivity"
-            android:screenOrientation="sensorLandscape"
             android:supportsPictureInPicture="true"
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation" />
 
         <activity
-            android:name="com.tvbox.kotlin.feature.collect.ui.CollectActivity"
-            android:screenOrientation="sensorLandscape" />
+            android:name="com.tvbox.kotlin.feature.collect.ui.CollectActivity" />
 
         <activity
-            android:name="com.tvbox.kotlin.feature.push.ui.PushActivity"
-            android:screenOrientation="sensorLandscape" />
+            android:name="com.tvbox.kotlin.feature.push.ui.PushActivity" />
 
         <activity
-            android:name="com.tvbox.kotlin.feature.drive.ui.DriveActivity"
-            android:screenOrientation="sensorLandscape" />
+            android:name="com.tvbox.kotlin.feature.drive.ui.DriveActivity" />
 
         <activity
             android:name="com.tvbox.kotlin.feature.search.ui.SearchActivity"
-            android:windowSoftInputMode="stateHidden|adjustNothing"
-            android:screenOrientation="sensorLandscape" />
+            android:windowSoftInputMode="stateHidden|adjustNothing" />
 
         <activity
             android:name="com.tvbox.kotlin.feature.search.ui.FastSearchActivity"
             android:windowSoftInputMode="stateHidden"
-            android:screenOrientation="sensorLandscape"
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation" />
 
         <activity
-            android:name="com.tvbox.kotlin.feature.setting.ui.SettingActivity"
-            android:screenOrientation="sensorLandscape" />
+            android:name="com.tvbox.kotlin.feature.setting.ui.SettingActivity" />
 
         <service
             android:name="com.tvbox.kotlin.core.server.PlayService"

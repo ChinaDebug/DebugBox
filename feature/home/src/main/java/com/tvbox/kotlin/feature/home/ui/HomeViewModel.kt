@@ -55,6 +55,20 @@ class HomeViewModel @Inject constructor(
     private val _apiLines = MutableStateFlow<List<Pair<String, String>>>(emptyList())
     val apiLines: StateFlow<List<Pair<String, String>>> = _apiLines.asStateFlow()
 
+    /**
+     * 待选择线路列表：仅在配置解析出多仓、用户还没选线路时非空。
+     * 首页据此自动弹出线路选择弹窗（同 HomeActivity 的 apiLines 收集逻辑），
+     * 用户选择线路或重新加载配置后清空。
+     */
+    private val _pendingApiLines = MutableStateFlow<List<Pair<String, String>>>(emptyList())
+    val pendingApiLines: StateFlow<List<Pair<String, String>>> = _pendingApiLines.asStateFlow()
+
+    init {
+        // 当前地址若已绑定多仓（多仓源本身或其某条线路），进入首页立即可用「多仓」入口，
+        // 无需等下一次重新解析多仓配置文件后才出现
+        _apiLines.value = readApiLines()
+    }
+
     /** 配置是否就绪 */
     private var configLoaded = false
 
@@ -109,6 +123,7 @@ class HomeViewModel @Inject constructor(
     fun resetAndReload(useCache: Boolean) {
         configLoaded = false
         jarLoaded = false
+        _pendingApiLines.value = emptyList()
         _sortList.value = emptyList()
         _homeVideos.value = emptyList()
         loadHome(useCache)
@@ -118,8 +133,10 @@ class HomeViewModel @Inject constructor(
     fun chooseApiLine(url: String) {
         if (url.isEmpty()) return
         launchIO {
+            _pendingApiLines.value = emptyList()
             appPreferences.put(AppConstants.API_URL, url)
-            _apiLines.value = emptyList()
+            // 切换线路后仍保留多仓入口：按新地址重新读取绑定的线路列表
+            _apiLines.value = readApiLines()
             apiConfig.clearAllCache()
             resetAndReload(false)
         }
@@ -127,6 +144,11 @@ class HomeViewModel @Inject constructor(
 
     /** 读取已保存的多仓（接口合集）线路列表，未加载过多仓时返回空列表 */
     fun readApiLines(): List<Pair<String, String>> = ApiLineStore.readLines(appPreferences)
+
+    /** 每次打开站点弹窗前刷新多仓线路：按当前订阅地址实时匹配绑定关系 */
+    fun refreshApiLines() {
+        _apiLines.value = readApiLines()
+    }
 
     /** 仅重新拉取首页分类内容（配置与 jar 已就绪时使用） */
     fun refreshHomeContent() {
@@ -171,6 +193,8 @@ class HomeViewModel @Inject constructor(
         apiConfig.loadConfig(useCache, object : ApiConfig.LoadConfigCallback {
             override fun success() {
                 configLoaded = true
+                // 配置解析成功：多仓待选状态随之结束
+                _pendingApiLines.value = emptyList()
                 if (cont.isActive) cont.resume(Unit)
             }
 
@@ -181,10 +205,13 @@ class HomeViewModel @Inject constructor(
             override fun apiLines(lines: List<Pair<String, String>>) {
                 // 多仓配置：交 UI 弹窗让用户选择线路，本次加载流程结束
                 _apiLines.value = lines
+                _pendingApiLines.value = lines
                 if (cont.isActive) cont.resume(Unit)
             }
 
             override fun error(msg: String) {
+                // 加载失败不再保留多仓待选状态，避免弹窗与加载态互相阻塞
+                _pendingApiLines.value = emptyList()
                 if (msg == "-1") {
                     // 使用缓存配置且无网络时，ApiConfig 返回 -1 表示降级使用本地缓存
                     configLoaded = true

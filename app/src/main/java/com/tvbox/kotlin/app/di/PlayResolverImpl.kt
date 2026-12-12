@@ -207,8 +207,8 @@ class PlayResolverImpl @Inject constructor(
                             }
                         }
 
-                        override fun play(playUrl: String) {
-                            if (cont.isActive) cont.resume(PlayResolver.ProtocolResult(url = playUrl))
+                        override fun play(url: String) {
+                            if (cont.isActive) cont.resume(PlayResolver.ProtocolResult(url = url))
                         }
                     })
                 } catch (e: kotlinx.coroutines.CancellationException) {

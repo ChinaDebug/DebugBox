@@ -1,59 +1,90 @@
 package com.tvbox.kotlin.core.ui.dialog
 
-import android.app.Dialog
 import android.content.Context
-import android.graphics.Color
-import android.os.Bundle
-import android.view.Window
-import android.widget.TextView
+import android.graphics.Color as AndroidColor
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import com.tvbox.kotlin.core.ui.R
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisComposeDialog
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogActions
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogButton
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogCard
+import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
 
 /**
- * 通用确认对话框，复用 [R.layout.dialog_confirm] 布局。
+ * 通用确认对话框（Compose 版）。
  *
- * 用法：
+ * 用法保持不变：
  * ```
  * ConfirmClearDialog(context)
  *     .title("确定清除所有收藏吗？")
  *     .onConfirm { doClear() }
  *     .show()
  * ```
- *
- * 在 onDestroy 前应主动 dismiss 避免窗口泄漏。
  */
-class ConfirmClearDialog(context: Context) : BaseDialog(context, R.style.CustomDialogStyle) {
+class ConfirmClearDialog(context: Context) : PolarisComposeDialog(context) {
 
-    private var titleText: String
-    private var titleColor: Int = Color.WHITE
-    private var confirmText: String
-    private var cancelText: String
+    private val titleState = mutableStateOf(context.getString(R.string.confirm_clear_all_data))
+    private val titleColorState = mutableStateOf(AndroidColor.WHITE)
+    private val confirmState = mutableStateOf(context.getString(R.string.dialog_confirm))
+    private val cancelState = mutableStateOf(context.getString(R.string.dialog_cancel))
     private var onConfirm: (() -> Unit)? = null
     private var onCancel: (() -> Unit)? = null
 
-    private lateinit var tvTitle: TextView
-    private lateinit var btnConfirm: TextView
-    private lateinit var btnCancel: TextView
-
     init {
-        requestWindowFeature(Window.FEATURE_NO_TITLE)
-        titleText = context.getString(R.string.confirm_clear_all_data)
-        confirmText = context.getString(R.string.dialog_confirm)
-        cancelText = context.getString(R.string.dialog_cancel)
+        setDialogContent { close ->
+            PolarisDialogCard(maxWidth = polarisVs(400), contentPadding = polarisVs(30)) {
+                val titleColor = titleColorState.value
+                Text(
+                    text = titleState.value,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (titleColor == AndroidColor.WHITE) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        Color(titleColor)
+                    },
+                    // 标题居中
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(polarisVs(10)))
+                PolarisDialogActions {
+                    PolarisDialogButton(text = cancelState.value) {
+                        close()
+                        onCancel?.invoke()
+                    }
+                    PolarisDialogButton(text = confirmState.value, primary = true) {
+                        close()
+                        onConfirm?.invoke()
+                    }
+                }
+            }
+        }
     }
 
-    fun title(text: String, color: Int = Color.WHITE): ConfirmClearDialog {
-        titleText = text
-        titleColor = color
+    fun title(text: String, color: Int = AndroidColor.WHITE): ConfirmClearDialog {
+        titleState.value = text
+        titleColorState.value = color
         return this
     }
 
     fun confirmText(text: String): ConfirmClearDialog {
-        confirmText = text
+        confirmState.value = text
         return this
     }
 
     fun cancelText(text: String): ConfirmClearDialog {
-        cancelText = text
+        cancelState.value = text
         return this
     }
 
@@ -65,26 +96,5 @@ class ConfirmClearDialog(context: Context) : BaseDialog(context, R.style.CustomD
     fun onCancel(block: () -> Unit): ConfirmClearDialog {
         onCancel = block
         return this
-    }
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContentView(R.layout.dialog_confirm)
-        setCanceledOnTouchOutside(true)
-        tvTitle = findViewById(R.id.confirmation)
-        btnConfirm = findViewById(R.id.btnConfirm)
-        btnCancel = findViewById(R.id.btnCancel)
-        tvTitle.text = titleText
-        tvTitle.setTextColor(titleColor)
-        btnConfirm.text = confirmText
-        btnCancel.text = cancelText
-        btnConfirm.setOnClickListener {
-            dismiss()
-            onConfirm?.invoke()
-        }
-        btnCancel.setOnClickListener {
-            dismiss()
-            onCancel?.invoke()
-        }
     }
 }

@@ -2,38 +2,59 @@ package com.tvbox.kotlin.feature.live.ui
 
 import android.annotation.TargetApi
 import android.app.PictureInPictureParams
+import android.content.Context
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.TypedValue
 import android.view.KeyEvent
 import android.view.MotionEvent
-import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
-import android.view.animation.DecelerateInterpolator
-import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import com.owen.tvrecyclerview.widget.TvRecyclerView
-import com.owen.tvrecyclerview.widget.V7LinearLayoutManager
+import androidx.lifecycle.repeatOnLifecycle
 import com.tvbox.kotlin.core.common.AppConstants
+import com.tvbox.kotlin.core.common.LOG
 import com.tvbox.kotlin.core.common.bean.Epginfo
 import com.tvbox.kotlin.core.common.bean.LiveChannelItem
 import com.tvbox.kotlin.core.common.util.AppPreferences
 import com.tvbox.kotlin.core.common.util.HawkListHelper
+import com.tvbox.kotlin.core.common.util.LocaleHelper
+import com.tvbox.kotlin.core.design.theme.PolarisAccent
+import com.tvbox.kotlin.core.design.theme.PolarisTheme
+import com.tvbox.kotlin.core.design.window.ProvideWindowSize
 import com.tvbox.kotlin.core.player.MyVideoView
 import com.tvbox.kotlin.core.player.PlayerConstants
 import com.tvbox.kotlin.core.player.PlayerHelper
-import com.tvbox.kotlin.core.ui.BaseBindingActivity
 import com.tvbox.kotlin.core.ui.CoilUtils
+import com.tvbox.kotlin.core.ui.dialog.SelectDialog
 import com.tvbox.kotlin.core.ui.R as uiR
-import com.tvbox.kotlin.feature.live.R
-import com.tvbox.kotlin.feature.live.databinding.ActivityLivePlayBinding
+import com.tvbox.kotlin.feature.live.ui.compose.LiveActions
+import com.tvbox.kotlin.feature.live.ui.compose.LiveEpgDate
+import com.tvbox.kotlin.feature.live.ui.compose.LiveScreen
+import com.tvbox.kotlin.feature.live.ui.compose.LiveSettingGroup
+import com.tvbox.kotlin.feature.live.ui.compose.LiveSettingItem
+import com.tvbox.kotlin.feature.live.ui.compose.LiveUiState
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -41,14 +62,18 @@ import java.util.Locale
 import javax.inject.Inject
 
 /**
- * 直播页：全屏播放、频道组/频道列表、频道号输入、多源切换、EPG 节目单、
- * 直播设置、频道收藏与上次频道记忆。
- * 上下方向键切台，左右方向键左显隐底部EPG/右换源，确认键弹频道列表
- * 数字键输入频道号，2 秒无输入自动跳转
- * 菜单键弹出设置面板
+ * 直播页（Compose 壳 + 原有播放内核）。
+ *
+ * 播放视图 [MyVideoView] 与手势控制器 [LiveControlView] 保持原有实现，
+ * 频道组/频道/EPG/设置面板、频道信息条与时间网速浮层由 Compose 承载。
+ *
+ * 交互保持不变：
+ * - 上下方向键切台，左右方向键显隐底部信息/切换播放源，确认键弹频道列表
+ * - 数字键输入频道号，2 秒无输入自动跳转
+ * - 菜单键弹出设置面板，屏幕三区点击分别对应频道列表/信息/设置
  */
 @AndroidEntryPoint
-class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
+class LivePlayActivity : AppCompatActivity() {
 
     @Inject
     lateinit var appPreferences: AppPreferences
@@ -60,19 +85,15 @@ class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
 
     private lateinit var controller: LiveControlView
 
-    private lateinit var groupAdapter: LiveChannelGroupAdapter
-    private lateinit var channelAdapter: LiveChannelAdapter
-    private lateinit var settingGroupAdapter: LiveSettingGroupAdapter
-    private lateinit var settingItemAdapter: LiveSettingItemAdapter
-    private lateinit var epgAdapter: LiveEpgAdapter
-    private lateinit var epgDateAdapter: LiveEpgDateAdapter
+    private lateinit var videoView: MyVideoView
 
+    /** Compose 页面状态 */
+    private var uiState by mutableStateOf(LiveUiState())
+
+    /** 设置面板数据源（Compsoe 只展示当前分组选项） */
     private val settingGroups = ArrayList<LiveSettingGroup>()
 
     private val handler = Handler(Looper.getMainLooper())
-
-    /** 频道号输入缓冲 */
-    private var selectedChannelNumber = 0
 
     /** 双击退出计时 */
     private var exitTime = 0L
@@ -86,33 +107,37 @@ class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
     /** EPG 日期初始化标记 */
     private var epgDateInited = false
 
+    /** 是否由竖屏直播进入的横屏全屏（返回时回到竖屏布局而不是退出直播） */
+    private var fullscreenFromPortrait = false
+
     private val timeFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
 
-    override val layoutId = com.tvbox.kotlin.feature.live.R.layout.activity_live_play
+    /** 台标异步加载任务 */
+    private var logoJob: Job? = null
 
     // ------------------------------------------------------------------
     // 生命周期
     // ------------------------------------------------------------------
 
-    override fun initView(savedInstanceState: Bundle?) {
-        hideSystemUI()
+    override fun attachBaseContext(newBase: Context) {
+        val lang = try {
+            if (AppPreferences.getShared(newBase).getInt(AppConstants.HOME_LOCALE, 0) == 0) "zh" else "en"
+        } catch (_: Throwable) {
+            "zh"
+        }
+        super.attachBaseContext(LocaleHelper.onAttach(newBase, lang))
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        applyThemePreference()
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        applySystemUi()
         setupBackPress()
-
         initVideoView()
-        initChannelGroupView()
-        initChannelView()
-        initSettingGroupView()
-        initSettingItemView()
-        initEpgDateView()
-        initEpgListView()
         initSettingGroupList()
-
-        binding.tvLeftChannelListLayout.visibility = View.INVISIBLE
-        binding.tvRightSettingLayout.visibility = View.INVISIBLE
-        binding.tvBottomLayout.visibility = View.INVISIBLE
-
-        binding.mDivLeft.setOnClickListener { divLoadEpgL() }
-        binding.mDivRight.setOnClickListener { divLoadEpgR() }
+        checkAndUpdateEpgDate()
+        observeFlows()
 
         // Intent 初始频道
         intent?.extras?.let { b ->
@@ -120,21 +145,66 @@ class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
             val c = b.getInt("channelIndex", -1)
             if (g >= 0 && c >= 0) viewModel.setInitialChannel(g, c)
         }
-    }
 
-    override fun initData() {
-        observeFlows()
+        // 竖屏：下方节目单常驻，不使用原版浮层/自动隐藏
+        if (isPortraitLayout()) {
+            uiState = uiState.copy(channelListVisible = true)
+        }
+
+        val accent = resolveAccentColor()
+        val actions = buildActions()
+        setContent {
+            ProvideWindowSize {
+                PolarisTheme(accent = accent) {
+                    LiveScreen(state = uiState, actions = actions, videoView = videoView)
+                }
+            }
+        }
+
         viewModel.loadChannels()
-        // 按偏好恢复右上角时间/网速显示（init 中 showTime/showNetSpeed），
-        // 否则重启进直播后已开启的显示项不出现，或残留占位文本
+        // 按偏好恢复右上角时间/网速显示
         showTime()
         showNetSpeed()
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applySystemUi()
+        if (isPortraitLayout()) {
+            // 退出全屏回到竖屏：恢复常驻节目单
+            fullscreenFromPortrait = false
+            uiState = uiState.copy(
+                channelListVisible = true,
+                channelInfoVisible = false,
+                settingVisible = false,
+                epgMode = false,
+                // 默认展开当前播放分组
+                channelGroupExpanded = true,
+                focusedGroup = -1,
+                focusedChannel = -1,
+                focusedEpgDate = -1,
+                focusedEpg = -1,
+                focusedSettingGroup = -1,
+                focusedSettingItem = -1,
+            )
+        } else {
+            // 进入原版横屏全屏：面板收起，回到浮层交互
+            uiState = uiState.copy(
+                channelListVisible = false,
+                channelInfoVisible = false,
+                settingVisible = false,
+                focusedGroup = -1,
+                focusedChannel = -1,
+                focusedSettingGroup = -1,
+                focusedSettingItem = -1,
+            )
+        }
+    }
+
     override fun onResume() {
         super.onResume()
-        if (::controller.isInitialized && binding.mVideoView.isPlaying.not()) {
-            binding.mVideoView.resume()
+        if (::controller.isInitialized && !videoView.isPlaying) {
+            videoView.resume()
         }
         checkAndUpdateEpgDate()
         handler.post(updateTimeRun)
@@ -142,7 +212,7 @@ class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
 
     override fun onPause() {
         super.onPause()
-        binding.mVideoView.pause()
+        if (::videoView.isInitialized) videoView.pause()
         handler.removeCallbacks(updateTimeRun)
         handler.removeCallbacks(updateNetSpeedRun)
         handler.removeCallbacks(updateBufferNetSpeedRun)
@@ -164,16 +234,68 @@ class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
     override fun onDestroy() {
         super.onDestroy()
         handler.removeCallbacksAndMessages(null)
-        binding.mVideoView.release()
+        logoJob?.cancel()
+        if (::videoView.isInitialized) videoView.release()
     }
 
     // ------------------------------------------------------------------
     // 系统与返回
     // ------------------------------------------------------------------
 
-    /** 全屏沉浸式：隐藏系统栏并让内容延伸到刘海/挖孔区域。
-     * Android 11+ 用 WindowInsetsController + setDecorFitsSystemWindows(false)，
-     * Android 9/10 需显式 SHORT_EDGES。 */
+    /** 当前是否为竖屏直播布局（播放窗在上、节目单常驻在下） */
+    private fun isPortraitLayout(): Boolean {
+        val cfg = resources.configuration
+        return cfg.screenWidthDp > 0 && cfg.screenHeightDp > 0 &&
+            cfg.screenWidthDp < cfg.screenHeightDp
+    }
+
+    /** 进入原版横屏全屏 */
+    private fun enterFullscreen() {
+        if (!isPortraitLayout()) return
+        fullscreenFromPortrait = true
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    }
+
+    /** 退出全屏回到竖屏直播布局 */
+    private fun exitFullscreenToPortrait() {
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+    }
+
+    /** 按当前方向切换系统栏：竖屏保留状态栏与导航栏，横屏全屏沉浸式隐藏 */
+    private fun applySystemUi() {
+        if (isPortraitLayout()) {
+            showSystemUI()
+        } else {
+            hideSystemUI()
+        }
+    }
+
+    private fun showSystemUI() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                window.insetsController?.apply {
+                    show(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                    systemBarsBehavior = WindowInsetsController.BEHAVIOR_DEFAULT
+                    // 深色沉浸背景上使用白色系统栏图标
+                    setSystemBarsAppearance(
+                        0,
+                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                    )
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                window.decorView.systemUiVisibility =
+                    android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                    android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                    android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            }
+            window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** 全屏沉浸式：隐藏系统栏并让内容延伸到刘海/挖孔区域。 */
     private fun hideSystemUI() {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -187,10 +309,10 @@ class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
                 controller?.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
                 controller?.systemBarsBehavior =
                     WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                // 必须关闭系统窗口适配，否则全屏内容无法延伸到刘海/挖孔区域
                 window.setDecorFitsSystemWindows(false)
                 window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
             } else {
+                @Suppress("DEPRECATION")
                 window.decorView.systemUiVisibility = (android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
                     or android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                     or android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
@@ -206,9 +328,17 @@ class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
-                    binding.tvLeftChannelListLayout.visibility == View.VISIBLE -> hideChannelList()
-                    binding.tvRightSettingLayout.visibility == View.VISIBLE -> hideSettingLayout()
-                    binding.tvBottomLayout.visibility == View.VISIBLE -> hideChannelInfo()
+                    // 竖屏：设置面板优先关闭，节目单常驻不拦截返回
+                    isPortraitLayout() && uiState.settingVisible -> hideSettingLayout()
+                    isPortraitLayout() -> exitLive()
+                    uiState.channelListVisible -> hideChannelList()
+                    uiState.settingVisible -> hideSettingLayout()
+                    uiState.channelInfoVisible -> hideChannelInfo()
+                    // 从竖屏进入的横屏全屏：返回时回到竖屏布局
+                    fullscreenFromPortrait -> {
+                        fullscreenFromPortrait = false
+                        exitFullscreenToPortrait()
+                    }
                     else -> exitLive()
                 }
             }
@@ -229,9 +359,15 @@ class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
     // ------------------------------------------------------------------
 
     private fun initVideoView() {
+        videoView = MyVideoView(this)
         controller = LiveControlView(this)
         controller.setListener(object : LiveControlView.Listener {
             override fun singleTap(e: MotionEvent): Boolean {
+                // 竖屏：点击播放窗进入原版横屏全屏
+                if (isPortraitLayout()) {
+                    enterFullscreen()
+                    return true
+                }
                 val fiveScreen = resources.displayMetrics.widthPixels / 5
                 when {
                     e.x < fiveScreen * 2 -> showChannelList()
@@ -250,31 +386,34 @@ class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
             }
 
             override fun togglePlay() {
-                if (binding.mVideoView.isPlaying) {
-                    binding.mVideoView.pause()
+                if (videoView.isPlaying) {
+                    videoView.pause()
                 } else {
-                    binding.mVideoView.start()
+                    videoView.start()
                 }
             }
         })
         controller.setDoubleTapTogglePlayEnabled(false)
-        binding.mVideoView.setVideoController(controller)
-        // 播放状态由宿主转发（MyVideoView 生命周期 → 控制器/超时逻辑）
-        binding.mVideoView.onPlayStateChange = { state ->
+        videoView.setVideoController(controller)
+        videoView.onPlayStateChange = { state ->
             controller.onPlayStateChanged(state)
-            // 缓冲时右上角显示网速，播放中隐藏
             updateTopRightNetSpeed(state)
         }
-        // 显式装配 Media3 播放内核，避免依赖全局 PlayerFactory 隐式状态导致首次进直播崩溃
+        // 视频尺寸回调：直播流解码出画面后立即更新信息条分辨率标签
+        videoView.onVideoSizeChangedListener = { width, height ->
+            if (width > 0 && height > 0) {
+                val text = "$width x $height"
+                if (uiState.videoSizeText != text) {
+                    uiState = uiState.copy(videoSizeText = text)
+                }
+            }
+        }
         updatePlayerCfg()
     }
 
-    /** 装配 Media3 内核与渲染；直播内核恒定 Media3（系统内核已移除，历史档位由 updateCfg 归一兜底） */
+    /** 装配 Media3 内核与渲染；直播内核恒定 Media3 */
     private fun updatePlayerCfg(forcePlayerType: Int = PlayerConstants.PLAYER_TYPE_MEDIA3) {
-        // 直播不启用画面增强：码流分辨率频繁变化，GL 效果链重建代价高
-        playerHelper.updateCfg(
-            binding.mVideoView, null, forcePlayerType, enableAnime4k = false
-        )
+        playerHelper.updateCfg(videoView, null, forcePlayerType, enableAnime4k = false)
     }
 
     private fun handlePlayState(playState: Int) {
@@ -293,7 +432,8 @@ class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
             PlayerConstants.STATE_PLAYING, PlayerConstants.STATE_BUFFERED, PlayerConstants.STATE_PREPARED -> {
                 changeSourceTimes = 0
                 allSourcesFailed = false
-                updateVideoSize()
+                // 播放就绪立即刷新分辨率标签，不必等待每秒轮询
+                updateVideoSizeNow()
             }
             PlayerConstants.STATE_ERROR, PlayerConstants.STATE_PLAYBACK_COMPLETED -> {
                 val timeout = appPreferences.getInt(AppConstants.LIVE_CONNECT_TIMEOUT, 2)
@@ -307,15 +447,12 @@ class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
     }
 
     private val connectTimeoutChangeSourceRun = Runnable {
-        // 本频道线路已全部失败并提示过：直接结束，避免每个错误事件重复提示
         if (allSourcesFailed) return@Runnable
         val channel = viewModel.currentChannel.value ?: return@Runnable
         changeSourceTimes++
         if (channel.sourceNum > changeSourceTimes) {
-            // 仅自动切换到本频道下一路源，不跨频道跳台
             viewModel.playNextSource()
         } else {
-            // 本频道所有线路均已失败：停止自动尝试，交由用户手动换台/换源
             changeSourceTimes = 0
             allSourcesFailed = true
             Toast.makeText(
@@ -336,183 +473,139 @@ class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
     private fun replayCurrentChannel() {
         val url = viewModel.currentUrl.value
         if (url.isNotEmpty()) {
-            binding.mVideoView.release()
-            binding.mVideoView.setUrl(url, viewModel.currentHeaders.value)
-            binding.mVideoView.start()
-        }
-    }
-
-    private fun updateVideoSize() {
-        val size = binding.mVideoView.videoSize
-        if (size != null && size.size >= 2 && size[0] > 0 && size[1] > 0) {
-            binding.tvSize.text = "${size[0]} x ${size[1]}"
+            videoView.release()
+            videoView.setUrl(url, viewModel.currentHeaders.value)
+            videoView.start()
         }
     }
 
     // ------------------------------------------------------------------
-    // 频道组列表
+    // 频道组 / 频道列表
     // ------------------------------------------------------------------
 
-    private fun initChannelGroupView() {
-        binding.mGroupGridView.setHasFixedSize(true)
-        binding.mGroupGridView.layoutManager = V7LinearLayoutManager(this, 1, false)
-        groupAdapter = LiveChannelGroupAdapter()
-        binding.mGroupGridView.adapter = groupAdapter
-        // 手机/模拟器触摸点击：直接切换分组
-        groupAdapter.setOnItemClickListener { position, _ ->
+    private fun buildActions() = LiveActions(
+        selectGroup = { selectChannelGroup(it) },
+        toggleGroup = { position ->
+            // 竖屏：点当前展开分组折叠（允许全部折叠），点其他分组则切换并展开
+            if (position == uiState.selectedGroup && uiState.channelGroupExpanded) {
+                uiState = uiState.copy(channelGroupExpanded = false)
+            } else {
+                selectChannelGroup(position)
+                uiState = uiState.copy(
+                    channelGroupExpanded = uiState.selectedGroup == position,
+                )
+            }
+        },
+        focusGroup = { position ->
+            uiState = uiState.copy(focusedGroup = position)
             selectChannelGroup(position)
-        }
-        binding.mGroupGridView.addOnScrollListener(object : androidx.recyclerview.widget.RecyclerView.OnScrollListener() {
-            override fun onScrollStateChanged(rv: androidx.recyclerview.widget.RecyclerView, state: Int) {
+        },
+        selectChannel = { clickLiveChannel(it) },
+        focusChannel = { position ->
+            uiState = uiState.copy(focusedChannel = position, focusedGroup = -1)
+            resetHideChannelList()
+        },
+        openEpgPanel = { divLoadEpgR() },
+        closeEpgPanel = { divLoadEpgL() },
+        selectEpgDate = { position ->
+            uiState = uiState.copy(selectedEpgDate = position)
+            viewModel.loadEpg(
+                viewModel.currentChannel.value?.channelName,
+                uiState.epgDates.getOrNull(position)?.dateParamVal ?: Date()
+            )
+            resetHideChannelList()
+        },
+        focusEpgDate = { position ->
+            uiState = uiState.copy(focusedEpgDate = position)
+            resetHideChannelList()
+        },
+        selectEpg = { position ->
+            val epg = uiState.epgItems.getOrNull(position)
+            if (epg != null) {
+                uiState = uiState.copy(selectedEpg = position)
+                viewModel.playEpg(epg)
                 resetHideChannelList()
             }
-        })
-        binding.mGroupGridView.setOnItemListener(object : TvRecyclerView.OnItemListener {
-            override fun onItemPreSelected(parent: TvRecyclerView?, itemView: View?, position: Int) = Unit
-            override fun onItemSelected(parent: TvRecyclerView?, itemView: View?, position: Int) {
-                if (position < 0) return
-                // 分组获得焦点即把右侧频道列表切换到对应分组（selectChannelGroup(position, true, -1)），
-                // 否则频道列表始终停留在旧分组，无法预览该分组的频道
-                selectChannelGroup(position)
-                groupAdapter.setFocusedGroupIndex(position)
-                resetHideChannelList()
-            }
-
-            override fun onItemClick(parent: TvRecyclerView?, itemView: View?, position: Int) {
-                // 触摸点击先把焦点移到该项，保证选中/焦点态可见
-                itemView?.requestFocusFromTouch()
-                selectChannelGroup(position)
-            }
-        })
-    }
+        },
+        focusEpg = { position ->
+            uiState = uiState.copy(focusedEpg = position)
+            resetHideChannelList()
+        },
+        selectSettingGroup = { selectSettingGroup(it) },
+        focusSettingGroup = { position ->
+            uiState = uiState.copy(focusedSettingGroup = position)
+            resetHideSettingLayout()
+        },
+        selectSettingItem = { clickSettingItem(it) },
+        focusSettingItem = { position ->
+            uiState = uiState.copy(focusedSettingItem = position, focusedSettingGroup = -1)
+            resetHideSettingLayout()
+        },
+        toggleSetting = { showSettingGroup() },
+        enterFullscreen = { enterFullscreen() },
+    )
 
     private fun selectChannelGroup(position: Int) {
-        if (position !in viewModel.channelGroups.value.indices) return
+        val groups = uiState.groups
+        if (position !in groups.indices) return
         if (viewModel.isNeedPassword(position)) {
             Toast.makeText(this, getString(uiR.string.toast_group_need_password), Toast.LENGTH_SHORT).show()
             return
         }
-        // 分组未变化则不重载数据，避免打断频道列表滚动/焦点
-        val needLoad = position != groupAdapter.getSelectedGroupIndex()
+        // 分组未变化则不重载数据，避免打断频道列表焦点
+        val needLoad = position != uiState.selectedGroup
         viewModel.selectChannelGroup(position)
-        groupAdapter.setSelectedGroupIndex(position)
-        // 触摸/方向键切换分组时清除频道列表残留的焦点/选中高亮
-        channelAdapter.setFocusedChannelIndex(-1)
-        binding.mChannelGridView.clearFocus()
+        uiState = uiState.copy(selectedGroup = position, focusedChannel = -1)
         if (needLoad) {
-            val channels = viewModel.channelGroups.value.getOrNull(position)?.getLiveChannels()
-            channelAdapter.setNewData(channels)
-            if (position == viewModel.getPlayingGroupIndex()) {
-                // 切回实际播放的分组：滚动并选中播放中的频道（记忆恢复）
-                scrollToCurrentChannel()
+            val channels = groups.getOrNull(position)?.getLiveChannels() ?: emptyList()
+            val selected = if (position == viewModel.getPlayingGroupIndex()) {
+                viewModel.currentChannel.value?.channelIndex ?: -1
             } else {
-                channelAdapter.setSelectedChannelIndex(-1)
-                binding.mChannelGridView.scrollToPosition(0)
+                -1
             }
+            uiState = uiState.copy(channels = channels, selectedChannel = selected)
         }
         resetHideChannelList()
     }
 
-    // ------------------------------------------------------------------
-    // 频道列表
-    // ------------------------------------------------------------------
-
-    private fun initChannelView() {
-        binding.mChannelGridView.setHasFixedSize(true)
-        binding.mChannelGridView.layoutManager = V7LinearLayoutManager(this, 1, false)
-        channelAdapter = LiveChannelAdapter()
-        binding.mChannelGridView.adapter = channelAdapter
-        channelAdapter.setOnItemClickListener { position, _ -> clickLiveChannel(position) }
-        binding.mChannelGridView.addOnScrollListener(object : androidx.recyclerview.widget.RecyclerView.OnScrollListener() {
-            override fun onScrollStateChanged(rv: androidx.recyclerview.widget.RecyclerView, state: Int) {
-                resetHideChannelList()
-            }
-        })
-        binding.mChannelGridView.setOnItemListener(object : TvRecyclerView.OnItemListener {
-            override fun onItemPreSelected(parent: TvRecyclerView?, itemView: View?, position: Int) = Unit
-            override fun onItemSelected(parent: TvRecyclerView?, itemView: View?, position: Int) {
-                if (position < 0) return
-                groupAdapter.setFocusedGroupIndex(-1)
-                channelAdapter.setFocusedChannelIndex(position)
-                resetHideChannelList()
-            }
-
-            override fun onItemClick(parent: TvRecyclerView?, itemView: View?, position: Int) {
-                clickLiveChannel(position)
-            }
-        })
-    }
-
     private fun clickLiveChannel(position: Int) {
-        if (position < 0) return
-        channelAdapter.setSelectedChannelIndex(position)
-        epgDateAdapter.setSelectedIndex(0)
-        hideChannelList()
+        if (position !in uiState.channels.indices) return
+        uiState = uiState.copy(selectedChannel = position, selectedEpgDate = 0)
+        // 竖屏节目单常驻，切台不收起列表
+        if (!isPortraitLayout()) hideChannelList()
         viewModel.playChannel(viewModel.currentGroupIndex.value, position, false)
-    }
-
-    private fun scrollToCurrentChannel() {
-        val groupIndex = viewModel.currentGroupIndex.value
-        val channelIndex = viewModel.currentChannel.value?.channelIndex ?: -1
-        if (groupIndex >= 0) {
-            binding.mGroupGridView.scrollToPosition(groupIndex)
-            groupAdapter.setSelectedGroupIndex(groupIndex)
-        }
-        if (channelIndex >= 0) {
-            binding.mChannelGridView.scrollToPosition(channelIndex)
-            channelAdapter.setSelectedChannelIndex(channelIndex)
-        }
     }
 
     // ------------------------------------------------------------------
     // 设置面板
     // ------------------------------------------------------------------
 
-    private fun initSettingGroupView() {
-        binding.mSettingGroupView.setHasFixedSize(true)
-        binding.mSettingGroupView.layoutManager = V7LinearLayoutManager(this, 1, false)
-        settingGroupAdapter = LiveSettingGroupAdapter()
-        binding.mSettingGroupView.adapter = settingGroupAdapter
-        settingGroupAdapter.setOnItemClickListener { position, _ -> selectSettingGroup(position) }
-        binding.mSettingGroupView.setOnItemListener(object : TvRecyclerView.OnItemListener {
-            override fun onItemPreSelected(parent: TvRecyclerView?, itemView: View?, position: Int) = Unit
-            override fun onItemSelected(parent: TvRecyclerView?, itemView: View?, position: Int) {
-                settingGroupAdapter.setFocusedGroupIndex(position)
-                resetHideSettingLayout()
-            }
-
-            override fun onItemClick(parent: TvRecyclerView?, itemView: View?, position: Int) {
-                selectSettingGroup(position)
-            }
-        })
-    }
-
-    private fun initSettingItemView() {
-        binding.mSettingItemView.setHasFixedSize(true)
-        binding.mSettingItemView.layoutManager = V7LinearLayoutManager(this, 1, false)
-        settingItemAdapter = LiveSettingItemAdapter()
-        binding.mSettingItemView.adapter = settingItemAdapter
-        settingItemAdapter.setOnItemClickListener { position, _ -> clickSettingItem(position) }
-        binding.mSettingItemView.setOnItemListener(object : TvRecyclerView.OnItemListener {
-            override fun onItemPreSelected(parent: TvRecyclerView?, itemView: View?, position: Int) = Unit
-            override fun onItemSelected(parent: TvRecyclerView?, itemView: View?, position: Int) {
-                if (position < 0) return
-                settingGroupAdapter.setFocusedGroupIndex(-1)
-                settingItemAdapter.setFocusedItemIndex(position)
-                resetHideSettingLayout()
-            }
-
-            override fun onItemClick(parent: TvRecyclerView?, itemView: View?, position: Int) {
-                clickSettingItem(position)
-            }
-        })
-    }
-
     private fun initSettingGroupList() {
-        val groupNames = listOf(getString(uiR.string.live_menu_line), getString(uiR.string.live_menu_ratio), getString(uiR.string.live_menu_timeout), getString(uiR.string.live_menu_pref), getString(uiR.string.live_menu_addr), getString(uiR.string.live_menu_exit))
-        val scaleItems = listOf(getString(uiR.string.live_scale_default), "16:9", "4:3", getString(uiR.string.live_scale_fill), getString(uiR.string.live_scale_original), getString(uiR.string.live_scale_crop))
-        val timeoutItems = listOf(getString(uiR.string.live_timeout_off), "5s", "10s", "15s", "20s", "25s", "30s")
-        val personalItems = listOf(getString(uiR.string.live_pref_show_time), getString(uiR.string.live_pref_show_speed), getString(uiR.string.live_pref_reverse_zap), getString(uiR.string.live_pref_cross_select), getString(uiR.string.live_pref_disable_pwd), getString(uiR.string.live_pref_fav_channel))
+        val groupNames = listOf(
+            getString(uiR.string.live_menu_line),
+            getString(uiR.string.live_menu_ratio),
+            getString(uiR.string.live_menu_timeout),
+            getString(uiR.string.live_menu_pref),
+            getString(uiR.string.live_menu_addr),
+            getString(uiR.string.live_menu_exit)
+        )
+        val scaleItems = listOf(
+            getString(uiR.string.live_scale_default), "16:9", "4:3",
+            getString(uiR.string.live_scale_fill),
+            getString(uiR.string.live_scale_original),
+            getString(uiR.string.live_scale_crop)
+        )
+        val timeoutItems = listOf(
+            getString(uiR.string.live_timeout_off), "5s", "10s", "15s", "20s", "25s", "30s"
+        )
+        val personalItems = listOf(
+            getString(uiR.string.live_pref_show_time),
+            getString(uiR.string.live_pref_show_speed),
+            getString(uiR.string.live_pref_reverse_zap),
+            getString(uiR.string.live_pref_cross_select),
+            getString(uiR.string.live_pref_disable_pwd),
+            getString(uiR.string.live_pref_fav_channel)
+        )
         val liveAddrItems = listOf(getString(uiR.string.live_addr_history))
         val allItems = listOf(
             emptyList(),        // 线路选择，运行时动态填充
@@ -520,7 +613,7 @@ class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
             timeoutItems,
             personalItems,
             liveAddrItems,
-            emptyList()         // 退出直播：点击分组即直接退出，无确认项
+            emptyList()         // 退出直播：点击分组即直接退出
         )
         settingGroups.clear()
         for (i in groupNames.indices) {
@@ -532,17 +625,23 @@ class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
         }
         // 恢复偏好选中状态
         val timeoutIdx = appPreferences.getInt(AppConstants.LIVE_CONNECT_TIMEOUT, 2)
-        if (timeoutIdx in settingGroups[2].items.indices) settingGroups[2].items[timeoutIdx].selected = true
-        settingGroups[3].items[0].selected = appPreferences.getBoolean(AppConstants.LIVE_SHOW_TIME, false)
-        settingGroups[3].items[1].selected = appPreferences.getBoolean(AppConstants.LIVE_SHOW_NET_SPEED, false)
-        settingGroups[3].items[2].selected = appPreferences.getBoolean(AppConstants.LIVE_CHANNEL_REVERSE, false)
-        settingGroups[3].items[3].selected = appPreferences.getBoolean(AppConstants.LIVE_CROSS_GROUP, false)
-        settingGroups[3].items[4].selected = appPreferences.getBoolean(AppConstants.LIVE_SKIP_PASSWORD, false)
+        setSettingItemSelected(2, timeoutIdx, true)
+        setSettingItemSelected(3, 0, appPreferences.getBoolean(AppConstants.LIVE_SHOW_TIME, false))
+        setSettingItemSelected(3, 1, appPreferences.getBoolean(AppConstants.LIVE_SHOW_NET_SPEED, false))
+        setSettingItemSelected(3, 2, appPreferences.getBoolean(AppConstants.LIVE_CHANNEL_REVERSE, false))
+        setSettingItemSelected(3, 3, appPreferences.getBoolean(AppConstants.LIVE_CROSS_GROUP, false))
+        setSettingItemSelected(3, 4, appPreferences.getBoolean(AppConstants.LIVE_SKIP_PASSWORD, false))
+    }
+
+    private fun setSettingItemSelected(groupIndex: Int, itemIndex: Int, selected: Boolean) {
+        val group = settingGroups.getOrNull(groupIndex) ?: return
+        if (itemIndex in group.items.indices) {
+            group.items[itemIndex] = group.items[itemIndex].copy(selected = selected)
+        }
     }
 
     private fun selectSettingGroup(position: Int) {
         if (position !in settingGroups.indices) return
-        settingGroupAdapter.setSelectedGroupIndex(position)
         when (position) {
             0 -> {
                 // 线路选择：用当前频道源名动态填充
@@ -551,21 +650,21 @@ class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
                 val items = sourceNames.mapIndexed { idx, name -> LiveSettingItem(idx, name) }.toMutableList()
                 settingGroups[0].items.clear()
                 settingGroups[0].items.addAll(items)
-                settingItemAdapter.setNewData(items)
-                settingItemAdapter.selectItem(channel?.sourceIndex ?: 0, true)
+                val selectedIndex = channel?.sourceIndex ?: 0
+                uiState = uiState.copy(
+                    selectedSettingGroup = 0,
+                    settingItems = items.mapIndexed { idx, item ->
+                        item.copy(selected = idx == selectedIndex)
+                    },
+                    selectedSettingItem = selectedIndex.takeIf { it in items.indices } ?: -1,
+                )
             }
-            1 -> {
-                settingItemAdapter.setNewData(settingGroups[1].items)
-                settingItemAdapter.selectItem(appPreferences.getInt(AppConstants.PLAY_SCALE, 0), true)
-            }
-            2 -> {
-                settingItemAdapter.setNewData(settingGroups[2].items)
-                settingItemAdapter.selectItem(appPreferences.getInt(AppConstants.LIVE_CONNECT_TIMEOUT, 2), true)
-            }
-            3 -> settingItemAdapter.setNewData(settingGroups[3].items)
-            4 -> settingItemAdapter.setNewData(settingGroups[4].items)
+            1 -> showSettingItems(1, appPreferences.getInt(AppConstants.PLAY_SCALE, 0))
+            2 -> showSettingItems(2, appPreferences.getInt(AppConstants.LIVE_CONNECT_TIMEOUT, 2))
+            3 -> showSettingItems(3, -1)
+            4 -> showSettingItems(4, -1)
             5 -> {
-                // 退出直播：点击分组即直接退出，无需再选右侧"确定"项
+                // 退出直播：点击分组即直接退出
                 finish()
                 return
             }
@@ -573,21 +672,40 @@ class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
         resetHideSettingLayout()
     }
 
+    /** 展示指定分组的设置项；[selectedIndex] >= 0 时按单选刷新选中态 */
+    private fun showSettingItems(groupIndex: Int, selectedIndex: Int) {
+        val group = settingGroups.getOrNull(groupIndex) ?: return
+        val items = if (selectedIndex >= 0) {
+            group.items.mapIndexed { idx, item -> item.copy(selected = idx == selectedIndex) }
+        } else {
+            group.items.toList()
+        }
+        if (selectedIndex >= 0) {
+            group.items.clear()
+            group.items.addAll(items)
+        }
+        uiState = uiState.copy(
+            selectedSettingGroup = groupIndex,
+            settingItems = items,
+            selectedSettingItem = if (selectedIndex in items.indices) selectedIndex else -1,
+        )
+    }
+
     private fun clickSettingItem(position: Int) {
-        val groupIndex = settingGroupAdapter.getSelectedGroupIndex()
+        val groupIndex = uiState.selectedSettingGroup
         if (groupIndex !in settingGroups.indices) return
         when (groupIndex) {
             0 -> {
-                settingItemAdapter.selectItem(position, true)
+                markSingleSelected(groupIndex, position)
                 viewModel.setSourceIndex(position)
             }
             1 -> {
-                settingItemAdapter.selectItem(position, true)
-                binding.mVideoView.setScreenScaleType(position)
+                markSingleSelected(groupIndex, position)
+                videoView.setScreenScaleType(position)
                 savePref(AppConstants.PLAY_SCALE, position)
             }
             2 -> {
-                settingItemAdapter.selectItem(position, true)
+                markSingleSelected(groupIndex, position)
                 savePref(AppConstants.LIVE_CONNECT_TIMEOUT, position)
             }
             3 -> handlePersonalSetting(position)
@@ -595,6 +713,16 @@ class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
             5 -> finish()
         }
         resetHideSettingLayout()
+    }
+
+    /** 单选刷新：仅 [position] 选中 */
+    private fun markSingleSelected(groupIndex: Int, position: Int) {
+        val group = settingGroups.getOrNull(groupIndex) ?: return
+        if (position !in group.items.indices) return
+        val items = group.items.mapIndexed { idx, item -> item.copy(selected = idx == position) }
+        group.items.clear()
+        group.items.addAll(items)
+        uiState = uiState.copy(settingItems = items, selectedSettingItem = position)
     }
 
     private fun handlePersonalSetting(position: Int) {
@@ -623,9 +751,7 @@ class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
         } else {
             items.addAll(history)
         }
-        // widthPx 直接按屏幕像素加宽：直播地址文本较长，默认宽度显示不全，
-        // 取屏幕宽 65% 保证完整展示（mm2px 在宽屏设备上换算偏小，不使用）
-        com.tvbox.kotlin.core.ui.dialog.SelectDialog(
+        SelectDialog(
             this,
             getString(uiR.string.dia_history_live),
             items,
@@ -636,297 +762,253 @@ class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
         }.show()
     }
 
-    private fun togglePref(
-        key: String,
-        position: Int,
-        afterToggle: (Boolean) -> Unit
-    ) {
+    private fun togglePref(key: String, position: Int, afterToggle: (Boolean) -> Unit) {
         val newVal = !appPreferences.getBoolean(key, false)
         savePref(key, newVal)
-        settingItemAdapter.toggleItem(position, true)
+        val group = settingGroups.getOrNull(uiState.selectedSettingGroup) ?: return
+        if (position in group.items.indices) {
+            group.items[position] = group.items[position].copy(selected = newVal)
+            uiState = uiState.copy(settingItems = group.items.toList())
+        }
         afterToggle(newVal)
     }
 
-    /**
-     * 用当前播放器内核重新装配并播放当前频道。
-     * 直播内核已恒定 Media3（系统内核移除，playerType 仅兼容归一），方法保留供重播入口复用。
-     */
-    private fun replayWithNewPlayer(playerType: Int) {
-        binding.mVideoView.release()
-        updatePlayerCfg(playerType)
-        val url = viewModel.currentUrl.value
-        if (url.isNotEmpty()) {
-            binding.mVideoView.setUrl(url, viewModel.currentHeaders.value)
-            binding.mVideoView.start()
-        }
+    private fun loadCurrentSourceList() {
+        val channel = viewModel.currentChannel.value ?: return
+        val sourceNames = channel.channelSourceNames ?: arrayListOf()
+        val items = sourceNames.mapIndexed { idx, name -> LiveSettingItem(idx, name) }.toMutableList()
+        settingGroups[0].items.clear()
+        settingGroups[0].items.addAll(items)
     }
 
     // ------------------------------------------------------------------
     // EPG
     // ------------------------------------------------------------------
 
-    /** 频道列表右侧"节目"分隔条：切换到 EPG 面板模式（divLoadEpgR） */
+    /** 频道列表右侧"节目"分隔条：切换到 EPG 面板模式 */
     private fun divLoadEpgR() {
-        binding.mGroupGridView.visibility = View.GONE
-        binding.mEpgInfoGridView.visibility = View.VISIBLE
-        binding.mGroupEPG.visibility = View.VISIBLE
-        binding.mDivLeft.visibility = View.VISIBLE
-        binding.mDivRight.visibility = View.GONE
-        binding.tvLeftChannelListLayout.visibility = View.INVISIBLE
-        // 立即同步一次 EPG 显示：StateFlow 空→空不发射（未命中频道连续切换/初始即未命中），
-        // 若不强制同步，txtNoEpg 空态提示会停留在初始 GONE 导致面板空白
+        // 立即同步一次 EPG 显示：StateFlow 空→空不发射时也能刷新面板
         updateEpgDisplay(viewModel.epgList.value)
-        // 打开面板时拉取当前频道节目单
         viewModel.currentChannel.value?.let { viewModel.loadEpg(it.channelName) }
+        if (isPortraitLayout()) {
+            // 竖屏：节目单常驻，下方区域直接切到 EPG（同时收起设置面板）
+            uiState = uiState.copy(
+                channelListVisible = true,
+                epgMode = true,
+                settingVisible = false,
+            )
+            return
+        }
+        uiState = uiState.copy(channelListVisible = false, epgMode = true)
         showChannelList()
     }
 
-    /** 频道列表左侧"节目"分隔条：退出 EPG 面板恢复分组列表（divLoadEpgL） */
+    /** 频道列表左侧"节目"分隔条：退出 EPG 面板恢复分组列表 */
     private fun divLoadEpgL() {
-        binding.mGroupGridView.visibility = View.VISIBLE
-        binding.mEpgInfoGridView.visibility = View.GONE
-        binding.mGroupEPG.visibility = View.GONE
-        binding.mDivLeft.visibility = View.GONE
-        binding.mDivRight.visibility = View.VISIBLE
-        binding.tvLeftChannelListLayout.visibility = View.INVISIBLE
+        if (isPortraitLayout()) {
+            uiState = uiState.copy(channelListVisible = true, epgMode = false)
+            return
+        }
+        uiState = uiState.copy(channelListVisible = false, epgMode = false)
         showChannelList()
-    }
-
-    private fun initEpgDateView() {
-        binding.mEpgDateGridView.setHasFixedSize(true)
-        binding.mEpgDateGridView.layoutManager = V7LinearLayoutManager(this, 1, false)
-        epgDateAdapter = LiveEpgDateAdapter()
-        binding.mEpgDateGridView.adapter = epgDateAdapter
-        epgDateAdapter.setOnItemClickListener { position, item ->
-            epgDateAdapter.setSelectedIndex(position)
-            viewModel.loadEpg(viewModel.currentChannel.value?.channelName, item.dateParamVal)
-        }
-        binding.mEpgDateGridView.setOnItemListener(object : TvRecyclerView.OnItemListener {
-            override fun onItemPreSelected(parent: TvRecyclerView?, itemView: View?, position: Int) = Unit
-            override fun onItemSelected(parent: TvRecyclerView?, itemView: View?, position: Int) {
-                epgDateAdapter.setFocusedIndex(position)
-                resetHideChannelList()
-            }
-
-            override fun onItemClick(parent: TvRecyclerView?, itemView: View?, position: Int) {
-                epgDateAdapter.setSelectedIndex(position)
-                viewModel.loadEpg(viewModel.currentChannel.value?.channelName, epgDateAdapter.getItem(position)?.dateParamVal ?: Date())
-            }
-        })
-        checkAndUpdateEpgDate()
-    }
-
-    private fun initEpgListView() {
-        binding.mEpgInfoGridView.setHasFixedSize(true)
-        binding.mEpgInfoGridView.layoutManager = V7LinearLayoutManager(this, 1, false)
-        epgAdapter = LiveEpgAdapter()
-        binding.mEpgInfoGridView.adapter = epgAdapter
-        binding.mEpgInfoGridView.addOnScrollListener(object : androidx.recyclerview.widget.RecyclerView.OnScrollListener() {
-            override fun onScrollStateChanged(rv: androidx.recyclerview.widget.RecyclerView, state: Int) {
-                resetHideChannelList()
-            }
-        })
-        // 手机/模拟器点击：选中节目项并保持频道列表常显，等待自动隐藏
-        epgAdapter.setOnItemClickListener { position, epg ->
-            if (position !in 0 until epgAdapter.itemCount) return@setOnItemClickListener
-            epgAdapter.setSelectedEpgIndex(position)
-            binding.mEpgInfoGridView.setSelectedPosition(position)
-            viewModel.playEpg(epg)
-            resetHideChannelList()
-        }
-        // 电视遥控器：焦点进入/离开与确认键点击
-        binding.mEpgInfoGridView.setOnItemListener(object : TvRecyclerView.OnItemListener {
-            override fun onItemPreSelected(parent: TvRecyclerView?, itemView: View?, position: Int) {
-                epgAdapter.setFocusedEpgIndex(-1)
-            }
-
-            override fun onItemSelected(parent: TvRecyclerView?, itemView: View?, position: Int) {
-                epgAdapter.setFocusedEpgIndex(position)
-                resetHideChannelList()
-            }
-
-            override fun onItemClick(parent: TvRecyclerView?, itemView: View?, position: Int) {
-                if (position !in 0 until epgAdapter.itemCount) return
-                epgAdapter.setSelectedEpgIndex(position)
-                binding.mEpgInfoGridView.setSelectedPosition(position)
-                epgAdapter.getItem(position)?.let { viewModel.playEpg(it) }
-                resetHideChannelList()
-            }
-        })
     }
 
     private fun checkAndUpdateEpgDate() {
-        val todayStr = timeFormat.format(Date())
-        if (epgDateInited && todayStr == timeFormat.format(Date(Calendar.getInstance().timeInMillis))) return
-        if (!epgDateInited || epgDateAdapter.itemCount == 0) {
-            val dates = ArrayList<LiveEpgDate>()
-            val calendar = Calendar.getInstance()
-            for (i in 0 until 2) {
-                dates.add(LiveEpgDate(i, if (i == 0) getString(uiR.string.live_today) else getString(uiR.string.live_tomorrow), calendar.time))
-                calendar.add(Calendar.DAY_OF_MONTH, 1)
+        if (epgDateInited) return
+        val dates = ArrayList<LiveEpgDate>()
+        val calendar = Calendar.getInstance()
+        for (i in 0 until 2) {
+            dates.add(
+                LiveEpgDate(
+                    i,
+                    if (i == 0) getString(uiR.string.live_today) else getString(uiR.string.live_tomorrow),
+                    calendar.time
+                )
+            )
+            calendar.add(Calendar.DAY_OF_MONTH, 1)
+        }
+        uiState = uiState.copy(epgDates = dates, selectedEpgDate = 0)
+        epgDateInited = true
+    }
+
+    private fun updateEpgDisplay(list: List<Epginfo>) {
+        // 当前频道是否支持回看，控制 EPG 列表"回看/预约"标记
+        val includeBack = viewModel.currentChannel.value?.include_back ?: false
+        if (list.isEmpty()) {
+            // index = -1 标记占位项，列表不显示直播/回看状态
+            val placeholder = Epginfo(Date(), getString(uiR.string.live_no_program), Date(), "00:00", "23:59", -1)
+            uiState = uiState.copy(
+                epgItems = listOf(placeholder),
+                selectedEpg = 0,
+                epgIncludeBack = includeBack,
+                currentProgramTime = "00:00 - 23:59",
+                currentProgramName = getString(uiR.string.live_no_program),
+                nextProgramTime = "00:00 - 23:59",
+                nextProgramName = getString(uiR.string.live_no_program),
+            )
+            return
+        }
+        val now = Date()
+        var currentIdx = -1
+        for (i in list.indices.reversed()) {
+            val e = list[i]
+            if (e.startdateTime != null && e.enddateTime != null &&
+                now.after(e.startdateTime) && now.before(e.enddateTime)
+            ) {
+                currentIdx = i
+                break
             }
-            epgDateAdapter.setNewData(dates)
-            epgDateAdapter.setSelectedIndex(0)
-            epgDateInited = true
+        }
+        if (currentIdx >= 0) {
+            val cur = list[currentIdx]
+            val next = list.getOrNull(currentIdx + 1)
+            uiState = uiState.copy(
+                epgItems = list,
+                epgIncludeBack = includeBack,
+                selectedEpg = currentIdx,
+                currentProgramTime = "${cur.start} - ${cur.end}",
+                currentProgramName = cur.title ?: "",
+                nextProgramTime = next?.let { "${it.start} - ${it.end}" } ?: "00:00 - 23:59",
+                nextProgramName = next?.title ?: getString(uiR.string.live_no_program),
+            )
+        } else {
+            val first = list[0]
+            uiState = uiState.copy(
+                epgItems = list,
+                epgIncludeBack = includeBack,
+                currentProgramTime = "00:00 - 23:59",
+                currentProgramName = getString(uiR.string.live_current_no_program),
+                nextProgramTime = "${first.start} - ${first.end}",
+                nextProgramName = first.title ?: "",
+            )
         }
     }
 
     // ------------------------------------------------------------------
-    // 显示/隐藏动画
+    // 面板显隐
     // ------------------------------------------------------------------
 
     private fun showChannelList() {
+        if (isPortraitLayout()) {
+            // 竖屏下方节目单常驻，仅关闭设置面板回到列表
+            if (uiState.settingVisible) hideSettingLayout()
+            if (!uiState.channelListVisible) {
+                uiState = uiState.copy(channelListVisible = true)
+            }
+            return
+        }
         when {
-            binding.tvBottomLayout.visibility == View.VISIBLE -> hideChannelInfo()
-            binding.tvRightSettingLayout.visibility == View.VISIBLE -> hideSettingLayout()
-            binding.tvLeftChannelListLayout.visibility == View.INVISIBLE -> {
-                val groupIndex = viewModel.currentGroupIndex.value
-                if (groupIndex >= 0) {
-                    val channels = viewModel.channelGroups.value.getOrNull(groupIndex)?.getLiveChannels()
-                    channelAdapter.setNewData(channels)
+            uiState.channelInfoVisible -> hideChannelInfo()
+            uiState.settingVisible -> hideSettingLayout()
+            !uiState.channelListVisible -> {
+                val groupIndex = uiState.selectedGroup
+                val channels = uiState.groups.getOrNull(groupIndex)?.getLiveChannels() ?: emptyList()
+                val selected = if (groupIndex == viewModel.currentGroupIndex.value) {
+                    viewModel.currentChannel.value?.channelIndex ?: -1
+                } else {
+                    -1
                 }
-                scrollToCurrentChannel()
-                handler.postDelayed({
-                    if (binding.mGroupGridView.isComputingLayout || binding.mChannelGridView.isComputingLayout) {
-                        handler.postDelayed({ focusCurrentChannel() }, 100)
-                    } else {
-                        focusCurrentChannel()
-                    }
-                }, 200)
+                uiState = uiState.copy(
+                    channelListVisible = true,
+                    channels = channels,
+                    selectedChannel = selected,
+                )
+                resetHideChannelList()
             }
             else -> hideChannelList()
         }
     }
 
-    private fun focusCurrentChannel() {
-        val groupIndex = viewModel.currentGroupIndex.value
-        val channelIndex = viewModel.currentChannel.value?.channelIndex ?: -1
-        groupAdapter.setSelectedGroupIndex(groupIndex)
-        channelAdapter.setSelectedChannelIndex(channelIndex)
-        if (channelIndex >= 0) {
-            val holder = binding.mChannelGridView.findViewHolderForAdapterPosition(channelIndex)
-            holder?.itemView?.requestFocus()
-        }
-        binding.tvLeftChannelListLayout.visibility = View.VISIBLE
-        binding.tvLeftChannelListLayout.alpha = 0f
-        binding.tvLeftChannelListLayout.translationX = -binding.tvLeftChannelListLayout.width / 2f
-        binding.tvLeftChannelListLayout.animate()
-            .translationX(0f)
-            .alpha(1f)
-            .setDuration(250)
-            .setInterpolator(DecelerateInterpolator())
-            .setListener(null)
-        resetHideChannelList()
-    }
-
     private fun hideChannelList() {
-        if (binding.tvLeftChannelListLayout.visibility != View.VISIBLE) return
-        binding.tvLeftChannelListLayout.animate()
-            .translationX(-binding.tvLeftChannelListLayout.width / 2f)
-            .alpha(0f)
-            .setDuration(250)
-            .setInterpolator(DecelerateInterpolator())
-            .setListener(object : android.animation.AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: android.animation.Animator) {
-                    binding.tvLeftChannelListLayout.visibility = View.INVISIBLE
-                    binding.tvLeftChannelListLayout.clearAnimation()
-                }
-            })
+        if (!uiState.channelListVisible) return
+        if (isPortraitLayout()) {
+            // 竖屏节目单常驻，仅清理焦点
+            uiState = uiState.copy(focusedChannel = -1, focusedGroup = -1)
+            return
+        }
+        uiState = uiState.copy(channelListVisible = false, focusedChannel = -1, focusedGroup = -1)
     }
 
     private fun showSettingGroup() {
+        if (isPortraitLayout()) {
+            // 竖屏：设置面板与节目单在下方区域互相切换
+            if (uiState.settingVisible) {
+                hideSettingLayout()
+                return
+            }
+            loadCurrentSourceList()
+            uiState = uiState.copy(
+                settingVisible = true,
+                settingGroups = settingGroups.toList(),
+            )
+            selectSettingGroup(0)
+            return
+        }
         when {
-            binding.tvLeftChannelListLayout.visibility == View.VISIBLE -> hideChannelList()
-            binding.tvBottomLayout.visibility == View.VISIBLE -> hideChannelInfo()
-            binding.tvRightSettingLayout.visibility == View.INVISIBLE -> {
+            uiState.channelListVisible -> hideChannelList()
+            uiState.channelInfoVisible -> hideChannelInfo()
+            !uiState.settingVisible -> {
                 loadCurrentSourceList()
-                settingGroupAdapter.setNewData(settingGroups)
+                uiState = uiState.copy(
+                    settingVisible = true,
+                    settingGroups = settingGroups.toList(),
+                )
                 selectSettingGroup(0)
-                binding.mSettingGroupView.scrollToPosition(0)
-                handler.postDelayed({
-                    val holder = binding.mSettingGroupView.findViewHolderForAdapterPosition(0)
-                    holder?.itemView?.requestFocus()
-                    binding.tvRightSettingLayout.visibility = View.VISIBLE
-                    binding.tvRightSettingLayout.alpha = 0f
-                    binding.tvRightSettingLayout.translationX = binding.tvRightSettingLayout.width / 2f
-                    binding.tvRightSettingLayout.animate()
-                        .translationX(0f)
-                        .alpha(1f)
-                        .setDuration(250)
-                        .setInterpolator(DecelerateInterpolator())
-                        .setListener(null)
-                    resetHideSettingLayout()
-                }, 200)
+                resetHideSettingLayout()
             }
             else -> hideSettingLayout()
         }
     }
 
     private fun hideSettingLayout() {
-        if (binding.tvRightSettingLayout.visibility != View.VISIBLE) return
-        binding.tvRightSettingLayout.animate()
-            .translationX(binding.tvRightSettingLayout.width / 2f)
-            .alpha(0f)
-            .setDuration(250)
-            .setInterpolator(DecelerateInterpolator())
-            .setListener(object : android.animation.AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: android.animation.Animator) {
-                    binding.tvRightSettingLayout.visibility = View.INVISIBLE
-                    binding.tvRightSettingLayout.clearAnimation()
-                    settingGroupAdapter.setSelectedGroupIndex(-1)
-                }
-            })
+        if (!uiState.settingVisible) return
+        uiState = uiState.copy(
+            settingVisible = false,
+            selectedSettingGroup = -1,
+            focusedSettingGroup = -1,
+            focusedSettingItem = -1,
+        )
     }
 
     private fun showChannelInfo() {
-        if (binding.tvBottomLayout.visibility != View.VISIBLE) {
-            binding.tvBottomLayout.visibility = View.VISIBLE
-            binding.tvBottomLayout.translationY = binding.tvBottomLayout.height / 2f
-            binding.tvBottomLayout.alpha = 0f
-            binding.tvBottomLayout.animate()
-                .alpha(1f)
-                .translationY(0f)
-                .setDuration(250)
-                .setInterpolator(DecelerateInterpolator())
-                .setListener(null)
+        // 竖屏隐藏底部节目信息条，频道信息展示在下方节目单顶部
+        if (isPortraitLayout()) return
+        if (!uiState.channelInfoVisible) {
+            uiState = uiState.copy(channelInfoVisible = true)
         }
         resetHideChannelInfo()
     }
 
     private fun hideChannelInfo() {
-        if (binding.tvBottomLayout.visibility != View.VISIBLE) return
-        binding.tvBottomLayout.animate()
-            .alpha(0f)
-            .translationY(binding.tvBottomLayout.height / 2f)
-            .setDuration(250)
-            .setInterpolator(DecelerateInterpolator())
-            .setListener(object : android.animation.AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: android.animation.Animator) {
-                    binding.tvBottomLayout.visibility = View.INVISIBLE
-                    binding.tvBottomLayout.clearAnimation()
-                }
-            })
+        if (!uiState.channelInfoVisible) return
+        uiState = uiState.copy(channelInfoVisible = false)
     }
 
     private fun toggleChannelInfo() {
-        if (binding.tvLeftChannelListLayout.visibility == View.VISIBLE) hideChannelList()
-        else if (binding.tvRightSettingLayout.visibility == View.VISIBLE) hideSettingLayout()
-        else if (binding.tvBottomLayout.visibility != View.VISIBLE) showChannelInfo()
-        else hideChannelInfo()
+        if (isPortraitLayout()) return
+        when {
+            uiState.channelListVisible -> hideChannelList()
+            uiState.settingVisible -> hideSettingLayout()
+            !uiState.channelInfoVisible -> showChannelInfo()
+            else -> hideChannelInfo()
+        }
     }
 
     private fun resetHideChannelList() {
         handler.removeCallbacks(hideChannelListRun)
+        if (isPortraitLayout()) return
         handler.postDelayed(hideChannelListRun, 6000)
     }
 
     private fun resetHideSettingLayout() {
         handler.removeCallbacks(hideSettingLayoutRun)
+        if (isPortraitLayout()) return
         handler.postDelayed(hideSettingLayoutRun, 6000)
     }
 
     private fun resetHideChannelInfo() {
         handler.removeCallbacks(hideChannelInfoRun)
+        if (isPortraitLayout()) return
         handler.postDelayed(hideChannelInfoRun, 6000)
     }
 
@@ -939,33 +1021,12 @@ class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
     // ------------------------------------------------------------------
 
     private fun numericKeyDown(digit: Int) {
-        selectedChannelNumber = selectedChannelNumber * 10 + digit
-        binding.tvSelectedChannel.text = selectedChannelNumber.toString()
-        binding.tvSelectedChannel.visibility = View.VISIBLE
+        viewModel.inputChannelDigit(digit)
         handler.removeCallbacks(playSelectedChannelRun)
         handler.postDelayed(playSelectedChannelRun, 2000)
     }
 
-    private val playSelectedChannelRun = Runnable {
-        binding.tvSelectedChannel.visibility = View.GONE
-        binding.tvSelectedChannel.text = ""
-        if (selectedChannelNumber > 0) {
-            val groups = viewModel.channelGroups.value
-            var min = 1
-            for (g in groups.indices) {
-                val channels = groups[g].getLiveChannels() ?: continue
-                val max = min + channels.size - 1
-                if (selectedChannelNumber in min..max) {
-                    val channelIndex = selectedChannelNumber - min
-                    viewModel.selectChannelGroup(g)
-                    viewModel.playChannel(g, channelIndex, false)
-                    break
-                }
-                min = max + 1
-            }
-        }
-        selectedChannelNumber = 0
-    }
+    private val playSelectedChannelRun = Runnable { viewModel.confirmChannelNumber() }
 
     // ------------------------------------------------------------------
     // 按键分发
@@ -1020,8 +1081,7 @@ class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
     }
 
     private fun isListOrSettingVisible(): Boolean =
-        binding.tvLeftChannelListLayout.visibility == View.VISIBLE ||
-            binding.tvRightSettingLayout.visibility == View.VISIBLE
+        uiState.channelListVisible || uiState.settingVisible
 
     private fun digitFromKeyCode(keyCode: Int): Int = when (keyCode) {
         in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> keyCode - KeyEvent.KEYCODE_0
@@ -1038,13 +1098,21 @@ class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
     private var touchStartY = 0f
     private var touchTracking = false
 
-    /**
-     * 触摸上下滑动换台（与方向键一致，受 LIVE_CHANNEL_REVERSE 偏好影响）：
-     * 上滑切上一台、下滑切下一台（reverse 开启时相反）。
-     * 滑动超过阈值即消费事件，避免透传给视频视图触发音量/亮度手势。
-     */
+    /** 竖屏播放窗底部 y 坐标（状态栏 + 16:9 画面） */
+    private fun portraitPlayAreaBottom(): Float {
+        val statusBar = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.decorView.rootWindowInsets?.getInsets(WindowInsets.Type.statusBars())?.top ?: 0
+        } else {
+            0
+        }
+        return resources.displayMetrics.widthPixels * 9f / 16f + statusBar
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (!isListOrSettingVisible()) {
+        // 竖屏节目单常驻：仅播放窗区域仍支持上下滑动换台，避免影响下方列表滚动
+        val slideEnabled = !isListOrSettingVisible() ||
+            (isPortraitLayout() && ev.rawY < portraitPlayAreaBottom())
+        if (slideEnabled) {
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     touchStartY = ev.rawY
@@ -1058,10 +1126,8 @@ class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
                             val reverse =
                                 appPreferences.getBoolean(AppConstants.LIVE_CHANNEL_REVERSE, false)
                             if (dy < 0) {
-                                // 上滑：与 DPAD_UP 一致
                                 if (reverse) viewModel.playNext() else viewModel.playPrevious()
                             } else {
-                                // 下滑：与 DPAD_DOWN 一致
                                 if (reverse) viewModel.playPrevious() else viewModel.playNext()
                             }
                             return true
@@ -1075,8 +1141,19 @@ class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
     }
 
     // ------------------------------------------------------------------
-    // 时间/网速
+    // 时间 / 网速
     // ------------------------------------------------------------------
+
+    /** 读取当前视频分辨率并更新信息条标签 */
+    private fun updateVideoSizeNow() {
+        if (!::videoView.isInitialized) return
+        val size = videoView.videoSize ?: return
+        if (size.size < 2 || size[0] <= 0 || size[1] <= 0) return
+        val text = "${size[0]} x ${size[1]}"
+        if (uiState.videoSizeText != text) {
+            uiState = uiState.copy(videoSizeText = text)
+        }
+    }
 
     private val updateTimeRun = object : Runnable {
         override fun run() {
@@ -1084,12 +1161,12 @@ class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
             val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
             val dateFmt = SimpleDateFormat("yyyy年MM月dd日", Locale.CHINA)
             val weekFmt = SimpleDateFormat("EEEE", Locale.CHINA)
-            binding.tvSysTime.text = timeFmt.format(now)
-            binding.tvWeek.text = weekFmt.format(now)
-            binding.tvDate.text = dateFmt.format(now)
-            // 右上角独立时间显示也随任务刷新，避免一直显示初始占位文本
-            binding.tvTime.text = timeFmt.format(now)
-            updateVideoSize()
+            uiState = uiState.copy(
+                clockText = timeFmt.format(now),
+                weekText = weekFmt.format(now),
+                dateText = dateFmt.format(now),
+            )
+            updateVideoSizeNow()
             handler.postDelayed(this, 1000)
         }
     }
@@ -1098,13 +1175,12 @@ class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
     private var lastNetSpeedKb = 0L
     private var lastNetSpeedTime = 0L
 
-    /** 网速平滑保持时长（毫秒）：下载分片间隙的短瞬保持上次速率，避免常驻网速闪动归 0（保持实时性） */
+    /** 网速平滑保持时长（毫秒） */
     private val netSpeedHoldMs = 1000L
 
-    /** 获取平滑后的网速（KB/s）：短瞬无下载流量时保持上次速率 */
     private fun currentNetSpeedKb(): Long {
         val now = System.currentTimeMillis()
-        val speed = binding.mVideoView.tcpSpeed.coerceAtLeast(0)
+        val speed = videoView.tcpSpeed.coerceAtLeast(0)
         if (speed > 0) {
             lastNetSpeedKb = speed
             lastNetSpeedTime = now
@@ -1115,20 +1191,21 @@ class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
 
     private val updateNetSpeedRun = object : Runnable {
         override fun run() {
-            // 右下角常驻网速：统计单位为 KB/s，除以 1024 换算为 MB/s 显示
             val speed = currentNetSpeedKb()
-            binding.tvNetSpeed.text = String.format(Locale.getDefault(), "%.2fMB/s", speed / 1024.0)
+            uiState = uiState.copy(
+                netSpeedText = String.format(Locale.getDefault(), "%.2fMB/s", speed / 1024.0)
+            )
             handler.postDelayed(this, 1000)
         }
     }
 
-    /** 右上角缓冲网速刷新任务：仅加载/缓冲期间运行，同步刷新右上角加载圈与速率 */
     private val updateBufferNetSpeedRun = object : Runnable {
         override fun run() {
             val speed = currentNetSpeedKb()
-            binding.tvLoadNetSpeedRightTop.text =
-                String.format(Locale.getDefault(), "%.2fMB/s", speed / 1024.0)
-            binding.llLoadNetSpeedRightTop.visibility = View.VISIBLE
+            uiState = uiState.copy(
+                bufferSpeedText = String.format(Locale.getDefault(), "%.2fMB/s", speed / 1024.0),
+                bufferSpeedVisible = true,
+            )
             handler.postDelayed(this, 1000)
         }
     }
@@ -1138,31 +1215,29 @@ class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
         val buffering = playState == PlayerConstants.STATE_PREPARING ||
             playState == PlayerConstants.STATE_BUFFERING
         if (buffering) {
+            handler.removeCallbacks(updateBufferNetSpeedRun)
             handler.post(updateBufferNetSpeedRun)
         } else {
             handler.removeCallbacks(updateBufferNetSpeedRun)
-            binding.llLoadNetSpeedRightTop.visibility = View.GONE
+            uiState = uiState.copy(bufferSpeedVisible = false)
         }
     }
 
     private fun showTime() {
-        if (appPreferences.getBoolean(AppConstants.LIVE_SHOW_TIME, false)) {
-            handler.post(updateTimeRun)
-            binding.tvTime.visibility = View.VISIBLE
-        } else {
-            handler.removeCallbacks(updateTimeRun)
-            binding.tvTime.visibility = View.GONE
-        }
+        uiState = uiState.copy(
+            showTime = appPreferences.getBoolean(AppConstants.LIVE_SHOW_TIME, false)
+        )
     }
 
     /** 网速开关：偏好开启时右下角常驻显示并刷新，关闭时恒隐藏 */
     private fun showNetSpeed() {
-        if (appPreferences.getBoolean(AppConstants.LIVE_SHOW_NET_SPEED, false)) {
+        val show = appPreferences.getBoolean(AppConstants.LIVE_SHOW_NET_SPEED, false)
+        uiState = uiState.copy(showNetSpeed = show)
+        handler.removeCallbacks(updateNetSpeedRun)
+        if (show) {
             handler.post(updateNetSpeedRun)
-            binding.tvNetSpeed.visibility = View.VISIBLE
         } else {
-            handler.removeCallbacks(updateNetSpeedRun)
-            binding.tvNetSpeed.visibility = View.GONE
+            uiState = uiState.copy(netSpeedText = "0.00MB/s")
         }
     }
 
@@ -1171,8 +1246,6 @@ class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
     // ------------------------------------------------------------------
 
     private fun savePref(key: String, value: Any) {
-        // 同步更新内存缓存并异步落盘：不依赖 Activity 生命周期，
-        // 避免点选后立即退出导致协程取消、偏好丢失（如直播解码器选择）
         appPreferences.putSync(key, value)
     }
 
@@ -1180,41 +1253,55 @@ class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
     // Flow 订阅
     // ------------------------------------------------------------------
 
+    private fun <U> collectStarted(flow: Flow<U>, action: suspend (U) -> Unit) {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) { flow.collect(action) }
+        }
+    }
+
     private fun observeFlows() {
         collectStarted(viewModel.channelGroups) { list ->
-            groupAdapter.setNewData(list)
-            if (list.isNotEmpty()) {
+            val groups = ArrayList(list)
+            uiState = uiState.copy(groups = groups)
+            if (groups.isNotEmpty()) {
                 val groupIndex = viewModel.currentGroupIndex.value
                 if (groupIndex >= 0) {
-                    groupAdapter.setSelectedGroupIndex(groupIndex)
-                    channelAdapter.setNewData(list.getOrNull(groupIndex)?.getLiveChannels())
+                    uiState = uiState.copy(
+                        selectedGroup = groupIndex,
+                        channels = groups.getOrNull(groupIndex)?.getLiveChannels() ?: emptyList(),
+                    )
                 }
             }
             // 频道列表加载完成后预加载所有频道 logo
             viewModel.preloadAllChannelLogos()
         }
         collectStarted(viewModel.currentGroupIndex) { index ->
-            if (index >= 0) groupAdapter.setSelectedGroupIndex(index)
+            if (index >= 0) {
+                // 同步分组内频道，保证竖屏默认展开当前播放分组时列表有内容
+                val channels = uiState.groups.getOrNull(index)?.getLiveChannels()
+                uiState = if (channels != null) {
+                    uiState.copy(selectedGroup = index, channels = channels)
+                } else {
+                    uiState.copy(selectedGroup = index)
+                }
+            }
         }
         collectStarted(viewModel.currentChannel) { channel ->
             if (channel != null) {
                 updateChannelInfo(channel)
-                // 切台立即同步刷新 logo（基于当前频道计算，不等待异步 loadEpg）
                 showChannelLogo()
-                // 同步频道列表选中态：当前播放的频道在列表中高亮并滚动到可见位置，
-                // 否则跨组切台/换源后列表选中态丢失（当前播放频道无焦点）
+                // 同步频道列表选中态：仅当本地列表对应播放分组时高亮，避免跨分组选中错误项
                 val idx = channel.channelIndex
-                if (idx >= 0) {
-                    channelAdapter.setSelectedChannelIndex(idx)
-                    binding.mChannelGridView.scrollToPosition(idx)
+                if (idx >= 0 && uiState.selectedGroup == viewModel.currentGroupIndex.value) {
+                    uiState = uiState.copy(selectedChannel = idx)
                 }
             }
         }
         collectStarted(viewModel.currentUrl) { url ->
             if (url.isNotEmpty()) {
-                binding.mVideoView.release()
-                binding.mVideoView.setUrl(url, viewModel.currentHeaders.value)
-                binding.mVideoView.start()
+                videoView.release()
+                videoView.setUrl(url, viewModel.currentHeaders.value)
+                videoView.start()
                 showChannelInfo()
             }
         }
@@ -1222,23 +1309,16 @@ class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
             updateEpgDisplay(list)
         }
         collectStarted(viewModel.channelNumberInput) { input ->
-            if (input.isEmpty()) {
-                binding.tvSelectedChannel.visibility = View.GONE
-                binding.tvSelectedChannel.text = ""
-            } else {
-                binding.tvSelectedChannel.text = input
-                binding.tvSelectedChannel.visibility = View.VISIBLE
-            }
+            uiState = uiState.copy(channelNumberInput = input)
         }
-        collectStarted(viewModel.loadState) { state ->
-            if (state == LiveLoadState.EMPTY) {
+        collectStarted(viewModel.loadState) { loadState ->
+            if (loadState == LiveLoadState.EMPTY) {
                 Toast.makeText(this, getString(uiR.string.toast_no_live_channel), Toast.LENGTH_SHORT).show()
                 finish()
             }
         }
         collectStarted(viewModel.toast) { msg ->
-            if (msg.isNotEmpty()) Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-            viewModel.consumeToast()
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         }
         collectStarted(viewModel.error) { msg ->
             Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
@@ -1246,65 +1326,68 @@ class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
     }
 
     private fun updateChannelInfo(channel: LiveChannelItem) {
-        binding.tvChannelName.text = channel.channelName
-        binding.tvChannelNumber.text = channel.channelNum.toString()
         val sourceNum = channel.sourceNum
         val sourceIdx = channel.sourceIndex
-        binding.tvSource.text = if (sourceNum <= 0) "1/1" else getString(uiR.string.live_line_fmt, sourceIdx + 1, sourceNum)
+        val sourceText = if (sourceNum <= 0) "1/1" else {
+            getString(uiR.string.live_line_fmt, sourceIdx + 1, sourceNum)
+        }
+        uiState = uiState.copy(
+            channelName = channel.channelName ?: "",
+            channelNumber = channel.channelNum,
+            sourceText = sourceText,
+            // 切台后清空上一频道的分辨率与台标，避免新流就绪前显示残留信息
+            videoSizeText = "",
+            logoDrawable = null,
+        )
     }
 
     /**
      * 展示频道 logo：
      * 内存缓存 → 本地文件缓存（未过期）→ 失败标记 → 网络 primary/fallback → 成功写缓存/失败标记。
-     * logo 地址由当前频道同步计算（computeChannelLogo），不依赖异步 StateFlow，切台立即刷新。
      */
     private fun showChannelLogo() {
         val channel = viewModel.currentChannel.value ?: return
         val channelName = channel.channelName ?: return
         val (logoUrl, fallback) = viewModel.computeChannelLogo(channelName)
-        val epgid = com.tvbox.kotlin.core.common.util.EpgUtil.getEpgid(channelName)?.ifEmpty { channelName } ?: channelName
-        val placeholder = com.tvbox.kotlin.core.ui.R.drawable.img_logo_placeholder
-        // 1. 内存缓存命中（未过期）
+        val epgid = com.tvbox.kotlin.core.common.util.EpgUtil.getEpgid(channelName)
+            ?.ifEmpty { channelName } ?: channelName
         viewModel.getCachedLogo(epgid)?.let {
-            binding.tvLogo.setImageDrawable(it)
+            uiState = uiState.copy(logoDrawable = it)
             return
         }
-        // 2. 本地文件缓存（未过期）：file:// URI 供 Coil 本地解码，避免被协议校验拦成占位图
-        val cacheFile = viewModel.getLogoCacheFile(epgid)
-        if (cacheFile.exists() &&
-            System.currentTimeMillis() - cacheFile.lastModified() < 24 * 60 * 60 * 1000L
-        ) {
-            CoilUtils.load(
-                this, binding.tvLogo, android.net.Uri.fromFile(cacheFile).toString(),
-                placeholder = placeholder, error = placeholder,
-                onSuccess = { viewModel.cacheLogo(epgid, it) }
-            )
-            return
-        }
-        // 3. 已标记失败：直接占位，不再重复请求
-        if (viewModel.isLogoFailed(epgid)) {
-            binding.tvLogo.setImageResource(placeholder)
-            return
-        }
-        // 4. 网络加载 primary（tvg-logo 或订阅地址 logo 字段），失败回退 fallback，再失败标记
-        CoilUtils.load(
-            this, binding.tvLogo, logoUrl,
-            placeholder = placeholder, error = placeholder,
-            onSuccess = { viewModel.cacheLogo(epgid, it) },
-            onFail = {
-                // 仅当前频道仍匹配该 epgid 时才继续回退/标记，避免切台后旧请求误操作
-                if (isCurrentEpgid(epgid) && fallback != null) {
-                    CoilUtils.load(
-                        this, binding.tvLogo, fallback,
-                        placeholder = placeholder, error = placeholder,
-                        onSuccess = { viewModel.cacheLogo(epgid, it) },
-                        onFail = { if (isCurrentEpgid(epgid)) viewModel.markLogoFailed(epgid) }
-                    )
-                } else if (isCurrentEpgid(epgid)) {
-                    viewModel.markLogoFailed(epgid)
-                }
+        logoJob?.cancel()
+        logoJob = lifecycleScope.launch {
+            val cacheFile = viewModel.getLogoCacheFile(epgid)
+            val fromFile = if (cacheFile.exists() &&
+                System.currentTimeMillis() - cacheFile.lastModified() < 24 * 60 * 60 * 1000L
+            ) {
+                CoilUtils.loadDrawable(this@LivePlayActivity, Uri.fromFile(cacheFile).toString(), 512)
+            } else {
+                null
             }
-        )
+            if (fromFile != null) {
+                // 文件缓存只回填内存，避免每次切台都重写一遍磁盘
+                viewModel.cacheLogo(epgid, fromFile, persist = false)
+                if (isCurrentEpgid(epgid)) uiState = uiState.copy(logoDrawable = fromFile)
+                return@launch
+            }
+            if (viewModel.isLogoFailed(epgid)) {
+                if (isCurrentEpgid(epgid)) uiState = uiState.copy(logoDrawable = null)
+                return@launch
+            }
+            var drawable = CoilUtils.loadDrawable(this@LivePlayActivity, logoUrl, 512)
+            if (drawable == null && fallback != null) {
+                drawable = CoilUtils.loadDrawable(this@LivePlayActivity, fallback, 512)
+            }
+            if (!isCurrentEpgid(epgid)) return@launch
+            if (drawable != null) {
+                viewModel.cacheLogo(epgid, drawable)
+                uiState = uiState.copy(logoDrawable = drawable)
+            } else {
+                viewModel.markLogoFailed(epgid)
+                uiState = uiState.copy(logoDrawable = null)
+            }
+        }
     }
 
     /** 指定 epgid 是否仍对应当前播放频道（切台后旧加载请求的结果应被忽略） */
@@ -1314,69 +1397,27 @@ class LivePlayActivity : BaseBindingActivity<ActivityLivePlayBinding>() {
         return (com.tvbox.kotlin.core.common.util.EpgUtil.getEpgid(name)?.ifEmpty { name } ?: name) == epgid
     }
 
-    private fun updateEpgDisplay(list: List<Epginfo>) {
-        // 当前频道是否支持回看，控制 EPG 列表"回看/预约"标记（CanBack）
-        epgAdapter.includeBack = viewModel.currentChannel.value?.include_back ?: false
-        // EPG 未命中时列表插入getString(uiR.string.live_no_program)条目(00:00-23:59)，
-        // 该条目覆盖全天时间，LiveEpgAdapter 会判定为当前时段显示"直播"图标+波纹图
-        if (list.isEmpty()) {
-            val placeholder = Epginfo(Date(), getString(uiR.string.live_no_program), Date(), "00:00", "23:59", 0)
-            epgAdapter.setNewData(listOf(placeholder))
-            epgAdapter.setSelectedEpgIndex(0)
-            binding.mEpgInfoGridView.setSelectedPosition(0)
-            binding.txtNoEpg.visibility = View.GONE
-            binding.tvCurrentProgramTime.text = "00:00 - 23:59"
-            binding.tvCurrentProgramName.text = getString(uiR.string.live_no_program)
-            binding.tvNextProgramTime.text = "00:00 - 23:59"
-            binding.tvNextProgramName.text = getString(uiR.string.live_no_program)
-            return
-        }
-        epgAdapter.setNewData(list)
-        // 左侧 EPG 面板：节目单为空时显示空态提示
-        binding.txtNoEpg.visibility = View.GONE
-        val now = Date()
-        var currentIdx = -1
-        for (i in list.indices.reversed()) {
-            val e = list[i]
-            if (e.startdateTime != null && e.enddateTime != null &&
-                now.after(e.startdateTime) && now.before(e.enddateTime)
-            ) {
-                currentIdx = i
-                break
-            }
-        }
-        if (currentIdx >= 0) {
-            val cur = list[currentIdx]
-            binding.tvCurrentProgramTime.text = "${cur.start} - ${cur.end}"
-            binding.tvCurrentProgramName.text = cur.title
-            if (currentIdx < list.size - 1) {
-                val next = list[currentIdx + 1]
-                binding.tvNextProgramTime.text = "${next.start} - ${next.end}"
-                binding.tvNextProgramName.text = next.title
-            } else {
-                binding.tvNextProgramTime.text = "00:00 - 23:59"
-                binding.tvNextProgramName.text = getString(uiR.string.live_no_program)
-            }
-            binding.mEpgInfoGridView.setSelectedPosition(currentIdx)
-            epgAdapter.setSelectedEpgIndex(currentIdx)
-            // 左侧 EPG 面板：滚动到当前播放节目（showEpg）
-            binding.mEpgInfoGridView.post {
-                binding.mEpgInfoGridView.smoothScrollToPosition(currentIdx)
-            }
+    // ------------------------------------------------------------------
+    // 主题
+    // ------------------------------------------------------------------
+
+    private fun resolveAccentColor(): Color {
+        val typedValue = TypedValue()
+        theme.resolveAttribute(uiR.attr.color_theme, typedValue, true)
+        return if (typedValue.type in TypedValue.TYPE_FIRST_COLOR_INT..TypedValue.TYPE_LAST_COLOR_INT) {
+            Color(typedValue.data)
         } else {
-            val first = list[0]
-            binding.tvCurrentProgramTime.text = "00:00 - 23:59"
-            binding.tvCurrentProgramName.text = getString(uiR.string.live_current_no_program)
-            binding.tvNextProgramTime.text = "${first.start} - ${first.end}"
-            binding.tvNextProgramName.text = first.title
+            PolarisAccent
         }
     }
 
-    private fun loadCurrentSourceList() {
-        val channel = viewModel.currentChannel.value ?: return
-        val sourceNames = channel.channelSourceNames ?: arrayListOf()
-        val items = sourceNames.mapIndexed { idx, name -> LiveSettingItem(idx, name) }.toMutableList()
-        settingGroups[0].items.clear()
-        settingGroups[0].items.addAll(items)
+    /** 按用户主题偏好应用主题，必须在 super.onCreate 之前调用 */
+    private fun applyThemePreference() {
+        try {
+            // 主题样式固定为液态玻璃，不再按多主题偏好切换
+            setTheme(uiR.style.NetfxTheme)
+        } catch (e: Throwable) {
+            LOG.e("applyThemePreference", e)
+        }
     }
 }

@@ -21,8 +21,19 @@ class WallpaperManager private constructor() {
     private var currentTask: Future<*>? = null
     private var cachedBitmap: Bitmap? = null
 
+    /** 壁纸变更监听：设置页更换壁纸后，已存在的 Compose 背景无需等待页面 resume 也能立即刷新 */
+    private val changeListeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+
     /** 加载代次：每次发起加载或清空缓存自增，用于丢弃过期的加载结果 */
     private var generation = 0
+
+    fun addChangeListener(listener: () -> Unit) {
+        changeListeners.addIfAbsent(listener)
+    }
+
+    fun removeChangeListener(listener: () -> Unit) {
+        changeListeners.remove(listener)
+    }
 
     fun interface LoadCallback {
         fun onLoaded(bitmap: Bitmap?)
@@ -65,6 +76,8 @@ class WallpaperManager private constructor() {
         currentTask?.cancel(false)
         currentTask = null
         cachedBitmap = null
+        // 主线程通知已展示的壁纸背景立即重新加载
+        mainHandler.post { changeListeners.forEach { it.invoke() } }
     }
 
     private fun doLoad(context: Context): Bitmap? {

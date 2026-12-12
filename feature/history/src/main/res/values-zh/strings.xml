@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="history_title">观看历史</string>
+    <string name="history_delete">删除</string>
+    <string name="history_done">完成</string>
+    <string name="history_clear">清空</string>
+    <string name="history_delete_tip">点击海报移除</string>
+    <string name="history_empty">暂无观看记录</string>
+</resources>

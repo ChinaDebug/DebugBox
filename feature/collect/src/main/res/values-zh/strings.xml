@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="collect_title">我的收藏</string>
+    <string name="collect_delete">删除</string>
+    <string name="collect_done">完成</string>
+    <string name="collect_clear">清空</string>
+    <string name="collect_delete_tip">点击海报移除</string>
+    <string name="collect_empty">还没有收藏</string>
+</resources>

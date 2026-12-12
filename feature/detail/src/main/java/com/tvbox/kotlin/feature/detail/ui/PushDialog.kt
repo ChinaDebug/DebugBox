@@ -1,78 +1,154 @@
 package com.tvbox.kotlin.feature.detail.ui
 
-import android.app.Dialog
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
-import android.view.LayoutInflater
-import android.view.View
-import android.view.ViewGroup
-import android.widget.ProgressBar
-import android.widget.TextView
 import android.widget.Toast
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.server.cast.discovery.DeviceDiscovery
 import com.tvbox.kotlin.core.server.cast.model.CastDevice
 import com.tvbox.kotlin.core.ui.R as CoreUiR
-import com.tvbox.kotlin.core.ui.dialog.BaseDialog
-import com.tvbox.kotlin.feature.detail.R
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisComposeDialog
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogButton
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogCard
+import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
 /**
- * 推送设备选择对话框。
- *
- * 搜索局域网内的 TVBox 设备（仅 deviceType == TVBOX），选择后通过接收端
- * RemoteServer 端口 9978 的 /action 接口，以 do=mirror 将当前影片镜像推送过去，
- * 由接收端自行解析站点并播放。
+ * 推送设备选择对话框（Compose 版）。
+ * 搜索局域网 TVBox 设备，选择后 POST /action（do=mirror）镜像推送当前影片。
+ * 尺寸同 dialog_push（vs_450 宽，列表 vs_200 高）。
  */
-class PushDialog(context: Context) : BaseDialog(context, CoreUiR.style.CustomDialogStyle) {
+class PushDialog(context: Context) : PolarisComposeDialog(context) {
 
-    private val deviceList = mutableListOf<CastDevice>()
-    private val adapter = PushDeviceAdapter()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val devices = mutableStateListOf<CastDevice>()
     private val discovery = DeviceDiscovery(context)
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(3, TimeUnit.SECONDS)
         .readTimeout(5, TimeUnit.SECONDS)
         .build()
-    private val mainHandler = Handler(Looper.getMainLooper())
 
+    private var scanning by mutableStateOf(true)
+    private var emptyRes by mutableStateOf<Int?>(null)
     private var vodId: String? = null
     private var sourceKey: String? = null
     private var isPushing = false
 
-    private lateinit var recyclerView: RecyclerView
-    private lateinit var progressBar: ProgressBar
-    private lateinit var tvScanning: TextView
-    private lateinit var tvEmpty: TextView
-
     init {
-        setContentView(R.layout.dialog_push)
-        window?.setBackgroundDrawableResource(android.R.color.transparent)
-
-        recyclerView = findViewById(R.id.recyclerView)
-        progressBar = findViewById(R.id.progressBar)
-        tvScanning = findViewById(R.id.tvScanning)
-        tvEmpty = findViewById(R.id.tvEmpty)
-
-        recyclerView.layoutManager = LinearLayoutManager(context)
-        recyclerView.adapter = adapter
-
-        // 设备点击：防止重复点击
-        adapter.onItemClick = { device ->
-            if (!isPushing) {
-                isPushing = true
-                pushToDevice(device)
+        setDialogContent { close ->
+            PolarisDialogCard(maxWidth = polarisVs(450), contentPadding = polarisVs(20)) {
+                Text(
+                    text = stringResource(CoreUiR.string.push_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(polarisVs(20)))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(polarisVs(200)),
+                ) {
+                    if (devices.isNotEmpty()) {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(polarisVs(5)),
+                        ) {
+                            items(devices) { device ->
+                                PushDeviceRow(device) {
+                                    if (!isPushing) {
+                                        isPushing = true
+                                        pushToDevice(device)
+                                        close()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (scanning) {
+                        Column(
+                            modifier = Modifier.align(Alignment.Center),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            CircularProgressIndicator(
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.height(polarisVs(40)),
+                            )
+                            Spacer(Modifier.height(polarisVs(10)))
+                            Text(
+                                text = stringResource(CoreUiR.string.push_scanning),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    } else if (devices.isEmpty() && emptyRes != null) {
+                        Text(
+                            text = stringResource(emptyRes!!),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.align(Alignment.Center),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(polarisVs(20)))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(polarisVs(10)),
+                ) {
+                    PolarisDialogButton(
+                        text = stringResource(CoreUiR.string.push_refresh),
+                        modifier = Modifier.weight(1f),
+                    ) { startDiscovery() }
+                    PolarisDialogButton(
+                        text = stringResource(CoreUiR.string.push_cancel),
+                        modifier = Modifier.weight(1f),
+                    ) { close() }
+                }
             }
         }
-
-        findViewById<TextView>(R.id.btnRefresh).setOnClickListener { startDiscovery() }
-        findViewById<TextView>(R.id.btnCancel).setOnClickListener { dismiss() }
-
-        // 开始搜索设备
+        setOnDismissListener {
+            discovery.stopDiscovery()
+            scope.cancel()
+        }
         startDiscovery()
     }
 
@@ -82,42 +158,33 @@ class PushDialog(context: Context) : BaseDialog(context, CoreUiR.style.CustomDia
         this.sourceKey = sourceKey
     }
 
-    /** 开始搜索设备 */
     private fun startDiscovery() {
-        deviceList.clear()
-        adapter.notifyDataSetChanged()
-
-        progressBar.visibility = View.VISIBLE
-        tvScanning.visibility = View.VISIBLE
-        tvScanning.setText(CoreUiR.string.push_scanning)
-        tvEmpty.visibility = View.GONE
-
+        devices.clear()
+        scanning = true
+        emptyRes = null
         discovery.startDiscovery(object : DeviceDiscovery.DeviceDiscoveryListener {
             override fun onDeviceFound(device: CastDevice) {
-                // 只添加 TVBox 类型的设备（用于镜像推送），按 host:port 去重
-                if (device.deviceType == CastDevice.DeviceType.TVBOX &&
-                    deviceList.none { it.hostAddress == device.hostAddress && it.port == device.port }
-                ) {
-                    deviceList.add(device)
-                    adapter.notifyDataSetChanged()
+                scope.launch {
+                    if (device.deviceType == CastDevice.DeviceType.TVBOX &&
+                        devices.none { it.hostAddress == device.hostAddress && it.port == device.port }
+                    ) {
+                        devices.add(device)
+                    }
                 }
-                tvEmpty.visibility = if (deviceList.isEmpty()) View.VISIBLE else View.GONE
             }
 
             override fun onDiscoveryComplete() {
-                progressBar.visibility = View.GONE
-                tvScanning.visibility = View.GONE
-                if (deviceList.isEmpty()) {
-                    tvEmpty.visibility = View.VISIBLE
-                    tvEmpty.setText(CoreUiR.string.push_no_devices)
+                scope.launch {
+                    scanning = false
+                    if (devices.isEmpty()) emptyRes = CoreUiR.string.push_no_devices
                 }
             }
 
             override fun onDiscoveryError(error: String) {
-                progressBar.visibility = View.GONE
-                tvScanning.visibility = View.GONE
-                tvEmpty.visibility = View.VISIBLE
-                tvEmpty.setText(CoreUiR.string.push_scan_error)
+                scope.launch {
+                    scanning = false
+                    emptyRes = CoreUiR.string.push_scan_error
+                }
             }
         })
     }
@@ -131,11 +198,10 @@ class PushDialog(context: Context) : BaseDialog(context, CoreUiR.style.CustomDia
             return
         }
         Toast.makeText(context, "正在推送到: ${device.name}", Toast.LENGTH_SHORT).show()
-
         Thread {
             var result: String? = null
             try {
-                val url = "http://${device.hostAddress}:${REMOTE_SERVER_PORT}/action"
+                val url = "http://${device.hostAddress}:$REMOTE_SERVER_PORT/action"
                 val form = FormBody.Builder()
                     .add("id", id)
                     .add("sourceKey", key)
@@ -143,69 +209,48 @@ class PushDialog(context: Context) : BaseDialog(context, CoreUiR.style.CustomDia
                     .build()
                 val request = Request.Builder().url(url).post(form).build()
                 httpClient.newCall(request).execute().use { response ->
-                    if (response.isSuccessful) {
-                        result = response.body?.string()?.trim()
-                    }
+                    if (response.isSuccessful) result = response.body.string().trim()
                 }
             } catch (_: Exception) {
                 result = null
             }
-            mainHandler.post { handlePushResult(result) }
-        }.start()
-
-        dismiss()
-    }
-
-    /** 处理推送结果，映射 DetailActivity.pushVod */
-    private fun handlePushResult(result: String?) {
-        when (result) {
-            "mirrored" -> toast(CoreUiR.string.push_success)
-            "source_not_found" -> toast("接收端无此站点")
-            "missing_params" -> toast("参数缺失")
-            else -> toast(CoreUiR.string.push_failed)
-        }
-    }
-
-    private fun toast(resId: Int) {
-        Toast.makeText(context, context.getString(resId), Toast.LENGTH_SHORT).show()
-    }
-
-    private fun toast(text: String) {
-        Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
-    }
-
-    override fun dismiss() {
-        discovery.stopDiscovery()
-        super.dismiss()
-    }
-
-    /** 设备列表适配器 */
-    private inner class PushDeviceAdapter : RecyclerView.Adapter<PushDeviceAdapter.ViewHolder>() {
-
-        var onItemClick: ((CastDevice) -> Unit)? = null
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
-            val view = LayoutInflater.from(parent.context)
-                .inflate(R.layout.item_push_device, parent, false)
-            return ViewHolder(view)
-        }
-
-        override fun onBindViewHolder(holder: ViewHolder, position: Int) {
-            holder.bind(deviceList[position])
-        }
-
-        override fun getItemCount(): Int = deviceList.size
-
-        inner class ViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
-            private val tvName: TextView = itemView.findViewById(R.id.tvDeviceName)
-            private val tvIp: TextView = itemView.findViewById(R.id.tvDeviceIp)
-
-            fun bind(device: CastDevice) {
-                tvName.text = device.name
-                // 显示推送端口 9978，而非投屏端口 9979
-                tvIp.text = "${device.hostAddress}:$REMOTE_SERVER_PORT"
-                itemView.setOnClickListener { onItemClick?.invoke(device) }
+            val text = when (result) {
+                "mirrored" -> context.getString(CoreUiR.string.push_success)
+                "source_not_found" -> "接收端无此站点"
+                "missing_params" -> "参数缺失"
+                else -> context.getString(CoreUiR.string.push_failed)
             }
+            scope.launch { Toast.makeText(context, text, Toast.LENGTH_SHORT).show() }
+        }.start()
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun PushDeviceRow(device: CastDevice, onClick: () -> Unit) {
+        val shape = RoundedCornerShape(10.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = polarisVs(60))
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f), shape)
+                .polarisFocus(shape = shape, scale = 1.01f, onClick = onClick)
+                .padding(horizontal = polarisVs(15), vertical = polarisVs(10)),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                text = device.name,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "${device.hostAddress}:$REMOTE_SERVER_PORT",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
         }
     }
 

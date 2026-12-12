@@ -182,10 +182,6 @@ class ControllerListenerDelegate(
         menuController.showCastDialog()
     }
 
-    override fun onScreenDisplayClick() {
-        menuController.showScreenDisplayMenu()
-    }
-
     override fun onOrientationClick() {
         menuController.switchOrientation()
     }

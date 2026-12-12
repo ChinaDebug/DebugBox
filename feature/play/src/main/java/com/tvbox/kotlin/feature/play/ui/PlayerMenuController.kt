@@ -17,9 +17,6 @@ import com.tvbox.kotlin.core.ui.dialog.SelectDialog
  */
 class PlayerMenuController(private val host: PlayHost) {
 
-    /** 当前弹出的锚点菜单（倍速/屏显），关闭时恢复控制栏自动隐藏 */
-    private var currentPopup: PlayerPopupMenu? = null
-
     /** 切换播放器内核后重新装配并播放的回调（宿主装配时绑定 session.startPlayUrl） */
     var onRestartPlay: (() -> Unit)? = null
 
@@ -70,20 +67,6 @@ class PlayerMenuController(private val host: PlayHost) {
         val videoCount = if (hasPlayer) PlayerMenuHelper.buildExoVideoTracks(host.videoView).size else 0
         host.controller.setAudioTrackVisible(audioCount > 1)
         host.controller.setVideoTrackVisible(videoCount > 1)
-    }
-
-    /** 显示屏显设置锚点菜单 */
-    fun showScreenDisplayMenu() {
-        if (currentPopup?.isShowing() == true) {
-            currentPopup?.dismiss()
-            currentPopup = null
-            return
-        }
-        currentPopup = PlayerMenuHelper.showScreenDisplayMenu(host.context, host.controller)
-        currentPopup?.setOnDismissListener {
-            currentPopup = null
-            host.controller.resumeAutoHide()
-        }
     }
 
     /** 横竖屏切换（横屏→竖屏，竖屏→横屏） */

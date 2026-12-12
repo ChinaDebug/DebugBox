@@ -296,10 +296,12 @@ abstract class BaseBindingActivity<T : ViewDataBinding> : AppCompatActivity(), C
                 val lp = window.attributes
                 lp.layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                // 允许窗口越界绘制到系统栏区域，配合 setDecorFitsSystemWindows(false) 覆盖到刘海区
-                lp.flags = lp.flags or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                // 允许窗口越界绘制到系统栏区域，配合 setDecorFitsSystemWindows(false) 覆盖到刘海区；
+                // Android 10 及以下 NO_LIMITS 会让窗口尺寸不随旋转重算，旋转后仍按横屏排布
+                lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                }
                 window.attributes = lp
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -309,21 +311,43 @@ abstract class BaseBindingActivity<T : ViewDataBinding> : AppCompatActivity(), C
         }
     }
 
-    /** 隐藏状态栏，保留导航栏；刘海延伸由 [applyCutoutMode] 在窗口创建时处理 */
+    /**
+     * 系统栏策略：
+     * - 横屏：隐藏状态栏与导航栏，符合 TV 全屏设计；
+     * - 竖屏：保留透明沉浸式状态栏与底部导航栏，由 Compose 的 insets 做内容避让。
+     */
     private fun hideSystemUI() {
         try {
+            val landscape = resources.configuration.orientation ==
+                android.content.res.Configuration.ORIENTATION_LANDSCAPE
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 val controller = window.insetsController
-                controller?.hide(WindowInsets.Type.statusBars())
-                controller?.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+                if (landscape) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+                    controller?.hide(WindowInsets.Type.statusBars())
+                    controller?.hide(WindowInsets.Type.navigationBars())
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+                    controller?.show(WindowInsets.Type.statusBars())
+                    controller?.show(WindowInsets.Type.navigationBars())
+                    window.statusBarColor = android.graphics.Color.TRANSPARENT
+                }
+                controller?.systemBarsBehavior =
+                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             } else {
                 @Suppress("DEPRECATION")
-                window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or
-                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-                    View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-                    View.SYSTEM_UI_FLAG_FULLSCREEN or
-                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                val decor = window.decorView
+                if (landscape) {
+                    decor.systemUiVisibility = decor.systemUiVisibility or
+                        View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                        View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                        View.SYSTEM_UI_FLAG_FULLSCREEN or
+                        View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                } else {
+                    decor.systemUiVisibility = decor.systemUiVisibility and
+                        View.SYSTEM_UI_FLAG_FULLSCREEN.inv()
+                    window.statusBarColor = android.graphics.Color.TRANSPARENT
+                }
             }
         } catch (_: Throwable) {
         }
@@ -440,17 +464,8 @@ abstract class BaseBindingActivity<T : ViewDataBinding> : AppCompatActivity(), C
      */
     private fun applyThemePreference() {
         try {
-            val themeStyles = intArrayOf(
-                R.style.NetfxTheme,
-                R.style.DoraeTheme,
-                R.style.PepsiTheme,
-                R.style.NarutoTheme,
-                R.style.MinionTheme,
-                R.style.YagamiTheme,
-                R.style.SakuraTheme
-            )
-            val index = AppPreferences.getShared(this).getInt(AppConstants.THEME_SELECT, 0)
-            setTheme(themeStyles[index.coerceIn(0, themeStyles.lastIndex)])
+            // 主题固定为液态玻璃风格，不再读取多主题偏好
+            setTheme(R.style.NetfxTheme)
         } catch (e: Throwable) {
             LOG.e("applyThemePreference", e)
         }

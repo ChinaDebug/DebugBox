@@ -42,7 +42,7 @@ class MovieSort : Serializable {
 
         /** 已选筛选项数量 */
         fun filterSelectCount(): Int {
-            return filterSelect.values.count { it != null }
+            return filterSelect.values.count()
         }
 
         override fun compareTo(other: SortData): Int = this.sort - other.sort
