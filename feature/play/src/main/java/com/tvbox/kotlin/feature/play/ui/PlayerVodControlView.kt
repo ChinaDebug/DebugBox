@@ -2481,7 +2481,7 @@ class PlayerVodControlView @JvmOverloads constructor(
         Box(
             modifier
                 .size(size)
-                // 默认无底，仅聚焦时显示背景与描边（同原版 selector 行为）
+                // 默认无底，仅聚焦时显示背景与描边
                 .then(if (focused) Modifier.background(focusedControlBg(), CircleShape) else Modifier)
                 .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                 .polarisFocus(

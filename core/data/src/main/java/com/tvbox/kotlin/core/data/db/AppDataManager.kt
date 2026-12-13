@@ -75,7 +75,7 @@ class AppDataManager internal constructor(
 
     /**
      * 恢复数据库，覆盖当前数据库文件。
-     * 恢复前校验备份文件可正常打开且版本不高于当前版本：旧版本备份由 Room 自动迁移，
+     * 恢复前校验备份文件可正常打开且版本不高于当前版本：低版本备份由 Room 自动迁移，
      * 版本高于当前版本的备份（无法降级）与损坏文件会被拒绝，避免启动崩溃。
      */
     @Throws(IOException::class)
@@ -101,8 +101,8 @@ class AppDataManager internal constructor(
     /**
      * 校验备份数据库文件：可正常打开且 schema 版本（user_version）不高于当前版本。
      * - 版本等于当前：直接恢复；
-     * - 版本低于当前（旧版 App 备份）：恢复后由 Room 迁移链自动升级，数据保留；
-     * - 版本高于当前（较高版本备份恢复到旧版 App）或文件损坏：拒绝，避免崩溃。
+     * - 版本低于当前（低版本备份）：恢复后由 Room 迁移链自动升级，数据保留；
+     * - 版本高于当前（较高版本备份恢复到低版本 App）或文件损坏：拒绝，避免崩溃。
      */
     fun isBackupCompatible(path: File): Boolean {
         if (!path.exists()) return false
@@ -135,7 +135,7 @@ class AppDataManager internal constructor(
         /** 主库与所有附属文件后缀，备份/恢复/隔离时统一处理 */
         private val DB_FILE_SUFFIXES = listOf("", "-wal", "-shm", "-journal")
 
-        /** 旧版本曾使用带版本号的库文件名，升级时接管其数据，避免历史/收藏丢失 */
+        /** 早期版本曾使用带版本号的库文件名，升级时接管其数据，避免历史/收藏丢失 */
         private val LEGACY_DB_NAME_REGEX = Regex("^$DB_NAME\\.v(\\d+)\\.db$")
 
         private const val SQLITE_MAGIC = "SQLite format 3\u0000"

@@ -13,7 +13,7 @@ import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** 旧版 DataStore 存储，仅用于首次启动时一次性迁移到 MMKV */
+/** DataStore 存储，仅用于首次启动时一次性迁移到 MMKV */
 private val Context.legacyPreferencesDataStore: DataStore<Preferences> by preferencesDataStore(name = "tvbox_settings")
 
 /**
@@ -107,7 +107,7 @@ class AppPreferences @Inject constructor(
         }
     }
 
-    /** 将旧版 DataStore 中的偏好一次性导入 MMKV，导入后写入标记避免重复执行 */
+    /** 将 DataStore 中的偏好一次性导入 MMKV，导入后写入标记避免重复执行 */
     private fun migrateLegacyDataStore() {
         val store = mmkv ?: return
         if (store.containsKey(KEY_LEGACY_MIGRATED)) return

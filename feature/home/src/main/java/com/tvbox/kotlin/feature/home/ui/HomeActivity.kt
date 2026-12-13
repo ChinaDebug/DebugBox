@@ -187,6 +187,12 @@ class HomeActivity : AppCompatActivity() {
         applyHomeSystemBars()
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // 窗口未获得焦点时下发的系统栏请求会被系统丢弃，获焦后重新应用
+        if (hasFocus) applyHomeSystemBars()
+    }
+
     /** 允许窗口延伸到系统栏/刘海区域（横屏隐藏状态栏时内容仍铺满全屏） */
     private fun applyCutoutMode() {
         try {
@@ -202,7 +208,7 @@ class HomeActivity : AppCompatActivity() {
                 window.attributes = lp
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                window.setDecorFitsSystemWindows(false)
+                WindowCompat.setDecorFitsSystemWindows(window, false)
             }
         } catch (_: Throwable) {
         }

@@ -1,5 +1,6 @@
 package com.tvbox.kotlin.feature.setting.ui
 
+import android.os.Build
 import android.os.Bundle
 import android.util.TypedValue
 import android.widget.Toast
@@ -567,8 +568,13 @@ class SettingActivity : AppCompatActivity() {
         if (isFinishing || isDestroyed) return
         navigator.goSplash(this, true)
         finish()
-        @Suppress("DEPRECATION")
-        overridePendingTransition(0, 0)
+        // API 34 起 overridePendingTransition 弃用，改在关闭方向上声明过渡
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        } else {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+        }
     }
 
     private fun resolveAccentColor(): Color {

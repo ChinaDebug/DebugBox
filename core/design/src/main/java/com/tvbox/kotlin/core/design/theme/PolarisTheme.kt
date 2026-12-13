@@ -111,7 +111,7 @@ val PolarisPaletteStyleNames: List<String> = listOf("默认", "鲜艳", "柔和"
 /** 明暗模式名称：跟随系统即随系统日夜自动切换 */
 val PolarisThemeModeNames: List<String> = listOf("跟随系统", "浅色", "深色")
 
-/** 主题配置本地存储，键名独立于旧版 THEME_SELECT */
+/** 主题配置本地存储，键名独立于 THEME_SELECT */
 object PolarisThemeStore {
     private const val KEY_SOURCE = "polaris_theme_source"
     private const val KEY_MODE = "polaris_theme_mode"

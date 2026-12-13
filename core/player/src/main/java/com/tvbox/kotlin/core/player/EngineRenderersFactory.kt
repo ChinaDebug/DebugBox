@@ -43,7 +43,7 @@ object PlayerEngineConfig {
     private var audioPassthrough: Boolean = false
 
     fun apply(rendererMode: Int, enableAudioPassthrough: Boolean) {
-        // 备份恢复/旧版本可能写入越界档位，统一归一到已知模式，避免落入未知分支
+        // 备份恢复/低版本可能写入越界档位，统一归一到已知模式，避免落入未知分支
         mode = rendererMode.coerceIn(MODE_HARDWARE_FIRST, MODE_SOFTWARE_ONLY)
         audioPassthrough = enableAudioPassthrough
     }
@@ -130,7 +130,7 @@ internal class EngineRenderersFactory(context: Context) : DefaultRenderersFactor
                 out.add(
                     idx,
                     CapabilityAwareMediaCodecVideoRenderer(
-                        context, mediaCodecSelector, allowedVideoJoiningTimeMs,
+                        context, mediaCodecSelector, allowedVideoJoiningTimeMs, enableDecoderFallback,
                         eventHandler, eventListener, MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY
                     )
                 )
@@ -248,12 +248,18 @@ internal class EngineRenderersFactory(context: Context) : DefaultRenderersFactor
         context: Context,
         mediaCodecSelector: MediaCodecSelector,
         allowedJoiningTimeMs: Long,
+        enableDecoderFallback: Boolean,
         eventHandler: Handler?,
         eventListener: VideoRendererEventListener?,
         maxDroppedFramesToNotify: Int
     ) : MediaCodecVideoRenderer(
-        context, mediaCodecSelector, allowedJoiningTimeMs,
-        eventHandler, eventListener, maxDroppedFramesToNotify
+        MediaCodecVideoRenderer.Builder(context)
+            .setMediaCodecSelector(mediaCodecSelector)
+            .setAllowedJoiningTimeMs(allowedJoiningTimeMs)
+            .setEnableDecoderFallback(enableDecoderFallback)
+            .setEventHandler(eventHandler)
+            .setEventListener(eventListener)
+            .setMaxDroppedFramesToNotify(maxDroppedFramesToNotify)
     ) {
 
         override fun createPlaybackVideoGraphWrapper(
@@ -283,6 +289,9 @@ internal class EngineRenderersFactory(context: Context) : DefaultRenderersFactor
             // 排除软件解码器（OMX.google.* 声明所有 profile，会掩盖硬件能力不足）
             return try {
                 val mimeType = format.sampleMimeType
+                // MimeTypes 的同名入口为 Java 不稳定 API，Kotlin 编译期无法解析，
+                // 保留兼容 H.264/HEVC 初始化数据的解析入口
+                @Suppress("DEPRECATION")
                 val profileLevel = MediaCodecUtil.getCodecProfileAndLevel(format)
                 if (mimeType == null || profileLevel == null || profileLevel.first == Format.NO_VALUE) {
                     support

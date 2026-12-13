@@ -144,7 +144,7 @@ object OkHttp {
     }
 
     private fun getBuilder(): OkHttpClient.Builder {
-        // 兼容旧版 TLS 源：默认 ConnectionSpec（MODERN_TLS）仅允许 TLSv1.2+，
+        // 兼容低版本 TLS 源：默认 ConnectionSpec（MODERN_TLS）仅允许 TLSv1.2+，
         // 部分订阅源服务器只支持 TLSv1.1，握手会报 "protocol TLSv1.1 is not supported"；
         // 显式放行设备支持的全部 TLS 版本与密码套件（结合 SSLCompat 自定义 SSLSocketFactory）。
         // 必须同时放行 CLEARTEXT：手动设置 connectionSpecs 后若不包含 CLEARTEXT，

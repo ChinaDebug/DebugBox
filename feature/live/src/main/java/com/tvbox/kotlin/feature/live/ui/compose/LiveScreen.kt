@@ -202,7 +202,7 @@ class LiveActions(
     val focusSettingItem: (Int) -> Unit = {},
     /** 竖屏：切换下方区域的频道节目单/设置面板 */
     val toggleSetting: () -> Unit = {},
-    /** 竖屏：进入原版横屏全屏 */
+    /** 竖屏：进入横屏全屏 */
     val enterFullscreen: () -> Unit = {},
 )
 
@@ -249,7 +249,7 @@ fun LiveScreen(
     videoView: MyVideoView,
 ) {
     // 竖屏（移动端）：顶部 16:9 播放窗 + 下方常驻节目单，背景复用首页取色快照；
-    // 横屏（全屏）保持原版全屏设计
+    // 横屏（全屏）保持全屏设计
     val configuration = LocalConfiguration.current
     val compact = configuration.screenWidthDp < configuration.screenHeightDp
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -353,7 +353,7 @@ fun LiveScreen(
                 }
             }
         } else {
-            // 底部频道信息条（横屏原版）
+            // 底部频道信息条
             AnimatedVisibility(
                 visible = state.channelInfoVisible,
                 modifier = Modifier.align(Alignment.BottomCenter),
@@ -852,7 +852,7 @@ private fun EpgDateColumn(
 ) {
     val portrait = LocalConfiguration.current.let { it.screenWidthDp < it.screenHeightDp }
     val itemHeight = if (portrait) 40.dp else polarisVs(60)
-    // 与原版一致：日期列高度随内容，整体在面板内垂直居中
+    // 日期列高度随内容，整体在面板内垂直居中
     LazyColumn(
         modifier = modifier,
         contentPadding = PaddingValues(
@@ -1077,7 +1077,7 @@ private fun PortraitSettingPanel(
     modifier: Modifier = Modifier,
 ) {
     Row(modifier) {
-        // 竖屏设置：功能项竖列在左，分组竖列在右（与原版设置面板顺序一致）
+        // 竖屏设置：功能项竖列在左，分组竖列在右
         SettingItemColumn(state, actions, Modifier.weight(1f), centered = false)
         VerticalLine()
         SettingGroupColumn(state, actions, Modifier.width(polarisVs(190)))
@@ -1232,14 +1232,14 @@ private fun ChannelInfoBar(
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 台标尺寸按原版：横屏宽 vs_200、随信息区高度；竖屏缩小为占用较小空间
+        // 台标尺寸：横屏宽 vs_200、随信息区高度；竖屏缩小为占用较小空间
         ChannelLogo(
             drawable = state.logoDrawable,
             portrait = portrait,
             modifier = if (portrait) {
                 Modifier.width(64.dp).height(40.dp)
             } else {
-                // 台标高度贴近原版信息列内容高度，避免固定过大高度把底部渐变条撑高
+                // 台标高度贴近信息列内容高度，避免固定过大高度把底部渐变条撑高
                 Modifier.width(polarisVs(200)).height(polarisVs(100))
             },
         )
@@ -1424,7 +1424,7 @@ private fun HorizontalLine() {
     )
 }
 
-/** 面板边缘的"节目/信息"切换条（宽 vs_30，聚焦时主题色底 + 白描边），内容整体垂直居中 */
+/** 面板边缘的"节目/信息"切换条；聚焦底色与描边只包裹内容块，不铺满整条高度 */
 @Composable
 private fun HandleBar(
     topText: String,
@@ -1435,53 +1435,59 @@ private fun HandleBar(
 ) {
     var focused by remember { mutableStateOf(false) }
     val portrait = LocalConfiguration.current.let { it.screenWidthDp < it.screenHeightDp }
+    val barWidth = if (portrait) 32.dp else polarisVs(30)
     val shape = RoundedCornerShape(polarisVs(10))
-    Column(
-        modifier = Modifier
-            .fillMaxHeight()
-            .width(if (portrait) 32.dp else polarisVs(30))
-            .onFocusChanged { focused = it.isFocused }
-            .polarisFocus(
-                shape = shape,
-                scale = 1f,
-                onClick = onClick,
-            )
-            .background(
-                if (focused) MaterialTheme.colorScheme.primary.copy(alpha = 0.40f)
-                else Color.Transparent,
-                shape,
-            )
-            .padding(
-                horizontal = if (portrait) 4.dp else polarisVs(3),
-                vertical = if (portrait) 10.dp else polarisVs(20),
-            ),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(
-            if (portrait) 6.dp else polarisVs(8),
-            Alignment.CenterVertically,
-        ),
+    Box(
+        modifier = Modifier.fillMaxHeight().width(barWidth),
+        contentAlignment = Alignment.Center,
     ) {
-        // 切换条位于面板内，文字与图标统一跟随主题
-        Text(
-            text = verticalText(topText),
-            style = infoStyle(12.sp, FontWeight.Bold, onVideo = false),
-            textAlign = TextAlign.Center,
-        )
-        Image(
-            painter = painterResource(uiR.drawable.scrollviewleft),
-            contentDescription = null,
-            colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface),
+        Column(
             modifier = Modifier
-                .size(polarisVs(18))
-                .padding(polarisVs(2))
-                // 展开态箭头向左，收起态水平翻转指向右
-                .graphicsLayer { if (!expand) scaleX = -1f },
-        )
-        Text(
-            text = verticalText(bottomText),
-            style = infoStyle(12.sp, FontWeight.Bold, onVideo = false),
-            textAlign = TextAlign.Center,
-        )
+                .fillMaxWidth()
+                .clip(shape)
+                .onFocusChanged { focused = it.isFocused }
+                .polarisFocus(
+                    shape = shape,
+                    scale = 1f,
+                    onClick = onClick,
+                )
+                .background(
+                    if (focused) MaterialTheme.colorScheme.primary.copy(alpha = 0.40f)
+                    else Color.Transparent,
+                    shape,
+                )
+                .padding(
+                    horizontal = if (portrait) 4.dp else polarisVs(3),
+                    vertical = if (portrait) 10.dp else polarisVs(16),
+                ),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(
+                if (portrait) 6.dp else polarisVs(8),
+                Alignment.CenterVertically,
+            ),
+        ) {
+            // 切换条位于面板内，文字与图标统一跟随主题
+            Text(
+                text = verticalText(topText),
+                style = infoStyle(12.sp, FontWeight.Bold, onVideo = false),
+                textAlign = TextAlign.Center,
+            )
+            Image(
+                painter = painterResource(uiR.drawable.scrollviewleft),
+                contentDescription = null,
+                colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface),
+                modifier = Modifier
+                    .size(polarisVs(18))
+                    .padding(polarisVs(2))
+                    // 展开态箭头向左，收起态水平翻转指向右
+                    .graphicsLayer { if (!expand) scaleX = -1f },
+            )
+            Text(
+                text = verticalText(bottomText),
+                style = infoStyle(12.sp, FontWeight.Bold, onVideo = false),
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 

@@ -1,7 +1,6 @@
 package com.tvbox.kotlin.feature.play.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,21 +8,22 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.tvbox.kotlin.core.design.component.PolarisThinSlider
 import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.player.effect.anime4k.Anime4kSettings
 import com.tvbox.kotlin.core.ui.R as uiR
@@ -76,6 +76,8 @@ class PictureCustomDialog(
     init {
         setDialogContent { close ->
             PolarisDialogCard(maxWidth = polarisVs(700), contentPadding = polarisVs(30)) {
+                // 当前正在聚焦或拖动的参数下标，用于高亮对应名称与数值
+                var activeIndex by remember { mutableIntStateOf(-1) }
                 Box(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center,
@@ -88,37 +90,47 @@ class PictureCustomDialog(
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Box(Modifier.align(Alignment.CenterEnd)) {
-                        CloseButton(onClick = { close() })
-                    }
                 }
-                Spacer(Modifier.height(polarisVs(10)))
+                Spacer(Modifier.height(polarisVs(12)))
                 params.forEachIndexed { index, param ->
                     val value = values.getOrElse(index) { param.min }
+                    val active = activeIndex == index
                     Row(
-                        modifier = Modifier.fillMaxWidth().height(polarisVs(45)),
+                        modifier = Modifier.fillMaxWidth().height(polarisVs(34)),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = stringResource(param.labelRes),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.width(polarisVs(160)),
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (active) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.width(polarisVs(150)),
                         )
-                        Slider(
+                        PolarisThinSlider(
                             value = value,
-                            onValueChange = { values[index] = it },
                             valueRange = param.min..param.max,
+                            onValueChange = { values[index] = it },
+                            height = polarisVs(34),
+                            onActiveChanged = { isActive ->
+                                if (isActive) {
+                                    activeIndex = index
+                                } else if (activeIndex == index) {
+                                    activeIndex = -1
+                                }
+                            },
                             modifier = Modifier
                                 .weight(1f)
-                                .height(polarisVs(40)),
+                                .padding(horizontal = polarisVs(12)),
                         )
                         Text(
                             text = param.format(value),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (active) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurface,
                             textAlign = TextAlign.End,
-                            modifier = Modifier.width(polarisVs(80)),
+                            modifier = Modifier.width(polarisVs(72)),
                         )
                     }
                 }
@@ -177,25 +189,4 @@ class PictureCustomDialog(
     private fun decimal(value: Float): String = String.format(Locale.US, "%.2f", value)
 
     private fun integer(value: Float): String = String.format(Locale.US, "%.0f", value)
-
-    @androidx.compose.runtime.Composable
-    private fun CloseButton(onClick: () -> Unit) {
-        val shape = RoundedCornerShape(10.dp)
-        Box(
-            modifier = Modifier
-                .width(polarisVs(40))
-                .heightIn(min = polarisVs(40))
-                .clip(shape)
-                .background(MaterialTheme.colorScheme.surfaceVariant, shape)
-                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), shape)
-                .polarisFocus(shape = shape, scale = 1.04f, onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = "✕",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-    }
 }

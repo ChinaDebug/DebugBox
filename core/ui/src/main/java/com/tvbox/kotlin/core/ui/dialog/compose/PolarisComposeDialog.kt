@@ -150,12 +150,6 @@ open class PolarisComposeDialog(
     override fun show() {
         super.show()
         val window = window ?: return
-        // 弹窗窗口默认用自己的 statusBarColor 在状态栏区域刷黑底，必须显式透明才能透出下层页面
-        @Suppress("DEPRECATION")
-        run {
-            window.statusBarColor = android.graphics.Color.TRANSPARENT
-            window.navigationBarColor = android.graphics.Color.TRANSPARENT
-        }
         // 播放器等宿主窗口可能残留不可聚焦标记，弹窗必须确保自身可获取焦点
         window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
         // 注意：不能把焦点交给 DecorView。DecorView 聚焦后方向键只会落到它自身，

@@ -27,8 +27,13 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 
 /** 详情页加载状态 */
@@ -78,6 +83,10 @@ class DetailViewModel @Inject constructor(
     /** 跳转播放事件 */
     private val _playEvent = MutableSharedFlow<PlayParam>(extraBufferCapacity = 8)
     val playEvent: SharedFlow<PlayParam> = _playEvent.asSharedFlow()
+
+    /** 竖屏背景使用的高清竖版海报；为空时界面回退到详情源图 */
+    private val _posterPic = MutableStateFlow<String?>(null)
+    val posterPic: StateFlow<String?> = _posterPic.asStateFlow()
 
     /** 排序反转状态 */
     private val _sortReversed = MutableStateFlow(false)
@@ -169,6 +178,7 @@ class DetailViewModel @Inject constructor(
                 }
                 _vodInfo.value = info
                 _loadState.value = LoadState.SUCCESS
+                resolveHighResPoster(video.name.orEmpty())
 
                 val flag = info.playFlag ?: info.seriesFlags?.firstOrNull()?.name
                 if (flag != null) {
@@ -188,6 +198,63 @@ class DetailViewModel @Inject constructor(
             }
         }
     }
+
+    /**
+     * 采集源封面多为服务端裁剪的 270×405 缩略图，铺满竖屏会被放大两倍以上而发虚；
+     * 按片名取豆瓣同款海报的大图作为竖屏背景，取不到时界面回退到源图。
+     */
+    private suspend fun resolveHighResPoster(name: String) {
+        _posterPic.value = null
+        val keyword = name.trim()
+        if (keyword.isEmpty()) return
+        val cached = doubanPosterCache[keyword]
+        if (cached != null) {
+            _posterPic.value = cached
+            return
+        }
+        val poster = withContext(Dispatchers.IO) {
+            runCatching { requestDoubanPoster(keyword) }.getOrNull()
+        } ?: return
+        doubanPosterCache[keyword] = poster
+        // 请求期间可能已切到其它影片，避免旧结果覆盖新详情
+        if (_vodInfo.value?.name == name) _posterPic.value = poster
+    }
+
+    private fun requestDoubanPoster(name: String): String? {
+        val conn = URL(DOUBAN_SUGGEST_URL + URLEncoder.encode(name, "UTF-8"))
+            .openConnection() as HttpURLConnection
+        return try {
+            conn.connectTimeout = POSTER_TIMEOUT_MS
+            conn.readTimeout = POSTER_TIMEOUT_MS
+            conn.setRequestProperty("User-Agent", DOUBAN_UA)
+            conn.setRequestProperty("Referer", "https://movie.douban.com/")
+            parseDoubanPoster(conn.inputStream.bufferedReader().use { it.readText() }, name)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** 从豆瓣联想结果里挑同名条目，换成大图路径 */
+    private fun parseDoubanPoster(body: String, name: String): String? {
+        if (body.isBlank()) return null
+        val keyword = normalizeTitle(name)
+        if (keyword.isEmpty()) return null
+        val array = JSONArray(body)
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            val titles = listOf(item.optString("title"), item.optString("sub_title"))
+                .map(::normalizeTitle)
+                .filter { it.length >= 2 }
+            if (titles.none { it.contains(keyword) || keyword.contains(it) }) continue
+            val img = item.optString("img")
+            if (img.isBlank()) continue
+            return img.replace("/s_ratio_poster/", "/l_ratio_poster/")
+        }
+        return null
+    }
+
+    /** 标题归一化：去掉空白与常见标点，便于跨站同名匹配 */
+    private fun normalizeTitle(raw: String): String = raw.replace(TITLE_NOISE_REGEX, "")
 
     /** 从历史记录恢复播放位置与排序状态 */
     private suspend fun restoreFromHistory(info: VodInfo) {
@@ -597,5 +664,21 @@ class DetailViewModel @Inject constructor(
 
         /** 快搜单源超时（毫秒） */
         private const val QUICK_SEARCH_TIMEOUT_MS = 12_000L
+
+        /** 豆瓣联想接口，用于按片名补齐高清竖版海报 */
+        private const val DOUBAN_SUGGEST_URL = "https://movie.douban.com/j/subject_suggest?q="
+
+        /** 海报补齐请求超时（毫秒） */
+        private const val POSTER_TIMEOUT_MS = 8_000
+
+        private const val DOUBAN_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+
+        /** 标题比对时忽略的空白与标点 */
+        private val TITLE_NOISE_REGEX = Regex("[\\s·•:：,，.。!！?？\\-—_()（）\\[\\]【】]")
+
+        /** 片名 -> 高清海报，避免重复请求 */
+        private val doubanPosterCache = ConcurrentHashMap<String, String>()
     }
 }

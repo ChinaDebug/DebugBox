@@ -273,11 +273,18 @@ object DanmuLoader {
                 ) {
                     cached
                 } else {
-                    StaticLayout(
-                        danmaku.text, paint,
-                        danmaku.paintWidth.toInt().coerceAtLeast(1),
-                        Layout.Alignment.ALIGN_NORMAL, 1f, 0f, true
-                    )
+                    StaticLayout.Builder
+                        .obtain(
+                            danmaku.text,
+                            0,
+                            danmaku.text.length,
+                            paint,
+                            danmaku.paintWidth.toInt().coerceAtLeast(1)
+                        )
+                        .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                        .setLineSpacing(0f, 1f)
+                        .setIncludePad(true)
+                        .build()
                 }
                 canvas.save()
                 canvas.translate(left, top + paint.ascent())

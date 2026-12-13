@@ -54,6 +54,7 @@ class Movie : Serializable {
         @XStreamAlias("pic")
         var pic: String? = null
 
+
         /** 语言 */
         @XStreamAlias("lang")
         var lang: String? = null

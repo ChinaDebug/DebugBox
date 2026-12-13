@@ -11,6 +11,7 @@ import com.tvbox.kotlin.core.network.OkHttpHelper
 import com.tvbox.kotlin.core.spider.ApiConfig
 import com.tvbox.kotlin.core.ui.BaseViewModel
 import com.tvbox.kotlin.core.ui.R as uiR
+import java.security.MessageDigest
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -600,10 +601,10 @@ class LiveViewModel @Inject constructor(
         return try {
             val lower = requestUrl.lowercase()
             if (lower.endsWith(".gz")) {
-                val bytes = readOrDownloadBytes(requestUrl, File(context.filesDir, EPG_GZ_FILE))
+                val bytes = readOrDownloadBytes(requestUrl, epgCacheFile(requestUrl, gz = true))
                 GZIPInputStream(ByteArrayInputStream(bytes)).readBytes().toString(Charsets.UTF_8)
             } else {
-                readOrDownloadText(requestUrl, File(context.filesDir, EPG_RAW_FILE))
+                readOrDownloadText(requestUrl, epgCacheFile(requestUrl, gz = false))
             }
         } catch (_: Throwable) {
             ""
@@ -612,9 +613,26 @@ class LiveViewModel @Inject constructor(
         }
     }
 
+    /**
+     * 原始 EPG 缓存文件按源地址隔离：
+     * 固定文件名会在同日切换 EPG 源时命中上一源的节目单。
+     * 摘要按 UTF-8 字节计算，避免含中文参数的地址被截断成相同摘要。
+     */
+    private fun epgCacheFile(url: String, gz: Boolean): File {
+        val digest = runCatching {
+            MessageDigest.getInstance("MD5")
+                .digest(url.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+        }.getOrNull()
+            ?: return File(context.filesDir, if (gz) EPG_GZ_FILE else EPG_RAW_FILE)
+        return File(
+            context.filesDir,
+            if (gz) "epg_data_$digest.xml.gz" else "epg_data_$digest.xml"
+        )
+    }
+
     /** gz 全量源：本地文件未过期则读取，否则网络下载字节并写入本地 */
-    private fun readOrDownloadBytes(url: String, localFile: File): ByteArray {
-        val localValid = localFile.exists() &&
+    private fun readOrDownloadBytes(url: String, localFile: File): ByteArray {        val localValid = localFile.exists() &&
             System.currentTimeMillis() - localFile.lastModified() < XMLTV_CACHE_EXPIRE_MS
         if (localValid) return localFile.readBytes()
         return okHttpHelper.stream(url).use { it.readBytes() }.also { bytes ->
@@ -886,7 +904,8 @@ class LiveViewModel @Inject constructor(
             var programmeDate = date
             if (programmeStartDateStr != requestDateStr && programmeEndDateStr == requestDateStr) {
                 try {
-                    programmeDate = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).parse(programmeStartDateStr)
+                    programmeDate = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+                        .parse(programmeStartDateStr) ?: date
                 } catch (_: Throwable) {
                     programmeDate = date
                 }

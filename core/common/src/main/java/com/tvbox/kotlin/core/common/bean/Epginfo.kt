@@ -34,7 +34,7 @@ class Epginfo {
         pos: Int
     ) {
         epgDate = date
-        currentEpgDate = timeFormat.format(epgDate)
+        currentEpgDate = timeFormat.format(date)
         title = str
         originStart = str1
         originEnd = str2
@@ -44,17 +44,20 @@ class Epginfo {
         val userFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss z", Locale.getDefault())
         userFormat.timeZone = TimeZone.getDefault()
         val dateStr = gmtFormat.format(date1)
-        startdateTime = userFormat.parse("$dateStr $str1:00 GMT+8:00", ParsePosition(0))
-        enddateTime = userFormat.parse("$dateStr $str2:00 GMT+8:00", ParsePosition(0))
-        if (enddateTime != null && startdateTime != null && enddateTime!!.before(startdateTime)) {
+        // 解析失败回退到节目单日期，避免把空值写入时间字段
+        val startDate = userFormat.parse("$dateStr $str1:00 GMT+8:00", ParsePosition(0)) ?: date1
+        var endDate = userFormat.parse("$dateStr $str2:00 GMT+8:00", ParsePosition(0)) ?: date1
+        if (endDate.before(startDate)) {
             val calendar = Calendar.getInstance()
-            calendar.time = enddateTime
+            calendar.time = endDate
             calendar.add(Calendar.DAY_OF_MONTH, 1)
-            enddateTime = calendar.time
+            endDate = calendar.time
         }
+        startdateTime = startDate
+        enddateTime = endDate
         val zoneFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
-        start = zoneFormat.format(startdateTime)
-        end = zoneFormat.format(enddateTime)
+        start = zoneFormat.format(startDate)
+        end = zoneFormat.format(endDate)
         datestart = start!!.replace(":", "").toIntOrNull() ?: 0
         dateend = end!!.replace(":", "").toIntOrNull() ?: 0
     }

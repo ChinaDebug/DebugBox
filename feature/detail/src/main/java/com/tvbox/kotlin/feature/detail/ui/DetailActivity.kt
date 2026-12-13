@@ -114,6 +114,7 @@ class DetailActivity : AppCompatActivity() {
             val selectedEpisode by viewModel.selectedEpisode.collectAsStateWithLifecycle()
             val collected by viewModel.collected.collectAsStateWithLifecycle()
             val sortReversed by viewModel.sortReversed.collectAsStateWithLifecycle()
+            val posterPic by viewModel.posterPic.collectAsStateWithLifecycle()
 
             ProvideWindowSize {
                 PolarisTheme(accent = accent) {
@@ -137,6 +138,7 @@ class DetailActivity : AppCompatActivity() {
                     DetailScreen(
                         loadState = loadState,
                         info = info,
+                        posterPic = posterPic,
                         selectedFlag = selectedFlag,
                         selectedEpisode = selectedEpisode,
                         collected = collected,

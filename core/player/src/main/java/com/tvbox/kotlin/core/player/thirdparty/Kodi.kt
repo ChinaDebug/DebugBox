@@ -19,7 +19,7 @@ object Kodi {
     /** 已知的 Kodi 入口 Activity：优先 Kodi 20+ 新入口，失败回退旧入口 */
     private val KODI_ACTIVITIES = arrayOf(
         "org.xbmc.kodi.Main",     // Kodi 20 及以后的入口
-        "org.xbmc.kodi.Splash"    // 旧版入口
+        "org.xbmc.kodi.Splash"    // Splash 入口
     )
 
     /** @return 已安装且启用的 Kodi 包信息，未安装返回 null */

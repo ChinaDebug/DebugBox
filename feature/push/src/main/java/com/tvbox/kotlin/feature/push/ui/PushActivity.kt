@@ -1,6 +1,7 @@
 package com.tvbox.kotlin.feature.push.ui
 
 import android.content.Context
+import android.content.res.Configuration
 import android.os.Bundle
 import android.util.TypedValue
 import android.widget.Toast
@@ -16,6 +17,7 @@ import com.tvbox.kotlin.core.common.AppConstants
 import com.tvbox.kotlin.core.common.LOG
 import com.tvbox.kotlin.core.common.util.AppPreferences
 import com.tvbox.kotlin.core.common.util.LocaleHelper
+import com.tvbox.kotlin.core.design.scaffold.applyPolarisSystemBars
 import com.tvbox.kotlin.core.design.theme.PolarisAccent
 import com.tvbox.kotlin.core.design.theme.PolarisTheme
 import com.tvbox.kotlin.core.design.window.ProvideWindowSize
@@ -46,6 +48,7 @@ class PushActivity : AppCompatActivity() {
         applyThemePreference()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        applySystemBars()
         val accent = resolveAccentColor()
         setContent {
             ProvideWindowSize {
@@ -78,6 +81,21 @@ class PushActivity : AppCompatActivity() {
         } else {
             PolarisAccent
         }
+    }
+
+    /** 横屏隐藏系统栏，竖屏保留透明沉浸式状态栏 */
+    private fun applySystemBars() {
+        val landscape = resources.configuration.orientation ==
+            Configuration.ORIENTATION_LANDSCAPE
+        val lightIcons = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) !=
+            Configuration.UI_MODE_NIGHT_YES
+        applyPolarisSystemBars(window, hide = landscape, lightIcons = lightIcons)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // 窗口未获得焦点时下发的系统栏请求会被系统丢弃，获焦后重新应用
+        if (hasFocus) applySystemBars()
     }
 
     /** 按用户主题偏好应用主题，必须在 super.onCreate 之前调用 */

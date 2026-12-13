@@ -115,7 +115,7 @@ class RoomDataManger @Inject constructor(
                     val progressKeyToClear = if (saved.playProgressKey.isNotEmpty()) {
                         saved.playProgressKey
                     } else {
-                        // 旧版本记录无 playProgressKey：按历史中的线路+集索引构造稳定键清理
+                        // 历史记录可能无 playProgressKey：按历史中的线路+集索引构造稳定键清理
                         // （与进度缓存键格式一致：源key|影片id|线路|集索引|集id）
                         val flag = saved.playFlag ?: ""
                         val series = saved.getFlagSeries(flag).getOrNull(saved.playEpisodeIndex)
@@ -142,7 +142,7 @@ class RoomDataManger @Inject constructor(
      */
     suspend fun getAllVodRecord(limit: Int): List<VodInfo> = withContext(Dispatchers.IO) {
         try {
-            // 清理遗留的重复记录（旧版本并发写入产生的相同影片多行），仅保留每组最新一条
+            // 清理遗留的重复记录（并发写入产生的相同影片多行），仅保留每组最新一条
             try {
                 vodRecordDao.deleteDuplicates()
             } catch (_: Exception) {
@@ -259,7 +259,7 @@ class RoomDataManger @Inject constructor(
                             val progressKeyToClear = if (saved.playProgressKey.isNotEmpty()) {
                                 saved.playProgressKey
                             } else {
-                                // 旧版本记录无 playProgressKey：按历史中的线路+集索引构造稳定键清理
+                                // 历史记录可能无 playProgressKey：按历史中的线路+集索引构造稳定键清理
                                 val flag = saved.playFlag ?: ""
                                 val series = saved.getFlagSeries(flag).getOrNull(saved.playEpisodeIndex)
                                 val episodeId = series?.episodeId ?: series?.url ?: ""

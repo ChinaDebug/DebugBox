@@ -126,7 +126,11 @@ object MediaSources {
      *
      * 播放列表解析在首个数据源打开时才完成，第二个及后续分段待选择回调到达后追加，
      * 避免准备阶段阻塞主线程。
+     *
+     * 分段数量在播放开始后才确定，需要在播放过程中动态追加，而 ConcatenatingMediaSource2
+     * 只接受静态列表并要求已知时长，因此这里保留支持动态追加的旧实现。
      */
+    @Suppress("DEPRECATION")
     private fun createIsoMediaSource(
         context: Context,
         url: String,

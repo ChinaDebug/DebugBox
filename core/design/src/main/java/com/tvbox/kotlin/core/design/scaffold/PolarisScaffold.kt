@@ -180,11 +180,12 @@ fun legacyStatusBarHeightPx(): Int {
 private fun resolveStatusBarHeightPx(context: Context, view: View): Int {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) return 0
     val window = context.findActivity()?.window
-    val fullscreen = window != null &&
-        ((window.attributes.flags and WindowManager.LayoutParams.FLAG_FULLSCREEN) != 0 ||
-            (window.decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_FULLSCREEN) != 0)
-    if (fullscreen) return 0
-    val stable = view.rootWindowInsets?.stableInsetTop ?: 0
+    val insets = view.rootWindowInsets
+    val statusBarVisible = insets == null || WindowInsetsCompat
+        .toWindowInsetsCompat(insets, view)
+        .isVisible(WindowInsetsCompat.Type.statusBars())
+    if (window == null || !statusBarVisible) return 0
+    val stable = insets?.stableInsetTop ?: 0
     if (stable > 0) return stable
     val id = context.resources.getIdentifier("status_bar_height", "dimen", "android")
     return if (id > 0) context.resources.getDimensionPixelSize(id) else 0
@@ -195,7 +196,7 @@ private fun resolveStatusBarHeightPx(context: Context, view: View): Int {
  *
  * 仅调用 WindowInsetsController.hide() 在部分系统（如 Android 14 平板）上会因窗口
  * 尚未获得焦点而被丢弃，表现为横屏状态栏仍然显示且为黑色背景；
- * 这里同时写入 DecorView 的 systemUiVisibility（窗口级持久请求）作为兜底。
+ * 调用方需在窗口获得焦点后重新应用一次（见上方 OnWindowFocusChangeListener）。
  */
 fun applyPolarisSystemBars(window: android.view.Window, hide: Boolean, lightIcons: Boolean) {
     val decor = window.decorView
@@ -204,29 +205,15 @@ fun applyPolarisSystemBars(window: android.view.Window, hide: Boolean, lightIcon
     controller.isAppearanceLightNavigationBars = lightIcons
     controller.systemBarsBehavior =
         WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-    @Suppress("DEPRECATION")
-    val current = decor.systemUiVisibility
     if (hide) {
-        window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        // 关闭系统窗口适配，横屏内容才能延伸到刘海/挖孔区
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         controller.hide(WindowInsetsCompat.Type.statusBars())
         controller.hide(WindowInsetsCompat.Type.navigationBars())
-        @Suppress("DEPRECATION")
-        decor.systemUiVisibility = current or
-            android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-            android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-            android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
-            android.view.View.SYSTEM_UI_FLAG_FULLSCREEN or
-            android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-            android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
     } else {
         // 竖屏沉浸式：保留透明状态栏与底部导航栏，内容由 insets 避让
-        window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
         controller.show(WindowInsetsCompat.Type.statusBars())
         controller.show(WindowInsetsCompat.Type.navigationBars())
-        @Suppress("DEPRECATION")
-        decor.systemUiVisibility = current and
-            (android.view.View.SYSTEM_UI_FLAG_FULLSCREEN or
-                android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION).inv()
     }
 }
 

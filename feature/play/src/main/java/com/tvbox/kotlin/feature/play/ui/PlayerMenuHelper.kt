@@ -215,11 +215,10 @@ object PlayerMenuHelper {
             val groups = mappedInfo.getTrackGroups(bean.renderId)
             if (bean.trackGroupId !in 0 until groups.length) return
             if (bean.trackId !in 0 until groups.get(bean.trackGroupId).length) return
-            val override = DefaultTrackSelector.SelectionOverride(bean.trackGroupId, bean.trackId)
+            val override = TrackSelectionOverride(groups.get(bean.trackGroupId), listOf(bean.trackId))
             val builder = trackSelector.buildUponParameters()
                 .setRendererDisabled(bean.renderId, false)
-                .clearSelectionOverrides(bean.renderId)
-                .setSelectionOverride(bean.renderId, groups, override)
+                .setOverrideForType(override)
             trackSelector.setParameters(builder.build())
         } catch (e: Throwable) {
             Toast.makeText(videoView.context, "视轨切换失败：${e.message}", Toast.LENGTH_SHORT).show()
@@ -290,11 +289,10 @@ object PlayerMenuHelper {
             if (bean.trackGroupId !in 0 until groups.length) return
             if (bean.trackId !in 0 until groups.get(bean.trackGroupId).length) return
             // 音频为单渲染器 FFmpeg 软解（无解码失败风险），无需暂停等待解码器停稳
-            val override = DefaultTrackSelector.SelectionOverride(bean.trackGroupId, bean.trackId)
+            val override = TrackSelectionOverride(groups.get(bean.trackGroupId), listOf(bean.trackId))
             val builder = trackSelector.buildUponParameters()
                 .setRendererDisabled(bean.renderId, false)
-                .clearSelectionOverrides(bean.renderId)
-                .setSelectionOverride(bean.renderId, groups, override)
+                .setOverrideForType(override)
             trackSelector.setParameters(builder.build())
             playKey?.let { AudioTrackMemory.saveExo(videoView.context, it, bean.renderId, bean.trackGroupId, bean.trackId) }
         } catch (e: Throwable) {
@@ -387,11 +385,10 @@ object PlayerMenuHelper {
             val groups = mappedInfo.getTrackGroups(renderId)
             if (groupIndex !in 0 until groups.length) return
             if (trackId !in 0 until groups.get(groupIndex).length) return
-            val override = DefaultTrackSelector.SelectionOverride(groupIndex, trackId)
+            val override = TrackSelectionOverride(groups.get(groupIndex), listOf(trackId))
             val builder = trackSelector.buildUponParameters()
                 .setRendererDisabled(renderId, false)
-                .clearSelectionOverrides(renderId)
-                .setSelectionOverride(renderId, groups, override)
+                .setOverrideForType(override)
             trackSelector.setParameters(builder.build())
         } catch (_: Throwable) {
             // 记忆恢复失败保持默认音轨

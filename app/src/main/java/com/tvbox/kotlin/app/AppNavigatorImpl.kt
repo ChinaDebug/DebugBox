@@ -3,6 +3,7 @@ package com.tvbox.kotlin.app
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import com.tvbox.kotlin.core.ui.AppNavigator
 import com.tvbox.kotlin.feature.collect.ui.CollectActivity
 import com.tvbox.kotlin.feature.detail.ui.DetailActivity
@@ -34,7 +35,14 @@ class AppNavigatorImpl @Inject constructor() : AppNavigator {
     private fun Context.startActivityNoAnim(intent: Intent) {
         startActivity(intent)
         if (this is Activity) {
-            overridePendingTransition(0, 0)
+            // API 34 起 overridePendingTransition 弃用，改按进入/退出方向分别声明过渡
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                overrideActivityTransition(Activity.OVERRIDE_TRANSITION_OPEN, 0, 0)
+                overrideActivityTransition(Activity.OVERRIDE_TRANSITION_CLOSE, 0, 0)
+            } else {
+                @Suppress("DEPRECATION")
+                overridePendingTransition(0, 0)
+            }
         }
     }
 

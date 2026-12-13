@@ -308,6 +308,7 @@ class JarLoader {
         return null
     }
 
+    @Suppress("UNCHECKED_CAST")
     private fun proxyInvoke(method: Method?, params: Map<String, String>?): Array<Any?>? {
         return try {
             method?.invoke(null, params) as? Array<Any?>

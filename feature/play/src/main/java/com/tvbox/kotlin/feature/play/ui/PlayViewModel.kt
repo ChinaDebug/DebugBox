@@ -1136,15 +1136,25 @@ class PlayViewModel @Inject constructor(
         return series.url
     }
 
-    /** 反转当前线路的剧集顺序（与选集弹窗的倒序按钮同步） */
+    /** 反转当前线路的剧集顺序（与选集弹窗的倒序按钮同步），并保持当前集不变 */
     fun reverseSeries() {
         val info = _vodInfo.value ?: return
         val flag = info.playFlag ?: return
         val map = info.seriesMap ?: return
         val list = map[flag] ?: return
+        if (list.size < 2) return
+        val currentIndex = info.playEpisodeIndex
         val mutable = list.toMutableList()
         java.util.Collections.reverse(mutable)
         map[flag] = mutable
+        // 列表反转后必须同步翻转排序标记，否则后续续播方向与列表顺序相反
+        info.reverseSort = !info.reverseSort
+        val newIndex = list.size - 1 - currentIndex
+        info.playEpisodeIndex = newIndex
+        val groupCount = maxOf(info.playGroupCount, 1)
+        info.playGroup = newIndex / groupCount
+        info.playIndex = newIndex % groupCount
+        info.saveCurrentEpisodeInfo()
     }
 
     // ------------------------------------------------------------------

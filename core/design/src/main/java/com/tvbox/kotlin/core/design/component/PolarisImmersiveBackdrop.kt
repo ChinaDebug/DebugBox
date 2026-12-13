@@ -14,13 +14,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.draw.clipToBounds
 
 /**
  * 依据海报主色得到沉浸背景色，适配竖屏详情页。
@@ -59,8 +59,7 @@ private fun immersivePicUrl(raw: String?): String? = raw
 /**
  * 沉浸式背景：
  * - [posterAlpha] <= 0：纯取色底（竖屏首页 Hero 下方使用）；
- * - [posterAlpha] > 0：直接展示当前影片海报，不再叠加取色层，
- *   仅在底部用黑色渐变保证文字可读。
+ * - [posterAlpha] > 0：海报铺满，底部按海报主色渐隐到同色底，与首页 Hero 的收边方式一致。
  *
  * @param color 已知的取色结果时可传入，避免重复采样
  */
@@ -74,28 +73,39 @@ fun PolarisImmersiveBackdrop(
     modifier: Modifier = Modifier,
 ) {
     if (posterAlpha > 0f) {
-        // 详情页：清晰海报铺满，底部渐变提升文字可读性；
-        // 渐变颜色跟随主题明暗，浅色主题用白色渐变，避免深色文字压在黑底上看不清。
-        val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
-        val fade = if (darkTheme) Color.Black else Color.White
-        Box(modifier.fillMaxSize().background(fade).clipToBounds()) {
+        // 海报铺满，底部按海报主色渐隐，与首页 Hero 的收边方式保持一致
+        val surface = color ?: rememberPosterSurfaceColor(pic)
+        val backdrop = if (animateColor) {
+            animateColorAsState(
+                targetValue = surface,
+                animationSpec = tween(220, easing = FastOutSlowInEasing),
+                label = "backdropFade",
+            ).value
+        } else {
+            surface
+        }
+        Box(modifier.fillMaxSize().background(backdrop).clipToBounds()) {
             if (!pic.isNullOrBlank()) {
                 PolarisAsyncImage(
                     url = immersivePicUrl(pic),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize().graphicsLayer { alpha = posterAlpha },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = posterAlpha },
                 )
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                0f to Color.Transparent,
-                                0.35f to fade.copy(alpha = 0.10f),
-                                0.58f to fade.copy(alpha = 0.55f),
-                                0.78f to fade.copy(alpha = 0.80f),
-                                1f to fade.copy(alpha = 0.92f),
+                                0.42f to Color.Transparent,
+                                0.52f to backdrop.copy(alpha = 0.30f),
+                                0.62f to backdrop.copy(alpha = 0.55f),
+                                0.72f to backdrop.copy(alpha = 0.74f),
+                                0.84f to backdrop.copy(alpha = 0.90f),
+                                0.94f to backdrop.copy(alpha = 0.97f),
+                                1f to backdrop,
                             )
                         ),
                 )

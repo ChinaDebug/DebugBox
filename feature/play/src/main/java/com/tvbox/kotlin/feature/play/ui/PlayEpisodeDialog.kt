@@ -121,7 +121,7 @@ class PlayEpisodeDialog(
             }
             PolarisDialogCard(maxWidth = polarisVs(1200), contentPadding = polarisVs(30)) {
                 Column(Modifier.fillMaxWidth().height(polarisVs(620))) {
-                    // 标题栏：标题居中，倒序/关闭固定在右侧
+                    // 标题栏：标题居中，倒序固定在右侧
                     Box(
                         modifier = Modifier.fillMaxWidth(),
                         contentAlignment = Alignment.Center,
@@ -136,7 +136,7 @@ class PlayEpisodeDialog(
                             textAlign = TextAlign.Center,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = polarisVs(310)),
+                                .padding(horizontal = polarisVs(170)),
                         )
                         Row(
                             modifier = Modifier.align(Alignment.CenterEnd),
@@ -146,11 +146,6 @@ class PlayEpisodeDialog(
                                 text = stringResource(CoreUiR.string.det_sort_reverse),
                                 modifier = Modifier.width(polarisVs(150)),
                             ) { handleReverse() }
-                            Spacer(Modifier.width(polarisVs(15)))
-                            PolarisDialogButton(
-                                text = stringResource(CoreUiR.string.vod_sub_close),
-                                modifier = Modifier.width(polarisVs(130)),
-                            ) { close() }
                         }
                     }
                     Spacer(Modifier.height(polarisVs(10)))

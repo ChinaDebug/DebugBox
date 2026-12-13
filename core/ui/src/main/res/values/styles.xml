@@ -13,9 +13,12 @@
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>
         <item name="windowActionBar">false</item>
-        <item name="android:windowFullscreen">true</item>//全屏即无通知栏
-        <item name="android:windowContentOverlay">@null</item>//是否有遮盖
+        <item name="android:windowContentOverlay">@null</item>
         <item name="windowNoTitle">true</item>
+        <!-- 系统栏显隐统一由 WindowInsetsController 控制，主题不再声明 windowFullscreen -->
+        <!-- 竖屏沉浸式状态栏由 edge-to-edge 透出页面背景，不能在系统栏区域刷主题色黑底 -->
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
         <!-- 窗口背景使用默认背景占位，避免页面切换期间新窗口透明导致"旧页面纹丝不动"的卡顿观感；
              进入页面后 BaseBindingActivity.onResume 会用壁纸/默认背景覆盖该占位 -->
         <item name="android:windowBackground">@drawable/app_bg</item>
@@ -24,6 +27,7 @@
     <!-- Splash Theme - 启动画面专用主题，设置窗口背景避免黑屏 -->
     <style name="SplashTheme" parent="AppTheme.NoActionBar">
         <item name="android:windowBackground">@drawable/app_bg</item>
+        <!-- 启动页无 Compose 外壳控制系统栏，用窗口级全屏标志保证启动即无状态栏 -->
         <item name="android:windowFullscreen">true</item>
     </style>
 

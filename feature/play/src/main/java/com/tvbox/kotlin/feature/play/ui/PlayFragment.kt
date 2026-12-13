@@ -19,6 +19,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
+import androidx.core.os.BundleCompat
 import androidx.lifecycle.lifecycleScope
 import com.tvbox.kotlin.core.common.EventHub
 import com.tvbox.kotlin.core.common.TypedEvent
@@ -470,7 +471,7 @@ class PlayFragment : Fragment() {
             return
         }
         val sourceKey = bundle.getString("sourceKey")
-        val info = bundle.getSerializable("VodInfo") as? VodInfo
+        val info = BundleCompat.getSerializable(bundle, "VodInfo", VodInfo::class.java)
         val playerCfg = bundle.getString("playerCfg")
         val parseListJson = bundle.getString("parseList")
 

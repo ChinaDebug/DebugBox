@@ -160,8 +160,17 @@ class SplashActivity : AppCompatActivity() {
     private fun navigateToHome() {
         navigator.goHome(this, intent)
         finish()
-        @Suppress("DEPRECATION")
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        // API 34 起 overridePendingTransition 弃用，改在关闭方向上声明过渡
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            overrideActivityTransition(
+                OVERRIDE_TRANSITION_CLOSE,
+                android.R.anim.fade_in,
+                android.R.anim.fade_out
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        }
     }
 
     private fun hasStoragePermission(): Boolean =

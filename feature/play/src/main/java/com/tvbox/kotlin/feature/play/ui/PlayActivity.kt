@@ -17,8 +17,6 @@ import android.os.Looper
 import android.util.Rational
 import android.view.KeyEvent
 import android.view.View
-import android.view.WindowInsets
-import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.ProgressBar
@@ -26,6 +24,10 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.viewModels
+import androidx.core.content.IntentCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -376,7 +378,7 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
         val position = intent.getLongExtra(EXTRA_POSITION, 0L)
         val vodId = intent.getStringExtra(EXTRA_VOD_ID)
         val sourceKey = intent.getStringExtra(EXTRA_SOURCE_KEY)
-        val vodInfo = intent.getSerializableExtra(EXTRA_VOD_INFO) as? VodInfo
+        val vodInfo = IntentCompat.getSerializableExtra(intent, EXTRA_VOD_INFO, VodInfo::class.java)
         val playerCfg = intent.getStringExtra(EXTRA_PLAYER_CFG)
         val danmu = intent.getStringExtra(EXTRA_DANMU)?.takeIf { it.isNotEmpty() }
             ?: intent.getStringExtra(EXTRA_DANMU_FILE)?.let { path ->
@@ -523,6 +525,12 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
         }
         // 回前台隐藏控制栏，避免控制栏按钮焦点框残留
         mController.hideBottom()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // 播放器横竖屏都保持全屏沉浸，覆盖基类竖屏恢复状态栏的策略
+        if (hasFocus && !isInPictureInPictureMode) hideSystemUI()
     }
 
     override fun onPause() {
@@ -707,34 +715,25 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
 
     /**
      * 全屏沉浸式：隐藏状态栏与导航栏，并让内容延伸到刘海/挖孔区域。
-     * Android 11+ 必须用 WindowInsetsController + setDecorFitsSystemWindows(false)，
-     * 仅靠旧的 SYSTEM_UI_FLAG 无法隐藏底部导航栏、内容也无法延伸到刘海区（会留黑边）；
+     * 统一走 WindowCompat + WindowInsetsController，低版本由其内部转换系统标志；
      * Android 9/10 需将 layoutInDisplayCutoutMode 置为 SHORT_EDGES 才允许内容进刘海。
      */
     private fun hideSystemUI() {
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val controller = window.insetsController
-                controller?.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
-                controller?.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                // 必须关闭系统窗口适配，否则全屏内容无法延伸到刘海/挖孔区域
-                window.setDecorFitsSystemWindows(false)
-                window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
-            } else {
-                // Android 9/10：允许内容延伸到刘海区域（默认 DEFAULT 模式会保留黑边）
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 val lp = window.attributes
                 lp.layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
                 window.attributes = lp
-                window.decorView.systemUiVisibility = (
-                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                        or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                        or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                        or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                        or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                        or View.SYSTEM_UI_FLAG_FULLSCREEN
-                    )
             }
+            // 必须关闭系统窗口适配，否则全屏内容无法延伸到刘海/挖孔区域
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            controller.hide(
+                WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars()
+            )
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         } catch (_: Throwable) {
         }
     }

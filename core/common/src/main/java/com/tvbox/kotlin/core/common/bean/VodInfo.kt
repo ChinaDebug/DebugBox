@@ -14,6 +14,7 @@ class VodInfo : Serializable {
     var type: String? = null
     var dt: String? = null
     var pic: String? = null
+
     var lang: String? = null
     var area: String? = null
     var year: Int = 0

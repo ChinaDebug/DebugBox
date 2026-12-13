@@ -105,13 +105,6 @@ class DanmuSearchDialog(
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        PolarisDialogButton(
-                            text = "✕",
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .width(polarisVs(40))
-                                .height(polarisVs(40)),
-                        ) { close() }
                     }
                     Spacer(Modifier.height(polarisVs(10)))
                     Row(

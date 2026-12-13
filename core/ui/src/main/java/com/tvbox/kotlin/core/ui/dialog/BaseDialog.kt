@@ -9,11 +9,10 @@ import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowInsets
-import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.EditText
 import android.widget.TextView
+import androidx.core.view.WindowCompat
 import com.tvbox.kotlin.core.common.util.AppPreferences
 import com.tvbox.kotlin.core.design.scaffold.applyPolarisSystemBars
 import com.tvbox.kotlin.core.ui.R as uiR
@@ -173,7 +172,7 @@ open class BaseDialog(context: Context, style: Int) : Dialog(context, style) {
                 window?.attributes = lp
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !isPortrait()) {
-                window?.setDecorFitsSystemWindows(false)
+                window?.let { WindowCompat.setDecorFitsSystemWindows(it, false) }
             }
         } catch (_: Throwable) {
         }
@@ -185,23 +184,19 @@ open class BaseDialog(context: Context, style: Int) : Dialog(context, style) {
             android.content.res.Configuration.ORIENTATION_PORTRAIT
     }
 
-    @Suppress("DEPRECATION")
     private fun hideSystemBar() {
         val window = window ?: return
-        // 弹窗窗口默认用自己的 statusBarColor 在状态栏区域刷黑底，必须显式透明才能透出下层页面
-        window.statusBarColor = android.graphics.Color.TRANSPARENT
-        window.navigationBarColor = android.graphics.Color.TRANSPARENT
         if (isPortrait()) {
             // 竖屏：与 Compose 弹窗一致，保留透明状态栏；窗口背景必须透明，否则状态栏显示黑底
-            window.setDecorFitsSystemWindows(false)
+            WindowCompat.setDecorFitsSystemWindows(window, false)
             window.setBackgroundDrawable(
                 android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
             )
             applyPolarisSystemBars(window, hide = false, lightIcons = isLightTheme())
             return
         }
-        // 横屏：隐藏系统栏保持沉浸。统一走 applyPolarisSystemBars（含窗口级 vsysui 兜底），
-        // 并在视图 attach 后再应用一次，避免首次请求因窗口未获得焦点被系统丢弃
+        // 横屏：隐藏系统栏保持沉浸，并在视图 attach 后重新应用一次，
+        // 避免首次请求因窗口未获得焦点被系统丢弃
         applyPolarisSystemBars(window, hide = true, lightIcons = isLightTheme())
         window.decorView.post {
             runCatching { applyPolarisSystemBars(window, hide = true, lightIcons = isLightTheme()) }

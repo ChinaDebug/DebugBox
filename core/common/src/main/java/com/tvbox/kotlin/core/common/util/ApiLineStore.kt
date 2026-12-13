@@ -8,7 +8,7 @@ import com.tvbox.kotlin.core.common.AppConstants
  * 多仓（接口合集）线路列表存储。
  * 线路列表按来源订阅地址分别保存（[AppConstants.API_LINE_MAP]），
  * 支持多个多仓源共存：读取时按当前接口地址取对应线路，删除某来源时只清该源的线路。
- * 兼容旧版单值存储（[AppConstants.API_LINE_LIST]）。
+ * 兼容单值存储（[AppConstants.API_LINE_LIST]）。
  */
 object ApiLineStore {
 
@@ -20,7 +20,7 @@ object ApiLineStore {
      * 读取当前接口地址对应的多仓线路列表。
      * 按绑定关系匹配：当前地址为多仓来源、或为某多仓源的线路之一时返回对应线路；
      * 当前地址与多仓无关（非多仓源）时返回空，避免残留的多仓列表被误弹出。
-     * 均无则回退旧版单值数据。
+     * 均无则回退单值数据。
      */
     fun readLines(prefs: AppPreferences): List<Pair<String, String>> {
         val currentUrl = prefs.getString(AppConstants.API_URL)
@@ -39,7 +39,7 @@ object ApiLineStore {
             } catch (_: Throwable) {
             }
         }
-        // 兼容旧版单值存储
+        // 兼容单值存储
         val json = prefs.getString(AppConstants.API_LINE_LIST)
         if (json.isEmpty()) return emptyList()
         return try {

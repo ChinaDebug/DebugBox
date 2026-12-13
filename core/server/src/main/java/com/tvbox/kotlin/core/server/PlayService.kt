@@ -12,6 +12,7 @@ import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Icon
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
@@ -146,7 +147,11 @@ class PlayService : Service() {
      *  使用框架原生 MediaSession（不绑定 Player），由上层播放器经 [syncPlayback] 同步状态 */
     private fun setupMediaSession() {
         val session = MediaSession(this, "TvBoxPlayback")
-        session.setFlags(MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS)
+        // API 26 起媒体会话默认处理传输控制，仅低版本需要显式声明该标志
+        @Suppress("DEPRECATION")
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            session.setFlags(MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS)
+        }
         // 锁屏卡片/耳机按键控制经会话回调分发为播放控制广播，复用现有通知控制链路
         session.setCallback(object : MediaSession.Callback() {
             override fun onPlay() = dispatchControl(ACTION_PLAY_PAUSE)
@@ -241,20 +246,23 @@ class PlayService : Service() {
             .setStyle(mediaStyle)
             .addAction(
                 Notification.Action.Builder(
-                    android.R.drawable.ic_media_previous, "上一首",
+                    Icon.createWithResource(this, android.R.drawable.ic_media_previous), "上一首",
                     buildActionPendingIntent(ACTION_PREV, REQUEST_CODE_PREV)
                 ).build()
             )
             .addAction(
                 Notification.Action.Builder(
-                    if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+                    Icon.createWithResource(
+                        this,
+                        if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+                    ),
                     "播放/暂停",
                     buildActionPendingIntent(ACTION_PLAY_PAUSE, REQUEST_CODE_PLAY_PAUSE)
                 ).build()
             )
             .addAction(
                 Notification.Action.Builder(
-                    android.R.drawable.ic_media_next, "下一首",
+                    Icon.createWithResource(this, android.R.drawable.ic_media_next), "下一首",
                     buildActionPendingIntent(ACTION_NEXT, REQUEST_CODE_NEXT)
                 ).build()
             )

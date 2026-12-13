@@ -1,6 +1,7 @@
 package com.tvbox.kotlin.feature.detail.ui.compose
 
 import android.app.Activity
+import android.view.ViewTreeObserver
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.foundation.background
@@ -70,6 +71,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -106,6 +108,7 @@ import kotlin.math.roundToInt
 fun DetailScreen(
     loadState: LoadState,
     info: VodInfo?,
+    posterPic: String?,
     selectedFlag: String?,
     selectedEpisode: Int,
     collected: Boolean,
@@ -141,8 +144,11 @@ fun DetailScreen(
         if (!fullScreen) {
             // 横屏统一使用壁纸背景；竖屏保留当前影片海报 + 取色沉浸背景
             if (LocalWindowSize.current == PolarisWindowSize.Compact) {
-                // 竖屏：直接使用清晰海报，避免再叠一层首页取色
-                PolarisImmersiveBackdrop(pic = info?.pic, posterAlpha = 1f)
+                // 竖屏：优先用高清竖版海报铺满，源图是裁剪缩略图时由豆瓣大图接管
+                PolarisImmersiveBackdrop(
+                    pic = posterPic ?: info?.pic,
+                    posterAlpha = 1f,
+                )
             } else {
                 PolarisWallpaperBackdrop(fallback = painterResource(uiR.drawable.app_bg))
             }
@@ -565,9 +571,36 @@ private fun SeriesSection(
     val flag = selectedFlag ?: info.playFlag ?: info.seriesFlags?.firstOrNull()?.name
     val series = info.seriesMap?.get(flag).orEmpty()
     val windowSize = LocalWindowSize.current
-    // 剧集按钮每排数量
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val screenWidth = LocalConfiguration.current.screenWidthDp
+    val itemTextStyle = MaterialTheme.typography.titleSmall
+    // 竖屏靠触摸滚动，优先保证集名完整：按最长集名求能完整放下的最多列数
+    val longestNameWidth = remember(series, itemTextStyle) {
+        var maxPx = 0
+        series.forEach { item ->
+            val name = item.name
+            if (!name.isNullOrEmpty()) {
+                val width = textMeasurer.measure(
+                    text = name,
+                    style = itemTextStyle,
+                    maxLines = 1,
+                ).size.width
+                if (width > maxPx) maxPx = width
+            }
+        }
+        with(density) { maxPx.toDp().value }
+    }
     val span = when (windowSize) {
-        PolarisWindowSize.Compact -> 4
+        PolarisWindowSize.Compact -> {
+            val available = screenWidth - COMPACT_SIDE_PADDING * 2 - GRID_SIDE_PADDING * 2
+            adaptiveEpisodeSpan(
+                neededCellWidth = longestNameWidth + EPISODE_TEXT_PADDING,
+                availableWidth = available,
+                spacing = GRID_SPACING,
+                max = 4,
+            )
+        }
         PolarisWindowSize.Medium -> 4
         else -> 5
     }
@@ -732,6 +765,35 @@ private fun SeriesSection(
     }
 }
 
+/** 竖屏内容区左右内边距 */
+private const val COMPACT_SIDE_PADDING = 16f
+
+/** 集数网格内边距 */
+private const val GRID_SIDE_PADDING = 4f
+
+/** 集数网格列间距 */
+private const val GRID_SPACING = 8f
+
+/** 集数按钮内文字左右留白（含测量余量） */
+private const val EPISODE_TEXT_PADDING = 16f
+
+/**
+ * 竖屏集数排列数：在 [max] 列范围内选能完整容纳最长集名的最大列数，
+ * 单列仍放不下时退回 1 列，由聚焦跑马灯补全集名。
+ */
+private fun adaptiveEpisodeSpan(
+    neededCellWidth: Float,
+    availableWidth: Float,
+    spacing: Float,
+    max: Int,
+): Int {
+    for (columns in max downTo 1) {
+        val cell = (availableWidth - spacing * (columns - 1)) / columns
+        if (cell >= neededCellWidth) return columns
+    }
+    return 1
+}
+
 /** 与旧详情页一致的分组粒度：剧集越多每组分集数越大 */
 private fun calculateGroupCount(size: Int): Int = when {
     size > 2500 -> 300
@@ -757,21 +819,31 @@ private fun ApplyImmersive(fullScreen: Boolean) {
         if (view.isInEditMode) return@DisposableEffect onDispose { }
         val activity = context.findActivity() ?: return@DisposableEffect onDispose { }
         val window = activity.window
-        val controller = WindowCompat.getInsetsController(window, view)
-        controller.isAppearanceLightStatusBars = lightIcons
-        controller.isAppearanceLightNavigationBars = lightIcons
-        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        if (fullScreen || landscape || DeviceUtils.isTvDevice(context)) {
-            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
-            controller.hide(WindowInsetsCompat.Type.statusBars())
-            controller.hide(WindowInsetsCompat.Type.navigationBars())
-        } else {
-            // 竖屏保留沉浸式状态栏与底部导航栏
-            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
-            controller.show(WindowInsetsCompat.Type.statusBars())
-            controller.show(WindowInsetsCompat.Type.navigationBars())
+        val applyBars = {
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = lightIcons
+            controller.isAppearanceLightNavigationBars = lightIcons
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (fullScreen || landscape || DeviceUtils.isTvDevice(context)) {
+                WindowCompat.setDecorFitsSystemWindows(window, false)
+                controller.hide(WindowInsetsCompat.Type.statusBars())
+                controller.hide(WindowInsetsCompat.Type.navigationBars())
+            } else {
+                // 竖屏保留沉浸式状态栏与底部导航栏
+                controller.show(WindowInsetsCompat.Type.statusBars())
+                controller.show(WindowInsetsCompat.Type.navigationBars())
+            }
         }
-        onDispose { }
+        applyBars()
+        // 窗口未获得焦点时下发的系统栏请求会被系统丢弃，获焦后重新应用
+        val focusListener = ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
+            if (hasFocus) applyBars()
+        }
+        view.viewTreeObserver.addOnWindowFocusChangeListener(focusListener)
+        onDispose {
+            runCatching { view.viewTreeObserver.removeOnWindowFocusChangeListener(focusListener) }
+        }
     }
 }
 

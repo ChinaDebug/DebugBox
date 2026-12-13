@@ -1,14 +1,12 @@
 package com.tvbox.kotlin.feature.play.ui
 
 import android.content.Context
+import android.view.ViewTreeObserver
 import android.widget.Toast
 import androidx.compose.foundation.background
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,18 +14,16 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -42,11 +38,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -54,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.tvbox.kotlin.core.common.util.AppPreferences
+import com.tvbox.kotlin.core.design.component.PolarisThinSlider
 import com.tvbox.kotlin.core.design.component.polarisGlass
 import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.player.PlayerConstants
@@ -167,6 +159,17 @@ class PlayerSettingsPanelDialog(
                 }
             }
         }
+        // 子弹窗（如画面自定义调节）显示期间本窗口失焦，关闭后焦点会被复位到第一个分类，
+        // 重新获焦时主动回到当前分类，避免用户还要重新导航
+        DisposableEffect(Unit) {
+            val listener = ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
+                if (hasFocus) runCatching { categoryRequesters[page].requestFocus() }
+            }
+            view.viewTreeObserver.addOnWindowFocusChangeListener(listener)
+            onDispose {
+                runCatching { view.viewTreeObserver.removeOnWindowFocusChangeListener(listener) }
+            }
+        }
         LaunchedEffect(Unit) {
             while (true) {
                 updateEffectStatus()
@@ -192,7 +195,6 @@ class PlayerSettingsPanelDialog(
                 color = Color.Transparent,
             ) {
                 Column(Modifier.padding(polarisVs(20))) {
-                    // 标题栏：标题居中，关闭按钮固定右侧
                     Box(
                         modifier = Modifier.fillMaxWidth().height(polarisVs(50)),
                         contentAlignment = Alignment.Center,
@@ -205,9 +207,6 @@ class PlayerSettingsPanelDialog(
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        Box(Modifier.align(Alignment.CenterEnd)) {
-                            CloseButton(onClick = close)
-                        }
                     }
                     Spacer(Modifier.height(polarisVs(10)))
                     Row(Modifier.fillMaxWidth().weight(1f)) {
@@ -240,33 +239,6 @@ class PlayerSettingsPanelDialog(
                     }
                 }
             }
-        }
-    }
-
-    @Composable
-    private fun CloseButton(onClick: () -> Unit) {
-        val shape = RoundedCornerShape(8.dp)
-        var focused by remember { mutableStateOf(false) }
-        val bg = if (focused) {
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)
-        } else {
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-        }
-        Box(
-            modifier = Modifier
-                .width(polarisVs(40))
-                .height(polarisVs(40))
-                .clip(shape)
-                .background(bg, shape)
-                .onFocusChanged { focused = it.isFocused }
-                .polarisFocus(shape = shape, scale = 1f, onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = "✕",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
         }
     }
 
@@ -324,10 +296,11 @@ class PlayerSettingsPanelDialog(
             item { SectionLabel(stringResource(uiR.string.player_speed)) }
             item {
                 // 倍速标题 → 细轨道滑块 → 当前倍速值
-                ThinSlider(
-                    value = speedIndex,
-                    max = speedOptions.lastIndex,
-                    onChange = { applySpeed(it) },
+                PolarisThinSlider(
+                    value = speedIndex.toFloat(),
+                    valueRange = 0f..speedOptions.lastIndex.toFloat(),
+                    onValueChange = { applySpeed(it.roundToInt()) },
+                    steps = (speedOptions.lastIndex - 1).coerceAtLeast(0),
                     onDragStateChanged = { dragging ->
                         if (dragging) host.controller.pauseAutoHide() else host.controller.resumeAutoHide()
                     },
@@ -359,6 +332,13 @@ class PlayerSettingsPanelDialog(
                     value = decodeModeName,
                     onClick = { showDecodeModeDialog() },
                 )
+                // 当前实际解码方式紧跟在解码模式下方，与该项上下对应
+                Text(
+                    text = decodeCurrentText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = polarisVs(20), top = polarisVs(2)),
+                )
             }
             item {
                 SettingRow(
@@ -367,14 +347,6 @@ class PlayerSettingsPanelDialog(
                         if (audioPassthrough) uiR.string.state_on else uiR.string.state_off
                     ),
                     onClick = { showAudioPassthroughDialog() },
-                )
-            }
-            item {
-                Text(
-                    text = decodeCurrentText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = polarisVs(20), top = polarisVs(2)),
                 )
             }
         }
@@ -718,101 +690,6 @@ class PlayerSettingsPanelDialog(
     }
 
     // ==================== 通用控件 ====================
-
-    /**
-     * 细轨道滑块：SeekBar 观感（2dp 轨道 + 小圆点），
-     * 不绘制聚焦边框，聚焦/拖动时仅通过加粗轨道与放大圆点反馈。
-     */
-    @Composable
-    private fun ThinSlider(
-        value: Int,
-        max: Int,
-        onChange: (Int) -> Unit,
-        modifier: Modifier = Modifier,
-        onDragStateChanged: ((Boolean) -> Unit)? = null,
-    ) {
-        val accent = MaterialTheme.colorScheme.primary
-        var focused by remember { mutableStateOf(false) }
-        var dragging by remember { mutableStateOf(false) }
-        val safeMax = max.coerceAtLeast(1)
-        val fraction = (value.toFloat() / safeMax).coerceIn(0f, 1f)
-
-        fun commit(x: Float, width: Int) {
-            if (width <= 0) return
-            val f = (x / width).coerceIn(0f, 1f)
-            onChange((f * safeMax).roundToInt().coerceIn(0, safeMax))
-        }
-
-        BoxWithConstraints(
-            modifier = modifier
-                .height(polarisVs(30))
-                .onFocusChanged { focused = it.isFocused }
-                .focusable()
-                .onPreviewKeyEvent { event ->
-                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    when (event.key) {
-                        Key.DirectionLeft -> {
-                            onChange((value - 1).coerceIn(0, safeMax))
-                            true
-                        }
-                        Key.DirectionRight -> {
-                            onChange((value + 1).coerceIn(0, safeMax))
-                            true
-                        }
-                        else -> false
-                    }
-                }
-                .pointerInput(safeMax) {
-                    detectTapGestures { offset -> commit(offset.x, size.width) }
-                }
-                .pointerInput(safeMax) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { offset ->
-                            dragging = true
-                            onDragStateChanged?.invoke(true)
-                            commit(offset.x, size.width)
-                        },
-                        onDragEnd = {
-                            dragging = false
-                            onDragStateChanged?.invoke(false)
-                        },
-                        onDragCancel = {
-                            dragging = false
-                            onDragStateChanged?.invoke(false)
-                        },
-                    ) { change, _ ->
-                        change.consume()
-                        commit(change.position.x, size.width)
-                    }
-                },
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            val active = focused || dragging
-            val trackHeight = if (active) 3.dp else 2.dp
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(trackHeight)
-                    .clip(CircleShape)
-                    // 跟随主题的轨道底色：浅色主题下固定白色几乎不可见
-                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)),
-            )
-            Box(
-                Modifier
-                    .fillMaxWidth(fraction)
-                    .height(trackHeight)
-                    .clip(CircleShape)
-                    .background(accent),
-            )
-            val thumbSize = if (active) 10.dp else 7.dp
-            Box(
-                Modifier
-                    .offset(x = (maxWidth - thumbSize) * fraction)
-                    .size(thumbSize)
-                    .background(MaterialTheme.colorScheme.onSurface, CircleShape),
-            )
-        }
-    }
 
     @Composable
     private fun SectionLabel(text: String) {

@@ -20,7 +20,7 @@ import javax.net.ssl.X509TrustManager
 
 /**
  * 系统默认 SSLSocketFactory 的兼容封装。
- * 按 socket 能力启用 TLS 协议与安全密码套件，兼容旧版服务器；
+ * 按 socket 能力启用 TLS 协议与安全密码套件，兼容低版本服务器；
  * 证书校验沿用系统 TrustManager 并追加内置公信根，不做放宽。
  */
 @Singleton
