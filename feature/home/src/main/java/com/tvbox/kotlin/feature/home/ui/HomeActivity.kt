@@ -199,12 +199,15 @@ class HomeActivity : AppCompatActivity() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 val lp = window.attributes
                 lp.layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                // Android 10 及以下 NO_LIMITS 会让窗口尺寸不随旋转重算，旋转后仍按横屏排布
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        // 横屏挖孔在左右短边，ALWAYS 才能让背景/内容铺满，不留黑色安全区
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    } else {
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    }
+                // 仅允许越界绘制到系统栏区域；不要使用 FLAG_LAYOUT_NO_LIMITS，
+                // 该标记会让窗口尺寸固定在首次方向，旋转后仍按横屏排布
                 lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-                }
                 window.attributes = lp
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

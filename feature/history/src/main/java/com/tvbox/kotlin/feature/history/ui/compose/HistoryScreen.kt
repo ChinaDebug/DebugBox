@@ -27,9 +27,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,6 +41,7 @@ import com.tvbox.kotlin.core.common.bean.VodInfo
 import com.tvbox.kotlin.core.design.component.PolarisChip
 import com.tvbox.kotlin.core.design.component.PolarisEmpty
 import com.tvbox.kotlin.core.design.component.PosterCard
+import com.tvbox.kotlin.core.design.focus.PolarisPageInitialFocus
 import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.design.icon.PolarisIcons
 import com.tvbox.kotlin.core.design.scaffold.PolarisScaffold
@@ -60,6 +64,8 @@ fun HistoryScreen(
     onClick: (VodInfo) -> Unit,
     embedded: Boolean = false,
 ) {
+    val initialFocus = remember { FocusRequester() }
+    if (!embedded) PolarisPageInitialFocus(initialFocus)
     val topBar: @Composable () -> Unit = {
         HistoryTopBar(
             deleteMode = deleteMode,
@@ -67,6 +73,7 @@ fun HistoryScreen(
             onToggleDelete = onToggleDelete,
             onClear = onClear,
             onCheckUpdate = onCheckUpdate,
+            initialFocus = initialFocus,
         )
     }
     if (embedded) {
@@ -88,6 +95,7 @@ private fun HistoryTopBar(
     onToggleDelete: () -> Unit,
     onClear: () -> Unit,
     onCheckUpdate: () -> Unit,
+    initialFocus: FocusRequester,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
@@ -129,6 +137,7 @@ private fun HistoryTopBar(
         Row(
             modifier = Modifier
                 .height(34.dp)
+                .focusRequester(initialFocus)
                 .background(
                     if (checking) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
                     else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
@@ -182,14 +191,14 @@ private fun HistoryGrid(
             // 与首页网格保持同一断点列数与间距，卡片尺寸完全一致
             val span = when (LocalWindowSize.current) {
                 PolarisWindowSize.Compact -> 3
-                PolarisWindowSize.Medium -> 4
-                else -> 5
+                PolarisWindowSize.Medium -> 5
+                else -> 6
             }
             LazyVerticalGrid(
                 columns = GridCells.Fixed(span),
                 contentPadding = PaddingValues(start = 12.dp, top = 16.dp, end = 12.dp, bottom = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 items(list) { item ->

@@ -1,14 +1,55 @@
 # Box-Kotlin
 
-基于 Kotlin 的 Android TV / 手机影视聚合客户端，采用多模块 MVVM 架构，支持订阅配置、爬虫（Jar/JS/Py）、直播、弹幕与网盘播放。
+基于 Kotlin 的 Android TV / 手机影视聚合客户端，采用多模块 MVVM + Jetpack Compose 架构，支持订阅配置、爬虫（Jar/JS/Py）、直播与回看、弹幕、投屏、网盘与 ISO 原盘播放。
 
-- 包名：`com.tvbox.kotlin`
-- 最低版本：Android 7.0（API 24），targetSdk 36
-- 内置播放内核：Exo（Media3），外置支持 MX / Reex / Kodi
+- 源码包名：`com.tvbox.kotlin`
+- 应用 ID：`com.tvbox.kotlin.debug`（开发构建沿用 debug 后缀）
+- 最低版本：Android 7.0（API 24），targetSdk 36，compileSdk 37
+- 内置播放内核：Media3 ExoPlayer（业务层直控），外置支持 MX / Reex / Kodi
+
+## 功能特性
+
+### 订阅与站点
+- 单订阅地址与多仓（接口合集）订阅，多仓可保存多套线路并随时切换。
+- 站点类型：XML 采集站（0）、JSON 采集站（1/4）、Jar/JS/Py 爬虫站（3）。
+- 采集站首页分类直连获取，接口不可用时自动回退 JSON 分类。
+- 支持站点筛选、聚合搜索、快速搜索与搜索分词。
+
+### 点播
+- 硬解优先 / 软解优先 / 仅硬解 / 仅软解四种解码模式，音频统一 FFmpeg 软解并支持音频透传。
+- Anime4K 画质增强（仅硬解），参数实时生效。
+- 倍速、长按 2 倍速、片头片尾标记、跨集续播、播放进度记忆。
+- 字幕搜索、在线字幕、字幕样式与时间轴微调。
+- DLNA 投屏发送；接收端投屏服务可开关并自定义设备名。
+- ISO / BDMV 原盘播放，支持 UDF、MPLS/CLPI、M2TS 与 PGS/LPCM/DTS/AC3 音轨。
+- 可切换 MX Player、Reex Player、Kodi 等外置播放器（检测到安装后提供选项）。
+
+### 直播
+- 频道分组、频道密码、台标、EPG 节目单与回看。
+- 自动换源：按 5~30 秒档位判定，每个线路先原地重试一次再切换，全部失败后提示一次并停止自动切源。
+- 横屏遥控：上下键换台、左右键换源/信息、数字键直达频道；竖屏节目单常驻并支持遥控浏览。
+- 进入直播自动播放上次记忆的频道与线路；切台时清除上一路残留画面。
+
+### 弹幕
+- 在线弹幕接口可配置。
+- 支持行数、速度、透明度、字号、颜色、花式弹幕与弹幕搜索。
+- 换源/换集自动加载源弹幕，加载幂等并带代际取消。
+
+### 界面
+- Compose 设计系统（`core/design`），明暗模式、种子色与 HSL 动态配色，主题即时生效。
+- 壁纸背景、壁纸模糊、玻璃质感弹窗，横竖屏分别适配。
+- 遥控器全场景焦点管理，支持 TV 遥控与触摸双交互。
+- 界面尺寸按断点与屏幕宽高比例自适应，兼容 4:3、16:9、21:9 等比例设备。
+
+### 网络与存储
+- 浏览器 UA 优先，401/403/406 时回退 okhttp UA。
+- TLS 兼容层使用系统支持套件，支持 DoH、Hosts 直连与广告域名拦截。
+- WebDAV 网盘浏览与播放；本地 HTTP 服务提供 `clan://` 配置读取。
 
 ## 技术栈
 
-Kotlin、Coroutines、Hilt、OkHttp、XStream、Room、Media3 ExoPlayer、QuickJS（JS 爬虫）、Pyramid（Python 爬虫）。
+Kotlin、Coroutines、Hilt、OkHttp、XStream、Room 3、Jetpack Compose Material3、Media3 ExoPlayer、Coil 3、QuickJS（JS 爬虫）、Pyramid（Python 爬虫）、Sardine（WebDAV）、cling（DLNA）、FFmpeg（自编译 JNI）。
+
 
 ## 项目结构
 
@@ -17,19 +58,20 @@ app                     应用壳与依赖注入实现
 engine/quickjs          JS 爬虫运行时
 engine/pyramid          Python 爬虫运行时
 core/common             通用数据模型、工具、偏好设置
-core/ui                 通用 UI 组件
+core/design             Compose 设计系统（主题、图标、焦点、玻璃组件、骨架屏）
+core/ui                 通用 UI 组件与 Compose 弹窗宿主
 core/network            网络封装（OkHttp、DoH、TLS 兼容、Hosts 映射）
 core/data               数据持久化（Room / 配置快照）
 core/spider             订阅配置解析与爬虫调度
-core/player             播放内核装配与管理
-core/server             本地 HTTP 服务（clan 协议、代理、超级解析）
+core/player             播放内核装配、渲染增强、ISO/BDMV 与投屏
+core/server             本地 HTTP 服务（clan 协议、代理、超级解析、投屏接收）
 feature/splash          启动页
-feature/home            首页（分类聚合、筛选、推荐）
+feature/home            首页（分类聚合、筛选、推荐、多仓入口）
 feature/detail          详情页
 feature/play            播放页（全屏 / 小窗）
-feature/search          搜索（聚合 / 快速搜索）
-feature/live            直播与 EPG
-feature/setting         设置
+feature/search          搜索（普通 / 聚合快速搜索）
+feature/live            直播、EPG 与回看
+feature/setting         设置（订阅、播放、弹幕、字幕、主题、投屏等）
 feature/collect         收藏
 feature/history         历史
 feature/drive           网盘（WebDAV 等）
@@ -40,7 +82,7 @@ feature/push            推送
 
 ## 构建
 
-环境要求：JDK 21、Android SDK。`gradle.properties` 中的 `org.gradle.java.home` 请按本机 JDK 路径修改。
+环境要求：JDK 21、Android SDK（compileSdk 37）。`gradle.properties` 中的 `org.gradle.java.home` 请按本机 JDK 路径修改。
 
 ```bash
 # 64 位 Release（arm64-v8a）
@@ -53,13 +95,30 @@ feature/push            推送
 ./gradlew.bat assembleRelease
 ```
 
-产物位于 `app/build/outputs/apk/<flavor>/release/`。
+产物位于 `app/build/outputs/apk/<flavor>/release/`，文件名包含构建时间与 ABI。
 
-签名配置：复制 `keystore.properties.example` 为 `keystore.properties`（已被 `.gitignore` 忽略），填入 keystore 路径与密码。
+签名配置：复制 `keystore.properties.example` 为 `keystore.properties`（已被 `.gitignore` 忽略），填入 keystore 路径与密码；也可通过 `SIGNING_KEYSTORE_FILE`、`SIGNING_STORE_PASSWORD`、`SIGNING_KEY_ALIAS`、`SIGNING_KEY_PASSWORD` 环境变量注入。
+
+自编译 `libffmpegJNI.so` 需使用 NDK r27+ 并添加 `-Wl,-z,max-page-size=16384`，以兼容 Android 15+ 的 16KB 页设备。
 
 ## 订阅配置格式
 
 订阅地址返回 JSON；本地配置支持 `clan://localhost/<路径>`（经 App 内嵌 HTTP 服务读取），局域网可用 `clan://<局域网IP>/<路径>`。
+
+### 多仓（接口合集）
+
+订阅地址可返回多仓线路列表，App 会保存各来源的线路并弹出选择：
+
+```json
+{
+  "urls": [
+    "https://example.com/config-a.json",
+    "https://example.com/config-b.json"
+  ]
+}
+```
+
+每条线路本身仍是下方描述的完整配置。多仓入口在首页与设置页均可打开，切换线路后保留多仓来源绑定。
 
 ### 完整示例
 

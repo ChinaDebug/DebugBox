@@ -73,6 +73,11 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -87,6 +92,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.tvbox.kotlin.core.common.bean.Epginfo
+import com.tvbox.kotlin.core.common.util.DeviceUtils
 import com.tvbox.kotlin.core.common.bean.LiveChannelGroup
 import com.tvbox.kotlin.core.common.bean.LiveChannelItem
 import com.tvbox.kotlin.core.design.component.PolarisBackdropState
@@ -101,14 +107,19 @@ import com.tvbox.kotlin.core.player.MyVideoView
 import com.tvbox.kotlin.core.ui.R as uiR
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.delay
 import java.util.Date
 import kotlin.math.PI
 import kotlin.math.sin
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.offset
 
 /** EPG 日期条目（今天/明天） */
@@ -144,6 +155,8 @@ data class LiveUiState(
     val groups: List<LiveChannelGroup> = emptyList(),
     val selectedGroup: Int = -1,
     val focusedGroup: Int = -1,
+    /** 当前播放频道所在分组索引，用于分组列持续高亮，与浏览选中互不影响 */
+    val playingGroup: Int = -1,
     /** 竖屏频道列表当前分组是否展开（可全部折叠） */
     val channelGroupExpanded: Boolean = true,
     val channels: List<LiveChannelItem> = emptyList(),
@@ -253,7 +266,12 @@ fun LiveScreen(
     val configuration = LocalConfiguration.current
     val compact = configuration.screenWidthDp < configuration.screenHeightDp
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        // 移动端挖孔避让：竖屏顶部并入状态栏，横屏仅左右预留；TV 无挖孔保持既有全屏设计
+        val isTv = DeviceUtils.isTvDevice(LocalContext.current)
+        val cutoutInsets = if (isTv) WindowInsets(0) else WindowInsets.displayCutout
+        val horizontalSafe = cutoutInsets.only(WindowInsetsSides.Horizontal)
         val barPadding = WindowInsets.systemBars
+            .union(cutoutInsets)
             .union(WindowInsets(0, legacyStatusBarHeightPx(), 0, 0))
             .asPaddingValues()
         val topInset = barPadding.calculateTopPadding()
@@ -281,6 +299,8 @@ fun LiveScreen(
         AndroidView(
             factory = {
                 videoView.apply {
+                    // 首帧挂载即按当前布局选择渲染层，避免竖屏先建 Surface 再切换纹理造成黑屏
+                    previewWindowMode = compact
                     outlineProvider = object : ViewOutlineProvider() {
                         override fun getOutline(v: View, outline: Outline) {
                             val r = 12f * v.resources.displayMetrics.density
@@ -294,9 +314,12 @@ fun LiveScreen(
                     .width(previewWidth)
                     .height(previewHeight)
                     .offset(y = previewTop)
+                    .clip(RoundedCornerShape(12.dp))
+                    // 预览窗固定常显：未播放时显示黑底占位，不隐藏也不透出背景
+                    .background(Color.Black)
                     .align(Alignment.TopCenter)
             } else {
-                Modifier.fillMaxSize()
+                Modifier.fillMaxSize().background(Color.Black)
             },
             update = { view ->
                 // 竖屏小窗用纹理渲染层才能裁出平滑圆角；横屏全屏恢复 SurfaceView 不裁剪
@@ -356,7 +379,9 @@ fun LiveScreen(
             // 底部频道信息条
             AnimatedVisibility(
                 visible = state.channelInfoVisible,
-                modifier = Modifier.align(Alignment.BottomCenter),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(horizontalSafe),
                 enter = slideInVertically(tween(250)) { it / 2 } + fadeIn(tween(250)),
                 exit = slideOutVertically(tween(250)) { it / 2 } + fadeOut(tween(250)),
             ) {
@@ -368,6 +393,7 @@ fun LiveScreen(
                 visible = state.channelListVisible,
                 modifier = Modifier
                     .align(Alignment.CenterStart)
+                    .windowInsetsPadding(horizontalSafe)
                     .padding(polarisVs(20)),
                 enter = slideInHorizontally(tween(250)) { -it / 2 } + fadeIn(tween(250)),
                 exit = slideOutHorizontally(tween(250)) { -it / 2 } + fadeOut(tween(250)),
@@ -380,6 +406,7 @@ fun LiveScreen(
                 visible = state.settingVisible,
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
+                    .windowInsetsPadding(horizontalSafe)
                     .padding(polarisVs(20)),
                 enter = slideInHorizontally(tween(250)) { it / 2 } + fadeIn(tween(250)),
                 exit = slideOutHorizontally(tween(250)) { it / 2 } + fadeOut(tween(250)),
@@ -397,7 +424,9 @@ fun LiveScreen(
                     Modifier.align(Alignment.TopStart)
                         .padding(top = previewTop + 8.dp, start = 22.dp)
                 } else {
-                    Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 12.dp)
+                    Modifier.align(Alignment.TopEnd)
+                        .windowInsetsPadding(horizontalSafe)
+                        .padding(top = 8.dp, end = 12.dp)
                 },
             )
         }
@@ -432,7 +461,9 @@ fun LiveScreen(
                     Modifier.align(Alignment.TopEnd)
                         .padding(top = previewTop + previewHeight - 26.dp, end = 22.dp)
                 } else {
-                    Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 6.dp)
+                    Modifier.align(Alignment.BottomEnd)
+                        .windowInsetsPadding(horizontalSafe)
+                        .padding(end = 12.dp, bottom = 6.dp)
                 },
             )
         }
@@ -489,6 +520,13 @@ private fun PortraitOverlayButton(
 
 @Composable
 private fun ChannelPanel(state: LiveUiState, actions: LiveActions) {
+    // 各列焦点引用：方向键跨列移动时主动请求，避免几何焦点搜索跳过垂直居中的日期列
+    val groupFocusRequester = remember { FocusRequester() }
+    val channelFocusRequester = remember { FocusRequester() }
+    val epgDateFocusRequester = remember { FocusRequester() }
+    val epgListFocusRequester = remember { FocusRequester() }
+    val leftHandleFocusRequester = remember { FocusRequester() }
+    val rightHandleFocusRequester = remember { FocusRequester() }
     Row(
         modifier = Modifier
             .fillMaxHeight()
@@ -503,22 +541,51 @@ private fun ChannelPanel(state: LiveUiState, actions: LiveActions) {
                     topText = stringResource(uiR.string.live_more),
                     bottomText = stringResource(uiR.string.live_program),
                     onClick = actions.closeEpgPanel,
+                    focusRequester = leftHandleFocusRequester,
+                    channelFocusRequester = channelFocusRequester,
+                    onLeftOfChannels = true,
                 )
                 VerticalLine()
-                ChannelColumn(state, actions)
+                ChannelColumn(
+                    state = state,
+                    actions = actions,
+                    focusRequester = channelFocusRequester,
+                    leftFocusRequester = leftHandleFocusRequester,
+                    epgDateFocusRequester = epgDateFocusRequester,
+                )
                 VerticalLine()
-                EpgPanel(state, actions)
+                EpgPanel(
+                    state = state,
+                    actions = actions,
+                    dateFocusRequester = epgDateFocusRequester,
+                    listFocusRequester = epgListFocusRequester,
+                    channelFocusRequester = channelFocusRequester,
+                )
             }
             else -> {
-                GroupColumn(state, actions)
+                GroupColumn(
+                    state = state,
+                    actions = actions,
+                    focusRequester = groupFocusRequester,
+                    channelFocusRequester = channelFocusRequester,
+                )
                 VerticalLine()
-                ChannelColumn(state, actions)
+                ChannelColumn(
+                    state = state,
+                    actions = actions,
+                    focusRequester = channelFocusRequester,
+                    leftFocusRequester = groupFocusRequester,
+                    rightFocusRequester = rightHandleFocusRequester,
+                )
                 VerticalLine()
                 HandleBar(
                     topText = stringResource(uiR.string.live_program),
                     bottomText = stringResource(uiR.string.live_info),
                     onClick = actions.openEpgPanel,
                     expand = false,
+                    focusRequester = rightHandleFocusRequester,
+                    channelFocusRequester = channelFocusRequester,
+                    onLeftOfChannels = false,
                 )
             }
         }
@@ -557,6 +624,19 @@ private fun PortraitChannelList(
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
+    val focusRequester = remember { FocusRequester() }
+    val target = state.selectedChannel.takeIf { it in state.channels.indices } ?: 0
+    // 竖屏节目单常驻且无浮层入口，必须主动建立一次初始焦点，否则遥控方向键无法进入列表；
+    // 只建立一次，避免切换分组/数据刷新时把焦点从分组行抢回频道项
+    var initialFocusDone by remember { mutableStateOf(false) }
+    LaunchedEffect(state.settingVisible, state.epgMode, state.channels.size) {
+        if (initialFocusDone || state.settingVisible || state.epgMode || state.channels.isEmpty()) {
+            return@LaunchedEffect
+        }
+        delay(60)
+        runCatching { focusRequester.requestFocus() }
+        initialFocusDone = true
+    }
     val expanded = state.channelGroupExpanded && state.selectedGroup >= 0
     // 展开当前播放分组时把分组标题滚动到可见位置
     LaunchedEffect(state.selectedGroup, expanded) {
@@ -588,6 +668,7 @@ private fun PortraitChannelList(
                         number = channel.channelNum,
                         name = channel.channelName ?: "",
                         selected = index == state.selectedChannel,
+                        focusRequester = if (index == target) focusRequester else null,
                         onFocus = { actions.focusChannel(index) },
                         onClick = { actions.selectChannel(index) },
                     )
@@ -649,6 +730,7 @@ private fun PortraitChannelRow(
     number: Int,
     name: String,
     selected: Boolean,
+    focusRequester: FocusRequester? = null,
     onFocus: () -> Unit,
     onClick: () -> Unit,
 ) {
@@ -660,7 +742,9 @@ private fun PortraitChannelRow(
             .padding(horizontal = 8.dp)
             .height(40.dp)
             .clip(shape)
+            // 当前播放频道保留浅色选中底，聚焦项用更深的主题色底
             .background(itemBackground(selected, focused), shape)
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .polarisFocus(
                 shape = shape,
                 scale = 1f,
@@ -705,9 +789,12 @@ private fun GroupColumn(
     state: LiveUiState,
     actions: LiveActions,
     modifier: Modifier = Modifier.width(polarisVs(200)),
+    focusRequester: FocusRequester? = null,
+    channelFocusRequester: FocusRequester? = null,
 ) {
     val listState = rememberLazyListState()
-    val focusRequester = remember { FocusRequester() }
+    val internalFocusRequester = remember { FocusRequester() }
+    val itemFocusRequester = focusRequester ?: internalFocusRequester
     val target = state.selectedGroup.takeIf { it in state.groups.indices } ?: 0
     // 面板打开时把分组列表滚到当前分组，便于从此处按右键进入频道列表
     LaunchedEffect(state.channelListVisible) {
@@ -724,29 +811,57 @@ private fun GroupColumn(
         itemsIndexed(state.groups) { index, group ->
             val selected = index == state.selectedGroup
             val focused = index == state.focusedGroup
-            // 分组项：60mm 高、24mm 加粗居中文字（同 item_live_channel_group）
-            Text(
-                text = group.groupName ?: "",
-                style = CenteredTextStyle,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                color = itemColor(selected, focused),
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            val playing = index == state.playingGroup
+            // 分组项：60mm 高、16sp 加粗居中文字（同 item_live_channel_group）
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(polarisVs(60))
-                    .then(if (index == target) Modifier.focusRequester(focusRequester) else Modifier)
+                    .then(if (index == target) Modifier.focusRequester(itemFocusRequester) else Modifier)
+                    // 分组右移显式进入频道列，保持与频道列滚动位置无关的可达性
+                    .onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionRight &&
+                            channelFocusRequester != null
+                        ) {
+                            runCatching { channelFocusRequester.requestFocus() }
+                            true
+                        } else {
+                            false
+                        }
+                    }
                     .polarisFocus(
                         shape = RoundedCornerShape(polarisVs(10)),
                         scale = 1f,
                         onClick = { actions.selectGroup(index) },
-                        onFocusChanged = { if (it) actions.focusGroup(index) },
+                        onFocusChanged = { actions.focusGroup(if (it) index else -1) },
                     )
-                    .background(itemBackground(selected, focused), RoundedCornerShape(polarisVs(10)))
-                    .padding(horizontal = polarisVs(10), vertical = polarisVs(10)),
-            )
+                    .background(focusOnlyBackground(focused), RoundedCornerShape(polarisVs(10)))
+                    .padding(horizontal = polarisVs(10)),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // 当前播放频道所在分组：左侧竖条 + 主题色文字，与频道行标识保持一致
+                Box(
+                    modifier = Modifier
+                        .width(polarisVs(4))
+                        .height(polarisVs(34))
+                        .background(
+                            if (playing) MaterialTheme.colorScheme.primary else Color.Transparent,
+                            RoundedCornerShape(polarisVs(2)),
+                        ),
+                )
+                Spacer(Modifier.width(polarisVs(8)))
+                Text(
+                    text = group.groupName ?: "",
+                    style = CenteredTextStyle,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (playing) MaterialTheme.colorScheme.primary else itemColor(selected, focused),
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 }
@@ -756,15 +871,32 @@ private fun ChannelColumn(
     state: LiveUiState,
     actions: LiveActions,
     modifier: Modifier = Modifier.width(polarisVs(340)),
+    focusRequester: FocusRequester? = null,
+    /** 频道列左侧目标：非 EPG 为分组列，EPG 为左切换条 */
+    leftFocusRequester: FocusRequester? = null,
+    /** 频道列右侧目标：非 EPG 为展开/收起切换条 */
+    rightFocusRequester: FocusRequester? = null,
+    epgDateFocusRequester: FocusRequester? = null,
 ) {
     val listState = rememberLazyListState()
-    val focusRequester = remember { FocusRequester() }
+    val internalFocusRequester = remember { FocusRequester() }
+    val itemFocusRequester = focusRequester ?: internalFocusRequester
     val target = state.selectedChannel.takeIf { it in state.channels.indices } ?: 0
-    LaunchedEffect(state.channelListVisible) {
-        if (!state.channelListVisible) return@LaunchedEffect
-        if (target in state.channels.indices) listState.scrollToItem(target)
-        delay(60)
-        runCatching { focusRequester.requestFocus() }
+    // 每次呼出面板：滚动到当前播放频道并聚焦一次；之后切换分组只滚动不再抢焦点，
+    // 保证分组列可以正常选中
+    var autoFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(state.channelListVisible, state.channels.size) {
+        if (!state.channelListVisible) {
+            autoFocused = false
+            return@LaunchedEffect
+        }
+        if (state.channels.isEmpty() || target !in state.channels.indices) return@LaunchedEffect
+        listState.scrollToItem(target)
+        if (!autoFocused) {
+            delay(60)
+            runCatching { itemFocusRequester.requestFocus() }
+            autoFocused = true
+        }
     }
     LazyColumn(
         state = listState,
@@ -780,17 +912,49 @@ private fun ChannelColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(polarisVs(60))
-                    .then(if (index == target) Modifier.focusRequester(focusRequester) else Modifier)
+                    .then(if (index == target) Modifier.focusRequester(itemFocusRequester) else Modifier)
+                    // 左右跨列焦点显式指定，避免几何搜索跳过分组列、切换条或日期列
+                    .onPreviewKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when {
+                            event.key == Key.DirectionLeft && leftFocusRequester != null -> {
+                                runCatching { leftFocusRequester.requestFocus() }
+                                true
+                            }
+                            event.key == Key.DirectionRight && state.epgMode &&
+                                state.epgDates.isNotEmpty() && epgDateFocusRequester != null -> {
+                                runCatching { epgDateFocusRequester.requestFocus() }
+                                true
+                            }
+                            event.key == Key.DirectionRight && !state.epgMode &&
+                                rightFocusRequester != null -> {
+                                runCatching { rightFocusRequester.requestFocus() }
+                                true
+                            }
+                            else -> false
+                        }
+                    }
                     .polarisFocus(
                         shape = shape,
                         scale = 1f,
                         onClick = { actions.selectChannel(index) },
-                        onFocusChanged = { if (it) actions.focusChannel(index) },
+                        onFocusChanged = { actions.focusChannel(if (it) index else -1) },
                     )
-                    .background(itemBackground(selected, focused), shape)
+                    // 当前播放频道不加背景，仅用左侧竖条与主题色文字标识，选中态与聚焦态互不干扰
+                    .background(focusOnlyBackground(focused), shape)
                     .padding(horizontal = polarisVs(10)),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Box(
+                    modifier = Modifier
+                        .width(polarisVs(4))
+                        .height(polarisVs(34))
+                        .background(
+                            if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                            RoundedCornerShape(polarisVs(2)),
+                        ),
+                )
+                Spacer(Modifier.width(polarisVs(8)))
                 // 带描边的小圆角编号块（同 channel_num_bg）
                 Box(
                     modifier = Modifier
@@ -827,7 +991,13 @@ private fun ChannelColumn(
 }
 
 @Composable
-private fun EpgPanel(state: LiveUiState, actions: LiveActions) {
+private fun EpgPanel(
+    state: LiveUiState,
+    actions: LiveActions,
+    dateFocusRequester: FocusRequester? = null,
+    listFocusRequester: FocusRequester? = null,
+    channelFocusRequester: FocusRequester? = null,
+) {
     Row(
         Modifier.width(polarisVs(460)).fillMaxHeight(),
         verticalAlignment = Alignment.CenterVertically,
@@ -835,12 +1005,21 @@ private fun EpgPanel(state: LiveUiState, actions: LiveActions) {
         EpgDateColumn(
             state = state,
             actions = actions,
+            focusRequester = dateFocusRequester,
+            channelFocusRequester = channelFocusRequester,
+            listFocusRequester = listFocusRequester,
             modifier = Modifier
                 .width(polarisVs(120))
                 .align(Alignment.CenterVertically),
         )
         VerticalLine()
-        EpgListColumn(state, actions, Modifier.weight(1f).fillMaxHeight())
+        EpgListColumn(
+            state = state,
+            actions = actions,
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+            focusRequester = listFocusRequester,
+            dateFocusRequester = dateFocusRequester,
+        )
     }
 }
 
@@ -849,11 +1028,29 @@ private fun EpgDateColumn(
     state: LiveUiState,
     actions: LiveActions,
     modifier: Modifier = Modifier.width(polarisVs(120)),
+    focusRequester: FocusRequester? = null,
+    channelFocusRequester: FocusRequester? = null,
+    listFocusRequester: FocusRequester? = null,
 ) {
     val portrait = LocalConfiguration.current.let { it.screenWidthDp < it.screenHeightDp }
     val itemHeight = if (portrait) 40.dp else polarisVs(60)
+    val listState = rememberLazyListState()
+    // 日期列默认聚焦当前选中日期，保证从频道列右移进入的是今天/明天所在项
+    val target = state.selectedEpgDate.takeIf { it in state.epgDates.indices } ?: 0
+    LaunchedEffect(state.channelListVisible, state.epgMode, target) {
+        if (state.channelListVisible && state.epgMode && target in state.epgDates.indices) {
+            listState.scrollToItem(target)
+        }
+    }
+    // 展开 EPG 面板后焦点落到日期列当前日期（今天），而不是当前时段的节目项
+    LaunchedEffect(state.channelListVisible, state.epgMode) {
+        if (!state.channelListVisible || !state.epgMode || focusRequester == null) return@LaunchedEffect
+        delay(60)
+        runCatching { focusRequester.requestFocus() }
+    }
     // 日期列高度随内容，整体在面板内垂直居中
     LazyColumn(
+        state = listState,
         modifier = modifier,
         contentPadding = PaddingValues(
             vertical = if (portrait) 8.dp else polarisVs(15),
@@ -869,11 +1066,33 @@ private fun EpgDateColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(itemHeight)
+                    .then(
+                        if (focusRequester != null && index == target) {
+                            Modifier.focusRequester(focusRequester)
+                        } else {
+                            Modifier
+                        }
+                    )
+                    // 左回频道列、右进节目列表，保证日期列左右方向都可双向到达
+                    .onPreviewKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when {
+                            event.key == Key.DirectionLeft && channelFocusRequester != null -> {
+                                runCatching { channelFocusRequester.requestFocus() }
+                                true
+                            }
+                            event.key == Key.DirectionRight && listFocusRequester != null -> {
+                                runCatching { listFocusRequester.requestFocus() }
+                                true
+                            }
+                            else -> false
+                        }
+                    }
                     .polarisFocus(
                         shape = RoundedCornerShape(polarisVs(10)),
                         scale = 1f,
                         onClick = { actions.selectEpgDate(index) },
-                        onFocusChanged = { if (it) actions.focusEpgDate(index) },
+                        onFocusChanged = { actions.focusEpgDate(if (it) index else -1) },
                     )
                     .background(itemBackground(selected, focused), RoundedCornerShape(polarisVs(10)))
                     .padding(horizontal = if (portrait) 4.dp else polarisVs(10)),
@@ -899,15 +1118,17 @@ private fun EpgListColumn(
     state: LiveUiState,
     actions: LiveActions,
     modifier: Modifier = Modifier,
+    focusRequester: FocusRequester? = null,
+    dateFocusRequester: FocusRequester? = null,
 ) {
     val listState = rememberLazyListState()
-    val focusRequester = remember { FocusRequester() }
+    val internalFocusRequester = remember { FocusRequester() }
+    val itemFocusRequester = focusRequester ?: internalFocusRequester
     val target = state.selectedEpg.takeIf { it in state.epgItems.indices } ?: 0
     LaunchedEffect(state.channelListVisible, state.epgMode) {
         if (!state.channelListVisible || !state.epgMode) return@LaunchedEffect
+        // 只滚动到当前时段节目，不抢焦点：展开面板后焦点应落在日期列（今天）
         if (target in state.epgItems.indices) listState.scrollToItem(target)
-        delay(60)
-        runCatching { focusRequester.requestFocus() }
     }
     LazyColumn(
         state = listState,
@@ -936,12 +1157,23 @@ private fun EpgListColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = polarisVs(90))
-                    .then(if (index == target) Modifier.focusRequester(focusRequester) else Modifier)
+                    .then(if (index == target) Modifier.focusRequester(itemFocusRequester) else Modifier)
+                    // 左移显式回到日期列，避免几何搜索落到频道列首个可聚焦项
+                    .onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionLeft &&
+                            dateFocusRequester != null
+                        ) {
+                            runCatching { dateFocusRequester.requestFocus() }
+                            true
+                        } else {
+                            false
+                        }
+                    }
                     .polarisFocus(
                         shape = RoundedCornerShape(polarisVs(10)),
                         scale = 1f,
                         onClick = { actions.selectEpg(index) },
-                        onFocusChanged = { if (it) actions.focusEpg(index) },
+                        onFocusChanged = { actions.focusEpg(if (it) index else -1) },
                     )
                     // EPG 列表项只在聚焦时铺主题色底，选中态由文字主题色区分，不额外加背景块
                     .background(focusOnlyBackground(focused), RoundedCornerShape(polarisVs(10)))
@@ -1113,7 +1345,7 @@ private fun SettingItemColumn(
                         shape = shape,
                         scale = 1f,
                         onClick = { actions.selectSettingItem(index) },
-                        onFocusChanged = { if (it) actions.focusSettingItem(index) },
+                        onFocusChanged = { actions.focusSettingItem(if (it) index else -1) },
                     )
                     .background(itemBackground(item.selected, focused), shape)
                     .padding(horizontal = itemHPad),
@@ -1172,7 +1404,7 @@ private fun SettingGroupColumn(
                         shape = shape,
                         scale = 1f,
                         onClick = { actions.selectSettingGroup(index) },
-                        onFocusChanged = { if (it) actions.focusSettingGroup(index) },
+                        onFocusChanged = { actions.focusSettingGroup(if (it) index else -1) },
                     )
                     .background(itemBackground(selected, focused), shape)
                     .padding(horizontal = itemHPad),
@@ -1293,8 +1525,11 @@ private fun ChannelInfoBar(
                     text = state.channelName,
                     fontSize = chipSize,
                     onVideo = !portrait,
+                    marquee = true,
                     modifier = if (portrait) {
-                        Modifier.widthIn(max = 56.dp)
+                        // 竖屏窄屏下优先压缩频道名，避免把线路/节目按钮挤出屏幕；
+                        // 限制最大宽度并配合 marquee 滚动查看完整名称
+                        Modifier.widthIn(max = 150.dp).weight(1f, fill = false)
                     } else {
                         Modifier.widthIn(max = polarisVs(360))
                     },
@@ -1375,12 +1610,14 @@ private fun ChannelLogo(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun InfoChip(
     text: String,
     fontSize: TextUnit,
     modifier: Modifier = Modifier,
     onVideo: Boolean = true,
+    marquee: Boolean = false,
 ) {
     if (text.isBlank()) return
     Text(
@@ -1394,7 +1631,9 @@ private fun InfoChip(
                 if (onVideo) Color.Black.copy(alpha = 0.45f)
                 else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
             )
-            .padding(horizontal = 8.dp, vertical = 3.dp),
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+            // 内容超出限定宽度时滚动显示，确保完整频道名可查看
+            .then(if (marquee) Modifier.clipToBounds().basicMarquee() else Modifier),
     )
 }
 
@@ -1432,11 +1671,16 @@ private fun HandleBar(
     onClick: () -> Unit,
     // true=左向箭头（竖屏固定、横屏 EPG 已展开），false=右向箭头（横屏收起态点击展开）
     expand: Boolean = true,
+    focusRequester: FocusRequester? = null,
+    channelFocusRequester: FocusRequester? = null,
+    // 本切换条是否位于频道列左侧：左侧条右移、右侧条左移都回到频道列
+    onLeftOfChannels: Boolean = false,
 ) {
     var focused by remember { mutableStateOf(false) }
     val portrait = LocalConfiguration.current.let { it.screenWidthDp < it.screenHeightDp }
     val barWidth = if (portrait) 32.dp else polarisVs(30)
     val shape = RoundedCornerShape(polarisVs(10))
+    val toChannelKey = if (onLeftOfChannels) Key.DirectionRight else Key.DirectionLeft
     Box(
         modifier = Modifier.fillMaxHeight().width(barWidth),
         contentAlignment = Alignment.Center,
@@ -1445,7 +1689,19 @@ private fun HandleBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(shape)
+                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                 .onFocusChanged { focused = it.isFocused }
+                // 切换条与频道列双向直达，避免焦点在面板边缘丢失
+                .onPreviewKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyDown && event.key == toChannelKey &&
+                        channelFocusRequester != null
+                    ) {
+                        runCatching { channelFocusRequester.requestFocus() }
+                        true
+                    } else {
+                        false
+                    }
+                }
                 .polarisFocus(
                     shape = shape,
                     scale = 1f,

@@ -90,6 +90,7 @@ import com.tvbox.kotlin.core.design.icon.PolarisIcons
 import com.tvbox.kotlin.core.design.scaffold.PolarisScaffold
 import com.tvbox.kotlin.core.design.window.LocalWindowSize
 import com.tvbox.kotlin.core.design.window.PolarisWindowSize
+import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
 import com.tvbox.kotlin.core.server.ControlManager
 import com.tvbox.kotlin.core.spider.ApiConfig
 import com.tvbox.kotlin.core.spider.SearchHelper
@@ -328,9 +329,8 @@ fun SearchScreen(
             }
         } else {
             Row(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp)) {
-                // 按比例分配：左侧输入+键盘约 23%，热词约 14%，结果区吃满剩余空间
-                // 左列固定宽度：键盘尺寸不随热词列显隐/结果区变化（vs_380 固定区）
-                Column(Modifier.width(240.dp).fillMaxHeight()) {
+                // 左列固定宽度随屏幕等比换算：键盘与输入区在高分辨率电视上不再缩小
+                Column(Modifier.width(polarisVs(340)).fillMaxHeight()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = stringResource(uiR.string.hm_search),
@@ -419,18 +419,20 @@ private fun SearchKeyboardPanel(onKey: (Int, String) -> Unit) {
     val remoteText = stringResource(uiR.string.act_search_rem)
     val deleteText = stringResource(uiR.string.act_search_del)
     val letters = remember { ('A'..'Z').map(Char::toString) + ('0'..'9').map(Char::toString) }
+    val compact = LocalWindowSize.current == PolarisWindowSize.Compact
+    val gap = if (compact) 4.dp else polarisVs(6)
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(gap),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
-            KeyboardKey(remoteText, Modifier.weight(1f)) { onKey(0, remoteText) }
-            KeyboardKey(deleteText, Modifier.weight(1f)) { onKey(1, deleteText) }
+        Row(horizontalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.fillMaxWidth()) {
+            KeyboardKey(remoteText, compact, Modifier.weight(1f)) { onKey(0, remoteText) }
+            KeyboardKey(deleteText, compact, Modifier.weight(1f)) { onKey(1, deleteText) }
         }
         letters.chunked(6).forEach { rowKeys ->
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.fillMaxWidth()) {
                 rowKeys.forEach { key ->
-                    KeyboardKey(key, Modifier.weight(1f)) { onKey(letters.indexOf(key) + 2, key) }
+                    KeyboardKey(key, compact, Modifier.weight(1f)) { onKey(letters.indexOf(key) + 2, key) }
                 }
                 repeat(6 - rowKeys.size) { Spacer(Modifier.weight(1f)) }
             }
@@ -441,13 +443,15 @@ private fun SearchKeyboardPanel(onKey: (Int, String) -> Unit) {
 @Composable
 private fun KeyboardKey(
     text: String,
+    compact: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(8.dp)
     Box(
         modifier = modifier
-            .height(34.dp)
+            // 横屏按屏幕比例放大，避免高分辨率电视上键帽过小难以聚焦
+            .height(if (compact) 34.dp else polarisVs(54))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), shape)
             .polarisFocus(shape = shape, scale = 1.02f, onClick = onClick)
             .clip(shape),
@@ -641,16 +645,24 @@ private fun HotWordPanel(
 @Composable
 private fun HotWordRow(word: String, onClick: () -> Unit) {
     val shape = RoundedCornerShape(8.dp)
+    val compact = LocalWindowSize.current == PolarisWindowSize.Compact
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.7f), shape)
             .polarisFocus(shape = shape, scale = 1.02f, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(
+                horizontal = if (compact) 12.dp else polarisVs(18),
+                vertical = if (compact) 8.dp else polarisVs(12),
+            ),
     ) {
         Text(
             text = word,
-            style = MaterialTheme.typography.titleSmall,
+            style = if (compact) {
+                MaterialTheme.typography.titleSmall
+            } else {
+                MaterialTheme.typography.titleMedium
+            },
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -832,20 +844,18 @@ private fun ResultGrid(
     sourceNameOf: (String?) -> String,
     onClick: (Movie.Video) -> Unit,
 ) {
-    val span = if (listMode) {
-        1
-    } else {
-        when (LocalWindowSize.current) {
-            // 卡片放大：竖屏 3 列，横屏与中屏 4 列
-            PolarisWindowSize.Compact -> 3
-            else -> 4
-        }
+    val compact = LocalWindowSize.current == PolarisWindowSize.Compact
+    // 卡片保持固定尺寸：横屏 4 列、竖屏 3 列；不做按宽度增列，否则卡片会被压小
+    // 与首页/收藏/历史统一列数规则：竖屏 4 列、横屏 5 列
+    val span = if (listMode) 1 else when (LocalWindowSize.current) {
+        PolarisWindowSize.Compact -> 3
+        else -> 5
     }
     LazyVerticalGrid(
         columns = GridCells.Fixed(span),
         contentPadding = PaddingValues(start = 12.dp, top = 16.dp, end = 12.dp, bottom = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
         // key 附带下标：排序后即使同源同片重复也不会触发重复 key 异常

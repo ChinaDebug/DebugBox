@@ -168,7 +168,12 @@ open class BaseDialog(context: Context, style: Int) : Dialog(context, style) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 val lp = window?.attributes ?: return
                 lp.layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        // 横屏挖孔在左右短边：ALWAYS 可彻底消除左右黑边
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    } else {
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    }
                 window?.attributes = lp
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !isPortrait()) {

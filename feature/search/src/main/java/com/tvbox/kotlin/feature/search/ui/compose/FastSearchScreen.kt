@@ -20,10 +20,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +38,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -56,6 +59,7 @@ import com.tvbox.kotlin.core.design.component.PolarisImmersiveBackdrop
 import com.tvbox.kotlin.core.design.component.PolarisWallpaperBackdrop
 import com.tvbox.kotlin.core.design.component.PosterCard
 import com.tvbox.kotlin.core.design.component.polarisGlass
+import com.tvbox.kotlin.core.design.focus.PolarisPageInitialFocus
 import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.design.icon.PolarisIcons
 import com.tvbox.kotlin.core.design.scaffold.PolarisScaffold
@@ -144,6 +148,9 @@ fun FastSearchScreen(
 
     val compact = LocalWindowSize.current == PolarisWindowSize.Compact
     var showSiteDialog by remember { mutableStateOf(false) }
+    // 聚搜页无输入框，必须主动建立初始焦点，否则遥控方向键无法进入页面
+    val initialFocus = remember { FocusRequester() }
+    PolarisPageInitialFocus(initialFocus)
     val onWordClick: (String) -> Unit = { word ->
         currentWord = word
         selectedKey = null
@@ -201,6 +208,7 @@ fun FastSearchScreen(
                         PolarisChip(
                             text = "${stringResource(uiR.string.fs_show_all)} ${results.size}",
                             selected = false,
+                            modifier = Modifier.focusRequester(initialFocus),
                             trailingIcon = PolarisIcons.Filter,
                             height = 28.dp,
                             onClick = { showSiteDialog = true },
@@ -289,12 +297,17 @@ fun FastSearchScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(bottom = 12.dp),
                     ) {
-                        items(siteEntries) { entry ->
+                        itemsIndexed(siteEntries) { index, entry ->
                             SiteRow(
                                 name = if (entry.key == null) stringResource(uiR.string.fs_show_all)
                                 else entry.name,
                                 count = entry.count,
                                 selected = entry.key == selectedKey,
+                                modifier = if (index == 0) {
+                                    Modifier.focusRequester(initialFocus)
+                                } else {
+                                    Modifier
+                                },
                                 onClick = { selectedKey = entry.key },
                             )
                         }
@@ -383,12 +396,13 @@ private fun FastResultGrid(
     listMode: Boolean,
     onDetail: (Movie.Video) -> Unit,
 ) {
+    // 与首页/收藏/历史统一列数规则：竖屏 4 列、横屏 5 列
     val span = if (listMode) {
         1
     } else {
         when (LocalWindowSize.current) {
             PolarisWindowSize.Compact -> 3
-            else -> 4
+            else -> 5
         }
     }
     Box(modifier) {
@@ -396,8 +410,8 @@ private fun FastResultGrid(
             results.isNotEmpty() -> LazyVerticalGrid(
                 columns = GridCells.Fixed(span),
                 contentPadding = PaddingValues(start = 12.dp, top = 16.dp, end = 12.dp, bottom = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 // key 附带下标，避免排序后重复项触发重复 key 异常
@@ -522,11 +536,12 @@ private fun SiteRow(
     name: String,
     count: Int,
     selected: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(10.dp)
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .background(
                 if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)

@@ -100,8 +100,11 @@ class LivePlayActivity : AppCompatActivity() {
     /** 双击退出计时 */
     private var exitTime = 0L
 
-    /** 超时换源累计次数 */
+    /** 超时换源累计次数（当前频道内） */
     private var changeSourceTimes = 0
+
+    /** 当前线路原地重播次数：先重试一次再换源，排除瞬时抖动误判 */
+    private var replayTimes = 0
 
     /** 当前频道所有线路已试完仍失败：停止自动切源并提示一次，等待用户手动操作 */
     private var allSourcesFailed = false
@@ -113,6 +116,11 @@ class LivePlayActivity : AppCompatActivity() {
     private var fullscreenFromPortrait = false
 
     private val timeFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+
+    /** 右上角时钟复用格式化器：每秒刷新时不再重复创建对象，降低低端设备的 GC 抖动 */
+    private val clockFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+    private val dateFormat = SimpleDateFormat("yyyy年MM月dd日", Locale.CHINA)
+    private val weekFormat = SimpleDateFormat("EEEE", Locale.CHINA)
 
     /** 台标异步加载任务 */
     private var logoJob: Job? = null
@@ -298,7 +306,11 @@ class LivePlayActivity : AppCompatActivity() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 val lp = window.attributes
                 lp.layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    } else {
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    }
                 window.attributes = lp
             }
             WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -348,6 +360,8 @@ class LivePlayActivity : AppCompatActivity() {
 
     private fun initVideoView() {
         videoView = MyVideoView(this)
+        // 直播流使用低延迟缓冲策略，避免点播式大缓冲造成换台停顿与高延迟
+        videoView.isLiveStream = true
         controller = LiveControlView(this)
         controller.setListener(object : LiveControlView.Listener {
             override fun singleTap(e: MotionEvent): Boolean {
@@ -404,44 +418,83 @@ class LivePlayActivity : AppCompatActivity() {
         playerHelper.updateCfg(videoView, null, forcePlayerType, enableAnime4k = false)
     }
 
+    /** 已有一个待执行的线路异常任务；BUFFERING 抖动时不可反复重置，否则超时换源永远不触发 */
+    private var connectTimeoutPending = false
+
     private fun handlePlayState(playState: Int) {
         viewModel.updatePlayState(playState)
-        handler.removeCallbacks(connectTimeoutChangeSourceRun)
-        handler.removeCallbacks(connectTimeoutReplayRun)
         when (playState) {
-            PlayerConstants.STATE_PREPARING, PlayerConstants.STATE_BUFFERING -> {
-                val timeout = appPreferences.getInt(AppConstants.LIVE_CONNECT_TIMEOUT, 2)
-                if (timeout == 0) {
-                    handler.postDelayed(connectTimeoutReplayRun, 30_000L)
-                } else {
-                    handler.postDelayed(connectTimeoutChangeSourceRun, timeout * 5000L)
-                }
+            PlayerConstants.STATE_PREPARING -> {
+                scheduleConnectTimeout(timeoutDelayMs())
+            }
+            PlayerConstants.STATE_BUFFERING -> {
+                // 已开始计时则保持原计时，避免每次缓冲状态回调都把超时重置
+                scheduleConnectTimeout(timeoutDelayMs())
             }
             PlayerConstants.STATE_PLAYING, PlayerConstants.STATE_BUFFERED, PlayerConstants.STATE_PREPARED -> {
+                // 播放成功：取消计时并归零线路计数，下次异常重新从首个备用线路判定
+                cancelConnectTimeout()
                 changeSourceTimes = 0
+                replayTimes = 0
                 allSourcesFailed = false
                 // 播放就绪立即刷新分辨率标签，不必等待每秒轮询
                 updateVideoSizeNow()
             }
             PlayerConstants.STATE_ERROR, PlayerConstants.STATE_PLAYBACK_COMPLETED -> {
-                val timeout = appPreferences.getInt(AppConstants.LIVE_CONNECT_TIMEOUT, 2)
-                if (timeout == 0) {
-                    handler.postDelayed(connectTimeoutReplayRun, 30_000L)
-                } else {
-                    handler.post(connectTimeoutChangeSourceRun)
-                }
+                // 错误回调不立即换源（瞬时错误会毫秒级遍历全部线路），
+                // 先短延迟原地重播，仍失败再按用户阈值换下一线路
+                scheduleConnectTimeout(MIN_SWITCH_DELAY_MS)
             }
         }
     }
 
+    /** 用户配置的超时换源阈值：档位 × 5 秒，最短 3 秒；0 表示关闭自动换源 */
+    private fun timeoutDelayMs(): Long {
+        val timeout = appPreferences.getInt(AppConstants.LIVE_CONNECT_TIMEOUT, 2)
+        return if (timeout == 0) {
+            REPLAY_ONLY_DELAY_MS
+        } else {
+            (timeout * 5000L).coerceAtLeast(MIN_SWITCH_DELAY_MS)
+        }
+    }
+
+    /**
+     * 调度线路异常处理：关闭自动换源时仅重播；开启时执行
+     * “原地重播一次 → 切换下一线路 → 全部失败提示”的流程。
+     */
+    private fun scheduleConnectTimeout(delayMs: Long) {
+        if (allSourcesFailed || connectTimeoutPending) return
+        connectTimeoutPending = true
+        if (appPreferences.getInt(AppConstants.LIVE_CONNECT_TIMEOUT, 2) == 0) {
+            handler.postDelayed(connectTimeoutReplayRun, delayMs)
+        } else {
+            handler.postDelayed(connectTimeoutChangeSourceRun, delayMs)
+        }
+    }
+
+    private fun cancelConnectTimeout() {
+        connectTimeoutPending = false
+        handler.removeCallbacks(connectTimeoutChangeSourceRun)
+        handler.removeCallbacks(connectTimeoutReplayRun)
+    }
+
     private val connectTimeoutChangeSourceRun = Runnable {
+        connectTimeoutPending = false
         if (allSourcesFailed) return@Runnable
+        // 每个线路先原地重播一次，排除网络抖动导致的误判，避免快速遍历全部线路
+        if (replayTimes < MAX_REPLAY_PER_SOURCE) {
+            replayTimes++
+            replayCurrentChannel()
+            return@Runnable
+        }
         val channel = viewModel.currentChannel.value ?: return@Runnable
         changeSourceTimes++
-        if (channel.sourceNum > changeSourceTimes) {
+        if (changeSourceTimes < channel.sourceNum) {
+            replayTimes = 0
             viewModel.playNextSource()
         } else {
             changeSourceTimes = 0
+            replayTimes = 0
             allSourcesFailed = true
             Toast.makeText(
                 this,
@@ -451,11 +504,17 @@ class LivePlayActivity : AppCompatActivity() {
         }
     }
 
-    private val connectTimeoutReplayRun = Runnable { replayCurrentChannel() }
+    private val connectTimeoutReplayRun = Runnable {
+        connectTimeoutPending = false
+        replayCurrentChannel()
+    }
 
     /** 用户手动换台/换源：解除"频道所有线路失败"停止态，允许新一轮自动切源 */
     private fun resetAutoSkip() {
         allSourcesFailed = false
+        changeSourceTimes = 0
+        replayTimes = 0
+        cancelConnectTimeout()
     }
 
     private fun replayCurrentChannel() {
@@ -558,6 +617,8 @@ class LivePlayActivity : AppCompatActivity() {
 
     private fun clickLiveChannel(position: Int) {
         if (position !in uiState.channels.indices) return
+        // 手动换台解除“全部线路失败”停止态，否则新频道异常时不会自动换源
+        resetAutoSkip()
         uiState = uiState.copy(selectedChannel = position, selectedEpgDate = 0)
         // 竖屏节目单常驻，切台不收起列表
         if (!isPortraitLayout()) hideChannelList()
@@ -684,6 +745,7 @@ class LivePlayActivity : AppCompatActivity() {
         if (groupIndex !in settingGroups.indices) return
         when (groupIndex) {
             0 -> {
+                resetAutoSkip()
                 markSingleSelected(groupIndex, position)
                 viewModel.setSourceIndex(position)
             }
@@ -889,15 +951,19 @@ class LivePlayActivity : AppCompatActivity() {
             uiState.channelInfoVisible -> hideChannelInfo()
             uiState.settingVisible -> hideSettingLayout()
             !uiState.channelListVisible -> {
-                val groupIndex = uiState.selectedGroup
+                // 每次呼出都回到当前播放分组，并定位/选中当前播放频道
+                val playingGroup = viewModel.getPlayingGroupIndex()
+                val groupIndex = playingGroup.takeIf { it in uiState.groups.indices }
+                    ?: uiState.selectedGroup
                 val channels = uiState.groups.getOrNull(groupIndex)?.getLiveChannels() ?: emptyList()
-                val selected = if (groupIndex == viewModel.currentGroupIndex.value) {
+                val selected = if (groupIndex == playingGroup) {
                     viewModel.currentChannel.value?.channelIndex ?: -1
                 } else {
                     -1
                 }
                 uiState = uiState.copy(
                     channelListVisible = true,
+                    selectedGroup = groupIndex,
                     channels = channels,
                     selectedChannel = selected,
                 )
@@ -1146,13 +1212,10 @@ class LivePlayActivity : AppCompatActivity() {
     private val updateTimeRun = object : Runnable {
         override fun run() {
             val now = Date()
-            val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
-            val dateFmt = SimpleDateFormat("yyyy年MM月dd日", Locale.CHINA)
-            val weekFmt = SimpleDateFormat("EEEE", Locale.CHINA)
             uiState = uiState.copy(
-                clockText = timeFmt.format(now),
-                weekText = weekFmt.format(now),
-                dateText = dateFmt.format(now),
+                clockText = clockFormat.format(now),
+                weekText = weekFormat.format(now),
+                dateText = dateFormat.format(now),
             )
             updateVideoSizeNow()
             handler.postDelayed(this, 1000)
@@ -1256,6 +1319,7 @@ class LivePlayActivity : AppCompatActivity() {
                 if (groupIndex >= 0) {
                     uiState = uiState.copy(
                         selectedGroup = groupIndex,
+                        playingGroup = viewModel.getPlayingGroupIndex(),
                         channels = groups.getOrNull(groupIndex)?.getLiveChannels() ?: emptyList(),
                     )
                 }
@@ -1265,7 +1329,8 @@ class LivePlayActivity : AppCompatActivity() {
         }
         collectStarted(viewModel.currentGroupIndex) { index ->
             if (index >= 0) {
-                // 同步分组内频道，保证竖屏默认展开当前播放分组时列表有内容
+                // 同步分组内频道，保证竖屏默认展开当前播放分组时列表有内容；
+                // playingGroup 只跟随真正在播放的分组，浏览其它分组时保持原高亮
                 val channels = uiState.groups.getOrNull(index)?.getLiveChannels()
                 uiState = if (channels != null) {
                     uiState.copy(selectedGroup = index, channels = channels)
@@ -1278,9 +1343,14 @@ class LivePlayActivity : AppCompatActivity() {
             if (channel != null) {
                 updateChannelInfo(channel)
                 showChannelLogo()
+                // 播放频道变化时同步播放分组，供分组列持续高亮
+                val playingGroup = viewModel.getPlayingGroupIndex()
+                if (playingGroup >= 0) {
+                    uiState = uiState.copy(playingGroup = playingGroup)
+                }
                 // 同步频道列表选中态：仅当本地列表对应播放分组时高亮，避免跨分组选中错误项
                 val idx = channel.channelIndex
-                if (idx >= 0 && uiState.selectedGroup == viewModel.currentGroupIndex.value) {
+                if (idx >= 0 && uiState.selectedGroup == viewModel.getPlayingGroupIndex()) {
                     uiState = uiState.copy(selectedChannel = idx)
                 }
             }
@@ -1407,5 +1477,16 @@ class LivePlayActivity : AppCompatActivity() {
         } catch (e: Throwable) {
             LOG.e("applyThemePreference", e)
         }
+    }
+
+    companion object {
+        /** 每个线路在换源前的原地重播次数上限 */
+        private const val MAX_REPLAY_PER_SOURCE = 1
+
+        /** 自动换源最短延迟：避免播放器错误回调导致毫秒级连续切源 */
+        private const val MIN_SWITCH_DELAY_MS = 3_000L
+
+        /** 关闭自动换源时，卡加载/出错后的重播延迟 */
+        private const val REPLAY_ONLY_DELAY_MS = 30_000L
     }
 }

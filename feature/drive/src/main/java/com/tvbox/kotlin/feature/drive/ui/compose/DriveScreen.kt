@@ -31,6 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -42,6 +44,7 @@ import com.tvbox.kotlin.core.common.bean.DriveFolderFile
 import com.tvbox.kotlin.core.common.util.StorageDriveType
 import com.tvbox.kotlin.core.design.component.PolarisEmpty
 import com.tvbox.kotlin.core.design.icon.PolarisIcons
+import com.tvbox.kotlin.core.design.focus.PolarisPageInitialFocus
 import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.design.scaffold.PolarisScaffold
 import com.tvbox.kotlin.core.ui.R as uiR
@@ -76,6 +79,8 @@ fun DriveScreen(
     }
 
     val body: @Composable () -> Unit = {
+        val initialFocus = remember { FocusRequester() }
+        if (!embedded) PolarisPageInitialFocus(initialFocus)
         Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
@@ -99,7 +104,7 @@ fun DriveScreen(
                     HeaderIcon(iconRes = uiR.drawable.icon_sort, onClick = onOpenSort)
                     Spacer(Modifier.width(8.dp))
                 }
-                HeaderIcon(iconRes = uiR.drawable.icon_circle_plus, onClick = onOpenAdd)
+                HeaderIcon(iconRes = uiR.drawable.icon_circle_plus, onClick = onOpenAdd, modifier = Modifier.focusRequester(initialFocus))
                 Spacer(Modifier.width(8.dp))
                 HeaderIcon(
                     iconRes = uiR.drawable.icon_trash_solid,
@@ -297,12 +302,13 @@ private fun DriveRow(
 private fun HeaderIcon(
     @DrawableRes iconRes: Int,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     tint: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     val shape = RoundedCornerShape(10.dp)
     var focused by remember { mutableStateOf(false) }
     Box(
-        modifier = Modifier
+        modifier = modifier
             // 34dp 与历史/收藏页顶部操作按钮等高，避免切页时标题上下跳变
             .size(34.dp)
             .clip(shape)

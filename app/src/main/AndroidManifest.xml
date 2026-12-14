@@ -40,6 +40,13 @@
         android:requestLegacyExternalStorage="true"
         android:usesCleartextTraffic="true">
 
+        <!-- Android 16 起大屏设备默认忽略应用的方向锁定请求，
+             放开该兼容开关才能让播放器/直播的横竖屏切换在 targetSdk 36 下继续生效；
+             低版本系统不识别该属性，行为与原来一致 -->
+        <property
+            android:name="android.window.PROPERTY_COMPAT_ALLOW_ORIENTATION_OVERRIDE"
+            android:value="true" />
+
         <!-- 爬虫搜索隔离进程：加固 jar 的 native 崩溃只影响该进程，不拖垮主进程 -->
         <service
             android:name="com.tvbox.kotlin.core.spider.IsolatedSpiderService"

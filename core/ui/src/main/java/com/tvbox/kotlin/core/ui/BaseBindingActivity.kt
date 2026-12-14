@@ -116,6 +116,14 @@ abstract class BaseBindingActivity<T : ViewDataBinding> : AppCompatActivity(), C
     private var syncedScreenHeight = -1
 
     /**
+     * 当前窗口是否竖屏（真实像素高 > 宽）。
+     * AutoSize 换算基准按方向切换：横屏 1280 设计宽、竖屏 720 设计宽；
+     * 若竖屏仍按 1280 宽换算，density 会被压小，导航/文字/间距整体缩水。
+     */
+    @Volatile
+    private var portraitWindow = false
+
+    /**
      * AutoSize 同步递归守卫：部分 ROM 的 WindowManagerImpl.getCurrentBounds 内部会回调
      * getResources()，嵌套调用时跳过窗口查询，防止 getResources→窗口查询→getResources 无限递归。
      * getResources 仅在主线程被调用（重写内已按 Looper 过滤），普通成员变量即安全。
@@ -151,16 +159,15 @@ abstract class BaseBindingActivity<T : ViewDataBinding> : AppCompatActivity(), C
     }
 
     /**
-     * 计算屏幕宽高比（横屏宽>高、比例 1.0~4.0）。
-     * 未就绪/异常（宽高为 0、竖屏临时尺寸、比例非法）返回 -1，
-     * 调用方据此跳过 AutoSize 换算，避免基于错误尺寸污染全局密度。
+     * 计算屏幕长宽比（方向无关，长边/短边，1.0~4.0）。
+     * 竖屏同样视为就绪：竖屏需要按 720 设计宽重新换算 density，
+     * 若竖屏返回 -1 会跳过换算，导致沿用横屏基准而整体偏小。
      */
     private fun computeScreenRatio(): Float {
         val size = currentWindowSize() ?: return -1f
         val (w, h) = size
-        // TV 横屏设计：竖屏临时尺寸视为未就绪，跳过换算避免污染
-        if (w < h) return -1f
-        val ratio = w.toFloat() / h
+        if (w <= 0 || h <= 0) return -1f
+        val ratio = max(w, h).toFloat() / min(w, h)
         return if (ratio in MIN_SCREEN_RATIO..MAX_SCREEN_RATIO) ratio else -1f
     }
 
@@ -171,9 +178,11 @@ abstract class BaseBindingActivity<T : ViewDataBinding> : AppCompatActivity(), C
         return ratio
     }
 
-    override fun getSizeInDp(): Float = if (isBaseOnWidth()) 1280f else 720f
+    /** 设计稿基准宽：横屏 1280、竖屏 720 */
+    override fun getSizeInDp(): Float = if (portraitWindow) 720f else 1280f
 
-    override fun isBaseOnWidth(): Boolean = screenRatio < MAX_SCREEN_RATIO
+    /** 始终以宽度为基准换算，竖屏基准宽由 [getSizeInDp] 切换为 720 */
+    override fun isBaseOnWidth(): Boolean = true
 
     /**
      * 将 AutoSize 的屏幕基准同步为当前窗口实际尺寸。
@@ -186,6 +195,7 @@ abstract class BaseBindingActivity<T : ViewDataBinding> : AppCompatActivity(), C
         if (size.first != syncedScreenWidth || size.second != syncedScreenHeight) {
             syncedScreenWidth = size.first
             syncedScreenHeight = size.second
+            portraitWindow = size.second > size.first
             try {
                 AutoSizeConfig.getInstance()
                     .setScreenWidth(size.first)
@@ -295,13 +305,15 @@ abstract class BaseBindingActivity<T : ViewDataBinding> : AppCompatActivity(), C
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 val lp = window.attributes
                 lp.layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        // 横屏挖孔在左右短边，ALWAYS 才能让背景/内容铺满，不留黑色安全区
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    } else {
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    }
                 // 允许窗口越界绘制到系统栏区域，配合 setDecorFitsSystemWindows(false) 覆盖到刘海区；
-                // Android 10 及以下 NO_LIMITS 会让窗口尺寸不随旋转重算，旋转后仍按横屏排布
+                // 不要使用 FLAG_LAYOUT_NO_LIMITS：窗口尺寸会被固定在首次方向，旋转后仍按横屏排布
                 lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-                }
                 window.attributes = lp
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

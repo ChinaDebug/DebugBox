@@ -152,14 +152,22 @@ fun DetailScreen(
             } else {
                 PolarisWallpaperBackdrop(fallback = painterResource(uiR.drawable.app_bg))
             }
+            val portraitLayout = LocalConfiguration.current.let {
+                it.screenWidthDp < it.screenHeightDp
+            }
             Column(
                 Modifier
                     .fillMaxSize()
                     .windowInsetsPadding(
-                        // 旧系统 systemBars insets 为 0，补上状态栏高度避免顶部按钮与状态栏重叠
-                        WindowInsets.systemBars.union(
-                            WindowInsets(0, legacyStatusBarHeightPx(), 0, 0)
-                        )
+                        // 横屏/TV 已隐藏系统栏，再避让会让内容整体下移；
+                        // 仅竖屏保留沉浸式状态栏时需要避让（旧系统 insets 为 0 时补状态栏高度）
+                        if (portraitLayout && !fullScreen) {
+                            WindowInsets.systemBars.union(
+                                WindowInsets(0, legacyStatusBarHeightPx(), 0, 0)
+                            )
+                        } else {
+                            WindowInsets(0)
+                        }
                     )
                     // 移除左上角标题后补足与状态栏的呼吸间距
                     .padding(top = 8.dp)

@@ -19,6 +19,7 @@ import androidx.media3.common.Effect
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import com.tvbox.kotlin.core.player.effect.anime4k.EffectCanvas
@@ -91,6 +92,9 @@ class MyVideoView @JvmOverloads constructor(
 
     private var currentUrl: String? = null
     private var overrideExtension: String? = null
+
+    /** 当前是否为直播流：直播与点播使用不同的缓冲目标，直播偏低延迟、点播偏高容错 */
+    var isLiveStream: Boolean = false
 
     /** 渲染类型（[PlayerConstants.RENDER_SURFACE]/[PlayerConstants.RENDER_TEXTURE]） */
     private var renderType: Int = PlayerConstants.RENDER_SURFACE
@@ -183,6 +187,8 @@ class MyVideoView @JvmOverloads constructor(
 
         renderHost = FrameLayout(context).apply {
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+            // 未出画面/切台重建期间保持黑底，避免透出宿主背景或残留上一路画面
+            setBackgroundColor(android.graphics.Color.BLACK)
         }
         // 画面层按比例尺寸居中于宿主
         ratioLayout = RatioLayout(context).apply {
@@ -210,6 +216,7 @@ class MyVideoView @JvmOverloads constructor(
         }
         val player = ExoPlayer.Builder(context, EngineRenderersFactory(context))
             .setTrackSelector(selector)
+            .setLoadControl(buildLoadControl(isLiveStream))
             .build()
         // 音频焦点交由内核处理；耳机拔出自动暂停
         player.setAudioAttributes(AudioAttributes.DEFAULT, true)
@@ -225,6 +232,26 @@ class MyVideoView @JvmOverloads constructor(
     private fun bindRenderView(player: ExoPlayer) {
         surfaceView?.let { player.setVideoSurfaceView(it) }
         textureView?.let { player.setVideoTextureView(it) }
+    }
+
+    /**
+     * 缓冲策略：
+     * - 点播：缩短起播与重缓冲等待，保留 30 秒回退缓冲，回拖后无需重新下载；
+     * - 直播：压低缓冲目标（5~20 秒）保证实时性，避免默认 50 秒缓冲导致的延迟与内存压力。
+     * 默认策略起播需缓冲 2.5 秒、重缓冲需 5 秒，是弱网下长时间停顿的主因。
+     */
+    private fun buildLoadControl(live: Boolean): DefaultLoadControl {
+        val builder = DefaultLoadControl.Builder()
+            .setPrioritizeTimeOverSizeThresholds(true)
+        return if (live) {
+            builder.setBufferDurationsMs(5_000, 20_000, 1_000, 3_000)
+                .setBackBuffer(0, false)
+                .build()
+        } else {
+            builder.setBufferDurationsMs(15_000, 50_000, 1_500, 3_000)
+                .setBackBuffer(30_000, false)
+                .build()
+        }
     }
 
     private fun buildRenderView() {
@@ -244,8 +271,7 @@ class MyVideoView @JvmOverloads constructor(
         ratioLayout.requestLayout()
     }
 
-    /** 设置渲染类型（Surface/Texture），切换时重建画面层；预览小窗模式强制纹理层 */
-    fun setRenderType(type: Int) {
+    /** 设置渲染类型（Surface/Texture），切换时重建画面层；预览小窗模式强制纹理层 */    fun setRenderType(type: Int) {
         val desired = if (previewWindowMode) PlayerConstants.RENDER_TEXTURE else type
         val normalized = if (desired == PlayerConstants.RENDER_SURFACE) {
             PlayerConstants.RENDER_SURFACE
@@ -427,6 +453,9 @@ class MyVideoView @JvmOverloads constructor(
             clearMediaItems()
         }
         playState = PlayerConstants.STATE_IDLE
+        // 重建渲染层：SurfaceView/TextureView 会保留上一路最后一帧，
+        // 切台时若只换媒体源会导致旧频道画面残留到新流首帧
+        buildRenderView()
     }
 
     fun setUrl(url: String) = setUrl(url, null)

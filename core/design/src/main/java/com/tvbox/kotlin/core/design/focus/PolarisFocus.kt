@@ -10,20 +10,24 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import kotlinx.coroutines.delay
 
 /**
  * 遥控与触摸双输入的统一焦点修饰符。
@@ -87,4 +91,24 @@ fun Modifier.polarisFocus(
             scaleY = scaleValue
         }
         .then(ringModifier)
+}
+
+/**
+ * 页面级初始焦点：等待窗口获得焦点后再请求，避免页面刚创建时请求被根节点复位。
+ *
+ * 无初始焦点的页面在遥控下按方向键不会触发焦点搜索，表现为“遥控器完全无法控制”。
+ */
+@Composable
+fun PolarisPageInitialFocus(focusRequester: FocusRequester) {
+    val view = LocalView.current
+    LaunchedEffect(focusRequester) {
+        repeat(30) {
+            delay(50)
+            if (view.hasWindowFocus() &&
+                runCatching { focusRequester.requestFocus() }.isSuccess
+            ) {
+                return@LaunchedEffect
+            }
+        }
+    }
 }

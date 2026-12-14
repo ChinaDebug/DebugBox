@@ -76,30 +76,30 @@ fun PosterCard(
             .aspectRatio(aspectRatio),
     ) {
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                // 预留 1dp 抗锯齿空间
-                .padding(1.dp)
-                .graphicsLayer {
-                    scaleX = visualScale
-                    scaleY = visualScale
-                }
-                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-                .polarisFocus(
-                    shape = shape,
-                    scale = 1f,
-                    focusRing = 2.dp,
-                    onClick = onClick,
-                    onLongClick = onLongClick,
-                    onFocusChanged = {
-                        focused = it
-                        onFocusChanged?.invoke(it)
-                    },
-                )
-                .clip(shape)
-                // 未聚焦时半透明卡片底，无图时呈现明显圆角边框
-                .background(cardSurfaceColor, shape),
-        ) {
+                modifier = Modifier
+                    .fillMaxSize()
+                    // 预留 1dp 抗锯齿空间
+                    .padding(1.dp)
+                    .graphicsLayer {
+                        scaleX = visualScale
+                        scaleY = visualScale
+                    }
+                    .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                    .polarisFocus(
+                        shape = shape,
+                        scale = 1f,
+                        focusRing = 2.dp,
+                        onClick = onClick,
+                        onLongClick = onLongClick,
+                        onFocusChanged = {
+                            focused = it
+                            onFocusChanged?.invoke(it)
+                        },
+                    )
+                    .clip(shape)
+                    // 未聚焦时半透明卡片底，无图时呈现明显圆角边框
+                    .background(cardSurfaceColor, shape),
+            ) {
             PolarisAsyncImage(
                 url = imageUrl,
                 contentDescription = title,

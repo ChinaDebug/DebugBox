@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
@@ -60,10 +61,25 @@ fun PolarisScaffold(
     content: @Composable () -> Unit,
 ) {
     ApplySystemBars(isTv)
+    val configuration = LocalConfiguration.current
+    val landscape = configuration.screenWidthDp >= configuration.screenHeightDp
+    // 横屏/TV 已隐藏系统栏，部分设备仍会返回隐藏前的 inset，继续避让会让内容整体下移
+    val hideSystemBars = isTv || landscape
     // 旧系统会把全屏窗口的 systemBars insets 置零，这里补上状态栏高度兜底
     val statusBarFallback = WindowInsets(0, legacyStatusBarHeightPx(), 0, 0)
-    val statusBarsInsets = WindowInsets.statusBars.union(statusBarFallback)
-    val systemBarsInsets = WindowInsets.systemBars.union(statusBarFallback)
+    // 移动端需要为挖孔预留空间：横屏挖孔在左右短边，竖屏在顶部状态栏附近；
+    // TV 无挖孔，保持原有全屏设计不做任何避让
+    val cutoutInsets = if (isTv) WindowInsets(0) else WindowInsets.displayCutout
+    val statusBarsInsets = if (hideSystemBars) {
+        if (isTv) WindowInsets(0) else cutoutInsets.only(WindowInsetsSides.Horizontal)
+    } else {
+        WindowInsets.statusBars.union(cutoutInsets).union(statusBarFallback)
+    }
+    val systemBarsInsets = if (hideSystemBars) {
+        if (isTv) WindowInsets(0) else cutoutInsets.only(WindowInsetsSides.Horizontal)
+    } else {
+        WindowInsets.systemBars.union(cutoutInsets).union(statusBarFallback)
+    }
     PolarisBackground(modifier = modifier, backdrop = backdrop) {
         if (edgeToEdgeTop) {
             Box(modifier = Modifier.fillMaxSize()) {

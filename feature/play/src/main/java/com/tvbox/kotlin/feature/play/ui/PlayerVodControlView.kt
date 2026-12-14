@@ -52,6 +52,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -84,6 +87,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.painterResource
@@ -103,6 +107,9 @@ import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.design.scaffold.legacyStatusBarHeightPx
 import com.tvbox.kotlin.core.design.theme.PolarisAccent
 import com.tvbox.kotlin.core.design.theme.PolarisTheme
+import com.tvbox.kotlin.core.common.util.DeviceUtils
+import com.tvbox.kotlin.core.design.window.LocalWindowSize
+import com.tvbox.kotlin.core.design.window.PolarisWindowSize
 import com.tvbox.kotlin.core.design.window.ProvideWindowSize
 import com.tvbox.kotlin.core.player.PlayerConstants
 import com.tvbox.kotlin.core.player.subtitle.widget.SimpleSubtitleView
@@ -1309,8 +1316,9 @@ class PlayerVodControlView @JvmOverloads constructor(
     }
 
     private fun isPortraitMode(): Boolean {
-        // 详情页预览等宿主并未固定 requestedOrientation，旋转后必须按实际窗口方向判断，
-        // 否则竖屏仍套用横屏控制栏，导致按钮被挤出屏幕
+        // 以控制层自身真实像素方向为准：配置宽高可能被 AutoSize 改写，
+        // 详情页预览等宿主也未固定 requestedOrientation，按配置判断会在旋转后误判
+        if (width > 0 && height > 0) return height > width
         val cfg = resources.configuration
         if (cfg.screenWidthDp > 0 && cfg.screenHeightDp > 0) {
             return cfg.screenWidthDp < cfg.screenHeightDp
@@ -1455,8 +1463,17 @@ class PlayerVodControlView @JvmOverloads constructor(
         val miniTopVisible = showSpin && !previewModeState && !castModeUi && !barsVisible &&
             playStateUi != PlayerConstants.STATE_PAUSED
         val screenDisplayOn = screenNetSpeed || screenSeekTime || screenSysTime || screenBattery
+        // 移动端横屏挖孔在左右短边：控制栏整体左右留出挖孔区，避免按钮被遮挡；TV 保持全屏
+        val isTv = DeviceUtils.isTvDevice(LocalContext.current)
+        val landscapeSafe = if (isTv || LocalWindowSize.current == PolarisWindowSize.Compact) {
+            Modifier
+        } else {
+            Modifier.windowInsetsPadding(
+                WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)
+            )
+        }
 
-        Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().then(landscapeSafe)) {
             // 手势层放在最底层：空白区域触摸由它处理，按钮等控件在上层优先消费
             GestureLayer(Modifier.fillMaxSize())
 
@@ -2166,8 +2183,8 @@ class PlayerVodControlView @JvmOverloads constructor(
                 if (showTransport) {
                     ControlIconButton(
                         iconRes = CoreUiR.drawable.v_prev,
-                        size = vs(CoreUiR.dimen.vs_60),
-                        iconSize = vs(CoreUiR.dimen.vs_60),
+                        size = vs(CoreUiR.dimen.vs_40),
+                        iconSize = vs(CoreUiR.dimen.vs_25),
                         onClick = {
                             if (!lockedUi) {
                                 listener?.onPlayPrevious()
@@ -2175,7 +2192,7 @@ class PlayerVodControlView @JvmOverloads constructor(
                             }
                         }
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(4.dp))
                 }
                 if (showPlayPause) {
                     ControlIconButton(
@@ -2184,8 +2201,8 @@ class PlayerVodControlView @JvmOverloads constructor(
                         } else {
                             CoreUiR.drawable.v_pause
                         },
-                        size = vs(CoreUiR.dimen.vs_60),
-                        iconSize = vs(CoreUiR.dimen.vs_50),
+                        size = vs(CoreUiR.dimen.vs_40),
+                        iconSize = vs(CoreUiR.dimen.vs_25),
                         focusRequester = playPauseFocus,
                         onClick = {
                             if (!lockedUi) {
@@ -2194,13 +2211,13 @@ class PlayerVodControlView @JvmOverloads constructor(
                             }
                         }
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(4.dp))
                 }
                 if (showTransport) {
                     ControlIconButton(
                         iconRes = CoreUiR.drawable.v_next,
-                        size = vs(CoreUiR.dimen.vs_60),
-                        iconSize = vs(CoreUiR.dimen.vs_60),
+                        size = vs(CoreUiR.dimen.vs_40),
+                        iconSize = vs(CoreUiR.dimen.vs_25),
                         onClick = {
                             if (!lockedUi) {
                                 listener?.onPlayNext()
@@ -2208,7 +2225,7 @@ class PlayerVodControlView @JvmOverloads constructor(
                             }
                         }
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(4.dp))
                 }
 
                 SpeedButton()
@@ -2216,14 +2233,14 @@ class PlayerVodControlView @JvmOverloads constructor(
                 if (!castModeUi) {
                     ControlIconButton(
                         iconRes = CoreUiR.drawable.v_replay,
-                        size = vs(CoreUiR.dimen.vs_60),
-                        iconSize = vs(CoreUiR.dimen.vs_40),
+                        size = vs(CoreUiR.dimen.vs_40),
+                        iconSize = vs(CoreUiR.dimen.vs_25),
                         onClick = {
                             listener?.onRetryClick()
                             hideBottom()
                         }
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(4.dp))
                 }
 
                 if (showTransport) {
@@ -2238,8 +2255,8 @@ class PlayerVodControlView @JvmOverloads constructor(
                     ControlIconButton(
                         // vod_skip 是 layer-list，Compose 无法用 painterResource 加载，改用等价矢量图
                         iconRes = CoreUiR.drawable.play_skip,
-                        size = vs(CoreUiR.dimen.vs_60),
-                        iconSize = vs(CoreUiR.dimen.vs_35),
+                        size = vs(CoreUiR.dimen.vs_40),
+                        iconSize = vs(CoreUiR.dimen.vs_25),
                         onClick = {
                             if (!lockedUi) {
                                 skipStartSec = 0
@@ -2250,11 +2267,11 @@ class PlayerVodControlView @JvmOverloads constructor(
                             }
                         }
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(4.dp))
                     ControlTextButton(
                         text = stringForTime(skipStartUi * 1000L),
-                        width = vs(CoreUiR.dimen.vs_70),
-                        height = vs(CoreUiR.dimen.vs_60),
+                        width = vs(CoreUiR.dimen.vs_45),
+                        height = vs(CoreUiR.dimen.vs_40),
                         focusRequester = skipStartFocus,
                         onFocusChanged = { focused ->
                             focusedSkip = when {
@@ -2284,8 +2301,8 @@ class PlayerVodControlView @JvmOverloads constructor(
                     Spacer(Modifier.width(4.dp))
                     ControlTextButton(
                         text = stringForTime(skipEndUi * 1000L),
-                        width = vs(CoreUiR.dimen.vs_70),
-                        height = vs(CoreUiR.dimen.vs_60),
+                        width = vs(CoreUiR.dimen.vs_45),
+                        height = vs(CoreUiR.dimen.vs_40),
                         focusRequester = skipEndFocus,
                         onFocusChanged = { focused ->
                             focusedSkip = when {
@@ -2319,8 +2336,8 @@ class PlayerVodControlView @JvmOverloads constructor(
                 if (!portraitBottomUi) {
                     ControlIconButton(
                         iconRes = CoreUiR.drawable.v_sidebar,
-                        size = vs(CoreUiR.dimen.vs_60),
-                        iconSize = vs(CoreUiR.dimen.vs_35),
+                        size = vs(CoreUiR.dimen.vs_40),
+                        iconSize = vs(CoreUiR.dimen.vs_25),
                         onClick = { if (!lockedUi) listener?.onSettingsClick() }
                     )
                 }
@@ -2328,8 +2345,8 @@ class PlayerVodControlView @JvmOverloads constructor(
                 if (orientationBtnVisible && !castModeUi) {
                     ControlIconButton(
                         iconRes = if (orientationToPortrait) CoreUiR.drawable.vtoh else CoreUiR.drawable.htov,
-                        size = vs(CoreUiR.dimen.vs_60),
-                        iconSize = vs(CoreUiR.dimen.vs_40),
+                        size = vs(CoreUiR.dimen.vs_40),
+                        iconSize = vs(CoreUiR.dimen.vs_25),
                         onClick = {
                             if (!lockedUi) {
                                 listener?.onOrientationClick()
@@ -2415,7 +2432,7 @@ class PlayerVodControlView @JvmOverloads constructor(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
-                    .size(vs(CoreUiR.dimen.vs_60))
+                    .size(vs(CoreUiR.dimen.vs_40))
                     // 默认无底，仅聚焦时显示主题色背景
                     .then(if (focused) Modifier.background(focusedControlBg(), CircleShape) else Modifier)
                     .focusRequester(speedFocus)
@@ -2447,7 +2464,7 @@ class PlayerVodControlView @JvmOverloads constructor(
                     painter = painterResource(CoreUiR.drawable.v_ffwd),
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(vs(CoreUiR.dimen.vs_60))
+                    modifier = Modifier.size(vs(CoreUiR.dimen.vs_35))
                 )
             }
             // 倍速文字位于图标右侧、与图标中心平行并略微偏下，不再压住图标

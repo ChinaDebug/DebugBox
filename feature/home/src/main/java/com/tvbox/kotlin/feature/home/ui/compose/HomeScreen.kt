@@ -363,6 +363,14 @@ fun HomeScreen(
         }
     }
 
+    // 首页无输入框，进入后必须主动把焦点交给分类条，否则遥控方向键无法唤醒焦点系统
+    var homeInitialFocusDone by remember { mutableStateOf(false) }
+    LaunchedEffect(sorts.size, embeddedPage) {
+        if (homeInitialFocusDone || embeddedPage.isNotEmpty() || sorts.isEmpty()) return@LaunchedEffect
+        delay(120)
+        homeInitialFocusDone = runCatching { categoryFocusRequester.requestFocus() }.isSuccess
+    }
+
     PolarisScaffold(
         modifier = Modifier.onPreviewKeyEvent { event ->
             if (event.key == Key(android.view.KeyEvent.KEYCODE_MENU) &&
@@ -732,7 +740,12 @@ private fun HomeCompactContent(
     onRetryRecommend: () -> Unit,
     onHeroColor: (Color) -> Unit,
 ) {
-    val span = 3
+    // 列数与收藏/历史/详情统一：竖屏 4 列、平板 5 列、电视横屏 6 列
+    val span = when (LocalWindowSize.current) {
+        PolarisWindowSize.Compact -> 3
+        PolarisWindowSize.Medium -> 5
+        else -> 6
+    }
     // 推荐标题需在 Composable 上下文中解析，LazyGridScope DSL 内不能直接调用 stringResource
     val recommendTitle = when (recommendState.mode) {
         RecommendMode.Douban -> stringResource(R.string.home_recommend_douban)
@@ -798,8 +811,9 @@ private fun HomeCompactContent(
             state = gridState,
             // 底部预留悬浮导航胶囊（58dp 高 + 上下留白 + 系统导航栏）的空间
             contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 96.dp),
-            horizontalArrangement = Arrangement.spacedBy(0.dp),
-            verticalArrangement = Arrangement.spacedBy(0.dp),
+            // 卡片项自带 3dp 左右留白，横向 6dp 与之合计 12dp，与纵向间距一致
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
                 .fillMaxSize()
                 .focusRequester(gridFocusRequester)
@@ -1658,8 +1672,8 @@ private fun RecommendGrid(
     val windowSize = LocalWindowSize.current
     val span = when (windowSize) {
         PolarisWindowSize.Compact -> 3
-        PolarisWindowSize.Medium -> 4
-        else -> 5
+        PolarisWindowSize.Medium -> 5
+        else -> 6
     }
     val itemRequesters = remember { mutableMapOf<Int, FocusRequester>() }
     val scope = rememberCoroutineScope()
@@ -1692,8 +1706,8 @@ private fun RecommendGrid(
         columns = GridCells.Fixed(span),
         state = gridState,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .fillMaxSize()
             .focusRequester(gridFocusRequester)
@@ -1794,8 +1808,8 @@ private fun CategoryGrid(
     val windowSize = LocalWindowSize.current
     val span = when (windowSize) {
         PolarisWindowSize.Compact -> 3
-        PolarisWindowSize.Medium -> 4
-        else -> 5
+        PolarisWindowSize.Medium -> 5
+        else -> 6
     }
     LaunchedEffect(gridState, state.items.size, state.ended) {
         snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
@@ -1833,8 +1847,8 @@ private fun CategoryGrid(
         columns = GridCells.Fixed(span),
         state = gridState,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .fillMaxSize()
             .focusRequester(gridFocusRequester)

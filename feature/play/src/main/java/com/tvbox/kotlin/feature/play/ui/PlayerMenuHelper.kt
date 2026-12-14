@@ -33,10 +33,17 @@ object PlayerMenuHelper {
 
     /** 横竖屏切换 */
     fun switchOrientation(activity: Activity, controller: PlayerVodControlView) {
-        val current = activity.requestedOrientation
-        val toPortrait = current == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE ||
-            current == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE ||
-            current == ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+        // 以窗口真实像素方向为准：配置宽高可能被 AutoSize 改写，
+        // 按配置判断会误判当前方向，表现为“旋转后仍停留在横屏”
+        val decor = activity.window?.decorView
+        val cfg = activity.resources.configuration
+        val currentlyPortrait = if (decor != null && decor.width > 0 && decor.height > 0) {
+            decor.width < decor.height
+        } else {
+            cfg.screenWidthDp > 0 && cfg.screenHeightDp > 0 &&
+                cfg.screenWidthDp < cfg.screenHeightDp
+        }
+        val toPortrait = !currentlyPortrait
         activity.requestedOrientation = if (toPortrait) {
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
         } else {

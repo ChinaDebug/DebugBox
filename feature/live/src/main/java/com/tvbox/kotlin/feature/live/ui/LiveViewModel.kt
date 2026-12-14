@@ -173,17 +173,22 @@ class LiveViewModel @Inject constructor(
     fun loadChannels() {
         _loadState.value = LiveLoadState.LOADING
         launchIO {
-            // 确保 txt 直播源已解析（FongMi 格式已填充时直接跳过）
-            apiConfig.ensureLiveChannelsLoaded()
-            val list = apiConfig.getChannelGroupList()
-            if (list.isEmpty()) {
-                _loadState.value = LiveLoadState.EMPTY
-                return@launchIO
+            try {
+                // 确保 txt 直播源已解析（FongMi 格式已填充时直接跳过）
+                apiConfig.ensureLiveChannelsLoaded()
+                val list = apiConfig.getChannelGroupList()
+                if (list.isEmpty()) {
+                    _loadState.value = LiveLoadState.EMPTY
+                    return@launchIO
+                }
+                // 拷贝快照，避免持有 ApiConfig 内部共享列表（可能被后台 loadTxtLives 并发 clear）
+                _channelGroups.value = ArrayList(list)
+                _loadState.value = LiveLoadState.SUCCESS
+                restoreLastChannel()
+            } catch (_: Throwable) {
+                // 源解析异常时复位状态，避免界面长期停留在加载态且无法重试
+                _loadState.value = LiveLoadState.ERROR
             }
-            // 拷贝快照，避免持有 ApiConfig 内部共享列表（可能被后台 loadTxtLives 并发 clear）
-            _channelGroups.value = ArrayList(list)
-            _loadState.value = LiveLoadState.SUCCESS
-            restoreLastChannel()
         }
     }
 
@@ -356,7 +361,7 @@ class LiveViewModel @Inject constructor(
         val channel = _currentChannel.value ?: return
         if (channel.sourceNum <= 1) return
         channel.nextSource()
-        playChannel(_currentGroupIndex.value, currentChannelIndex, true)
+        playChannel(getSourceSwitchGroupIndex(), currentChannelIndex, true)
     }
 
     /** 切换到上一个源 */
@@ -364,7 +369,7 @@ class LiveViewModel @Inject constructor(
         val channel = _currentChannel.value ?: return
         if (channel.sourceNum <= 1) return
         channel.preSource()
-        playChannel(_currentGroupIndex.value, currentChannelIndex, true)
+        playChannel(getSourceSwitchGroupIndex(), currentChannelIndex, true)
     }
 
     /** 直接设置源索引 */
@@ -372,7 +377,18 @@ class LiveViewModel @Inject constructor(
         val channel = _currentChannel.value ?: return
         if (sourceIndex !in 0 until channel.sourceNum) return
         channel.sourceIndex = sourceIndex
-        playChannel(_currentGroupIndex.value, currentChannelIndex, true)
+        playChannel(getSourceSwitchGroupIndex(), currentChannelIndex, true)
+    }
+
+    /**
+     * 换源目标分组索引：以实际播放分组为准。
+     * 用户可能已切到其他分组浏览频道，此时换源仍须作用于正在播放的频道。
+     */
+    private fun getSourceSwitchGroupIndex(): Int {
+        val groups = _channelGroups.value
+        if (playingGroupIndex in groups.indices) return playingGroupIndex
+        val current = _currentGroupIndex.value
+        return if (current in groups.indices) current else 0
     }
 
     /**

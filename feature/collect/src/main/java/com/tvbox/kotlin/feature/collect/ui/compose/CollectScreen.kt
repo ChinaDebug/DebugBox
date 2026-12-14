@@ -19,15 +19,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tvbox.kotlin.core.data.entity.VodCollect
 import com.tvbox.kotlin.core.design.component.PolarisChip
 import com.tvbox.kotlin.core.design.component.PolarisEmpty
+import com.tvbox.kotlin.core.design.focus.PolarisPageInitialFocus
 import com.tvbox.kotlin.core.design.icon.PolarisIcons
 import com.tvbox.kotlin.core.design.component.PosterCard
 import com.tvbox.kotlin.core.design.scaffold.PolarisScaffold
@@ -46,11 +50,14 @@ fun CollectScreen(
     onClick: (VodCollect) -> Unit,
     embedded: Boolean = false,
 ) {
+    val initialFocus = remember { FocusRequester() }
+    if (!embedded) PolarisPageInitialFocus(initialFocus)
     val topBar: @Composable () -> Unit = {
         CollectTopBar(
             deleteMode = deleteMode,
             onToggleDelete = onToggleDelete,
             onClear = onClear,
+            initialFocus = initialFocus,
         )
     }
     if (embedded) {
@@ -70,6 +77,7 @@ private fun CollectTopBar(
     deleteMode: Boolean,
     onToggleDelete: () -> Unit,
     onClear: () -> Unit,
+    initialFocus: FocusRequester,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
@@ -102,6 +110,7 @@ private fun CollectTopBar(
         PolarisChip(
             text = if (deleteMode) stringResource(R.string.collect_done) else stringResource(R.string.collect_delete),
             selected = deleteMode,
+            modifier = Modifier.focusRequester(initialFocus),
             onClick = onToggleDelete,
         )
         Spacer(Modifier.width(8.dp))
@@ -124,14 +133,14 @@ private fun CollectGrid(
             // 与首页/历史保持同一断点列数，卡片尺寸一致
             val span = when (LocalWindowSize.current) {
                 PolarisWindowSize.Compact -> 3
-                PolarisWindowSize.Medium -> 4
-                else -> 5
+                PolarisWindowSize.Medium -> 5
+                else -> 6
             }
             LazyVerticalGrid(
                 columns = GridCells.Fixed(span),
                 contentPadding = PaddingValues(start = 12.dp, top = 16.dp, end = 12.dp, bottom = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 items(list) { item ->

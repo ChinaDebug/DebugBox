@@ -85,6 +85,7 @@ import com.tvbox.kotlin.core.design.scaffold.applyPolarisSystemBars
 import com.tvbox.kotlin.core.design.theme.PolarisTheme
 import com.tvbox.kotlin.core.ui.R as uiR
 import kotlinx.coroutines.delay
+import kotlin.math.sqrt
 
 /**
  * Compose 弹窗宿主：全屏透明窗口，内容完全由 Compose + [PolarisTheme] 绘制。
@@ -137,6 +138,9 @@ open class PolarisComposeDialog(
             }
         }
         setContentView(composeView)
+        // 窗口 attach 前确保可聚焦；show() 之后再修改 flags 会让部分设备丢失窗口焦点，
+        // 导致按键穿透到下层 Activity（弹窗内遥控失效）
+        window?.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
         setCanceledOnTouchOutside(dismissOnTouchOutside)
         // 输入类弹窗键盘弹起时不顶动布局（SOFT_INPUT_ADJUST_NOTHING）
         window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
@@ -150,11 +154,10 @@ open class PolarisComposeDialog(
     override fun show() {
         super.show()
         val window = window ?: return
-        // 播放器等宿主窗口可能残留不可聚焦标记，弹窗必须确保自身可获取焦点
-        window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
-        // 注意：不能把焦点交给 DecorView。DecorView 聚焦后方向键只会落到它自身，
-        // 不会进入 Compose 焦点系统，表现为弹窗按钮无法用遥控器导航。
-        // 焦点必须给 ComposeView 内部的 AndroidComposeView。
+        // 注意：不能在这里 clearFlags(FLAG_NOT_FOCUSABLE)。
+        // 窗口已添加后再清除不可聚焦标记，部分设备/系统不会重新分配窗口焦点，
+        // 按键会落到下层 Activity（表现为弹窗内遥控无效、按键穿透触发底层页面操作）。
+        // ComposeView 内部焦点交由 show 后的多次 requestFocus 完成。
         composeView?.let { view ->
             view.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
             val focusHost = {
@@ -170,6 +173,17 @@ open class PolarisComposeDialog(
             view.postDelayed({ focusHost() }, 400)
         }
         // 竖屏：状态栏保持透明可见，内容延伸到状态栏下（与主题设置面板/首页沉浸一致）；
+        // 横屏时挖孔位于左右短边，DEFAULT 模式下窗口会整块避开挖孔，
+        // 弹窗内容与透明背景之间露出黑色安全区；ALWAYS 让窗口铺满挖孔边
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            }
+        }
         // 横屏：隐藏系统栏保持沉浸。之前横屏不处理会露出黑色状态栏
         val portrait = context.resources.configuration.orientation ==
             android.content.res.Configuration.ORIENTATION_PORTRAIT
@@ -319,18 +333,23 @@ fun PolarisDialogInitialFocus(focusRequester: FocusRequester) {
 
 /**
  * vs_xxx 虚拟毫米单位换算：
- * 横屏以 1280mm 为屏宽基准，竖屏以 720mm 为屏宽基准（与 AutoSize 一致）。
- * 例：横屏 853dp 宽时 vs_440 ≈ 293dp。
+ * 横屏以 1280×720mm 为设计基准、竖屏以 720mm 屏宽为基准（与 AutoSize 一致）。
+ *
+ * 横屏按宽高几何平均缩放：16:9 屏幕结果与旧公式完全一致，
+ * 4:3 / 21:9 等非 16:9 设备上纵向尺寸不再偏大或偏小，避免内容溢出与整体偏移。
+ * 例：横屏 853×480dp（16:9）时 vs_440 ≈ 293dp；4:3 设备纵向占用比例与设计稿一致。
  */
 @Composable
 fun polarisVs(valueMm: Int): Dp {
     val configuration = LocalConfiguration.current
-    val designWidth = if (configuration.screenWidthDp >= configuration.screenHeightDp) {
-        1280f
+    val width = configuration.screenWidthDp.toFloat()
+    val height = configuration.screenHeightDp.toFloat()
+    return if (width >= height && width > 0 && height > 0) {
+        val scale = sqrt((width / 1280f) * (height / 720f))
+        (valueMm * scale).dp
     } else {
-        720f
+        (width * valueMm / 720f).dp
     }
-    return (configuration.screenWidthDp * valueMm / designWidth).dp
 }
 
 /** 弹窗主操作按钮：primary 使用主题主色，否则使用次级面板色 */

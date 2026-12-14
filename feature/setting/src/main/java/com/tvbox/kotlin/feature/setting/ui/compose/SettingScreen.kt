@@ -80,6 +80,7 @@ import com.tvbox.kotlin.core.design.component.PolarisActionButton
 import com.tvbox.kotlin.core.ui.component.PolarisBottomBar
 import com.tvbox.kotlin.core.design.component.PolarisButtonVariant
 import com.tvbox.kotlin.core.design.component.PolarisChip
+import com.tvbox.kotlin.core.design.focus.PolarisPageInitialFocus
 import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.design.icon.PolarisIcons
 import com.tvbox.kotlin.core.design.component.PolarisBackdropState
@@ -252,7 +253,8 @@ fun SettingScreen(
     val historyNumName = HistoryHelper.getHomeRecName(context, historyNum)
 
     val apiFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { apiFocus.requestFocus() }
+    // 等待窗口获得焦点后再请求，避免设置页冷启动时初始焦点被根节点复位
+    PolarisPageInitialFocus(apiFocus)
 
     PolarisScaffold(
         backdrop = {
