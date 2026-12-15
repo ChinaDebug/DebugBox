@@ -13,40 +13,39 @@ import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogMessage
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
 
 /**
- * 通用提示弹窗：提示文案 + 左右按钮，用于配置缺失等需用户确认的场景。
- * 已迁移到 Compose，自动跟随主题的明暗与主色。
+ * 通用提示弹窗：提示文案 + 业务按钮（最多两个），用于权限引导等需用户决策的场景。
+ * 不提供取消按钮：返回键与触摸空白区关闭，关闭时回调 [onDismiss]。
  */
 class TipDialog(
     context: Context,
     private val tip: String,
-    private val left: String,
-    private val right: String,
-    private val listener: OnListener,
-) : PolarisComposeDialog(context, dismissOnTouchOutside = false) {
+    private val primaryText: String,
+    private val onPrimary: () -> Unit,
+    private val secondaryText: String? = null,
+    private val onSecondary: (() -> Unit)? = null,
+    private val onDismiss: () -> Unit = {},
+) : PolarisComposeDialog(context) {
+
+    override fun onCancelDismiss() = onDismiss()
 
     init {
-        setOnCancelListener { listener.cancel() }
         setDialogContent { close ->
             PolarisDialogCard(maxWidth = polarisVs(440), contentPadding = polarisVs(30)) {
                 PolarisDialogMessage(tip)
                 Spacer(Modifier.height(polarisVs(30)))
                 PolarisDialogActions {
-                    PolarisDialogButton(text = left) {
-                        close()
-                        listener.left()
+                    if (secondaryText != null) {
+                        PolarisDialogButton(text = secondaryText) {
+                            close()
+                            onSecondary?.invoke()
+                        }
                     }
-                    PolarisDialogButton(text = right, primary = true) {
+                    PolarisDialogButton(text = primaryText, primary = true) {
                         close()
-                        listener.right()
+                        onPrimary()
                     }
                 }
             }
         }
-    }
-
-    interface OnListener {
-        fun left()
-        fun right()
-        fun cancel()
     }
 }

@@ -125,7 +125,6 @@ class PlayerMenuController(private val host: PlayHost) {
         var castSent = false
         val dialog = PlayCastDialog(host.context, host.viewModel.castDevices, host.viewModel.castScanning)
         dialog.refreshCallback = { host.viewModel.startCastDiscovery() }
-        dialog.cancelCallback = { host.viewModel.stopCastDiscovery() }
         dialog.onDeviceSelected = { device ->
             castSent = true
             host.viewModel.castCurrentToDevice(device)

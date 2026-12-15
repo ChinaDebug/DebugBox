@@ -74,8 +74,8 @@ enum class Anime4kTier(
  */
 object Anime4kSettings {
 
-    /** 默认锐度：默认开启细节锐化，取画面调节滑杆上限（0~0.8） */
-    const val DEFAULT_SHARPEN = 0.8f
+    /** 默认锐度：0 表示不做任何画面处理，保持解码器零拷贝直出（高码率片源不掉帧） */
+    const val DEFAULT_SHARPEN = 0f
     const val DEFAULT_SATURATION = 1f
     const val DEFAULT_CONTRAST = 1f
     const val DEFAULT_BRIGHTNESS = 0f
@@ -151,7 +151,7 @@ object Anime4kSettings {
 
     /**
      * 颜色效果是否能整体跳过：颜色参数全默认且锐度为 0 时才可跳过。
-     * 锐度默认非 0，因此默认状态下仍会装配该效果以保证细节锐化生效。
+     * 默认为跳过，效果链为空，视频走零拷贝直出。
      */
     fun isColorNoOp(): Boolean =
         saturationCached == DEFAULT_SATURATION && contrastCached == DEFAULT_CONTRAST &&
@@ -216,9 +216,11 @@ object Anime4kSettings {
         prefs.putSync(Anime4kKeys.PRESET, PicturePreset.Custom.name)
     }
 
-    /** 当前预设（读取持久化记录） */
+    /** 当前预设（读取持久化记录）：默认「原画」，与默认不做画面处理、走零拷贝直出保持一致 */
     fun currentPreset(context: Context): PicturePreset =
-        PicturePreset.byNameOrCustom(AppPreferences.getShared(context).getString(Anime4kKeys.PRESET, ""))
+        PicturePreset.byNameOrCustom(
+            AppPreferences.getShared(context).getString(Anime4kKeys.PRESET, PicturePreset.Original.name)
+        )
 
     /** 读取开关偏好（设置页用；运行时以 [load] 缓存为准） */
     fun isEnabledPref(context: Context): Boolean =

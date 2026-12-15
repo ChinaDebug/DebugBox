@@ -21,7 +21,6 @@ import androidx.media3.exoplayer.video.PlaybackVideoGraphWrapper
 import androidx.media3.exoplayer.video.VideoFrameReleaseControl
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 import com.tvbox.kotlin.core.common.LOG
-import com.tvbox.kotlin.core.player.effect.anime4k.Anime4kSettings
 
 /**
  * 直控内核渲染器配置（设置项 0~3）。
@@ -269,11 +268,6 @@ internal class EngineRenderersFactory(context: Context) : DefaultRenderersFactor
             PlaybackVideoGraphWrapper.Builder(context, videoFrameReleaseControl)
                 .setEnablePlaylistMode(true)
                 .setClock(clock)
-                // 可重放缓存每帧都要多拷贝一份（4K 单帧十几 MB），仅在开启画质增强时启用：
-                // 未开效果时关闭可显著降低显存/带宽压力，缓解高分辨率片源的掉帧与音画不同步
-                .setEnableReplayableCache(
-                    Anime4kSettings.isEnabledPref(context) || Anime4kSettings.isDeblurPref(context)
-                )
                 .build()
 
         override fun supportsFormat(mediaCodecSelector: MediaCodecSelector, format: Format): Int {

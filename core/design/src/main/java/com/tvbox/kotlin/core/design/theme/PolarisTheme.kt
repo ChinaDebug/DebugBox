@@ -1,6 +1,7 @@
 package com.tvbox.kotlin.core.design.theme
 
 import android.content.Context
+import android.content.res.Configuration
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -170,6 +171,13 @@ object PolarisThemeState {
 
     fun reset(context: Context) {
         update(context, PolarisThemeConfig())
+    }
+
+    /** 当前生效的明暗模式：跟随系统时按系统 uiMode 判定，供非 Compose 组件（如提示气泡）取色 */
+    fun isDark(context: Context): Boolean {
+        val systemDark = (context.resources.configuration.uiMode and
+            Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        return isDark(read(context), systemDark)
     }
 }
 

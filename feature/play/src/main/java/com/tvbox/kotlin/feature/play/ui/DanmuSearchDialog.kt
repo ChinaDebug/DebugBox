@@ -2,6 +2,7 @@ package com.tvbox.kotlin.feature.play.ui
 
 import android.content.Context
 import android.widget.Toast
+import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -182,7 +183,7 @@ class DanmuSearchDialog(
     private fun search() {
         val keyword = inputValue.text.trim()
         if (keyword.isEmpty()) {
-            Toast.makeText(context, uiR.string.danmu_search_empty_input, Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(context, uiR.string.danmu_search_empty_input, Toast.LENGTH_SHORT).show()
             return
         }
         searchJob?.cancel()
@@ -210,11 +211,11 @@ class DanmuSearchDialog(
             val content = viewModel.loadOnlineDanmuContent(item.url)
             when {
                 content == null -> {
-                    Toast.makeText(context, uiR.string.danmu_load_failed, Toast.LENGTH_SHORT).show()
+                    PolarisToast.makeText(context, uiR.string.danmu_load_failed, Toast.LENGTH_SHORT).show()
                     restoreResultList()
                 }
                 content.isEmpty() -> {
-                    Toast.makeText(
+                    PolarisToast.makeText(
                         context,
                         uiR.string.danmu_empty_for_episode,
                         Toast.LENGTH_SHORT,

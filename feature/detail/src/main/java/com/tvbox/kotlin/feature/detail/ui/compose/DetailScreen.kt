@@ -227,7 +227,9 @@ fun DetailScreen(
             }
             else -> Modifier.size(0.dp)
         }
-        Box(hostModifier.clip(if (fullScreen) RoundedCornerShape(0.dp) else RoundedCornerShape(12.dp))) {
+        // 全屏不加 clip：clip 会把 AndroidView 包进图形层，SurfaceView 在层内可能首帧不上屏
+        // （表现为进入全屏黑屏，任意操作后才恢复）。小窗仍按 12dp 裁剪出圆角
+        Box(if (fullScreen) hostModifier else hostModifier.clip(RoundedCornerShape(12.dp))) {
             previewHost(Modifier.fillMaxSize())
         }
 
@@ -477,7 +479,9 @@ private fun InfoPanel(
             }
         }
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            // 竖屏可用宽度仅 388dp：4 个 64dp 文字按钮 + 64dp 收藏 + 34dp 链接图标 + 5 段 5dp 间距 = 379dp，
+            // 必须压在这一行内，否则链接图标会换行、顶掉下方集数列表的可视高度
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.padding(top = 12.dp),
         ) {
@@ -512,7 +516,7 @@ private fun InfoPanel(
             DetailActionButton(
                 text = if (collected) stringResource(uiR.string.det_fav_star) else stringResource(uiR.string.det_fav_unstar),
                 selected = collected,
-                width = 74.dp,
+                width = 64.dp,
                 onClick = onToggleCollect,
                 modifier = downToSeries,
             )
@@ -609,7 +613,6 @@ private fun SeriesSection(
                 max = 4,
             )
         }
-        PolarisWindowSize.Medium -> 4
         else -> 5
     }
     val groupCount = remember(series.size) { calculateGroupCount(series.size) }
@@ -728,8 +731,9 @@ private fun SeriesSection(
                     var focused by remember { mutableStateOf(false) }
                     // 剧集按钮：紧凑高度、圆角（同 item_series）
                     val epShape = RoundedCornerShape(8.dp)
-                    // 反向按键：集数向上先回到当前高亮分组（无分组时回线路）
-                    val upTarget = groupFocusRequester ?: flagFocusRequester
+                    // 反向按键：仅第一行集数上跳到当前高亮分组（无分组时回线路），
+                    // 其余行保持网格默认的同列上移，避免每按一次上就离开选集区
+                    val upTarget = if (index < span) groupFocusRequester ?: flagFocusRequester else null
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()

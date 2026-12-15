@@ -3,6 +3,7 @@ package com.tvbox.kotlin.feature.setting.ui.dialog
 import android.content.Context
 import android.os.Environment
 import android.widget.Toast
+import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -311,7 +312,7 @@ class ApiDialog(
     }
 
     private fun toast(resId: Int) {
-        Toast.makeText(context, context.getString(resId), Toast.LENGTH_SHORT).show()
+        PolarisToast.makeText(context, context.getString(resId), Toast.LENGTH_SHORT).show()
     }
 
     /**

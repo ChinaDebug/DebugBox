@@ -9,6 +9,7 @@ import android.text.Layout
 import android.text.TextPaint
 import android.text.TextUtils
 import android.util.AttributeSet
+import android.util.TypedValue
 import android.widget.TextView
 import com.tvbox.kotlin.core.player.MyVideoView
 import com.tvbox.kotlin.core.player.subtitle.DefaultSubtitleEngine
@@ -45,6 +46,16 @@ class SimpleSubtitleView @JvmOverloads constructor(
     init {
         engine.setOnSubtitlePreparedListener(this)
         engine.setOnSubtitleChangeListener(this)
+    }
+
+    /**
+     * 字号按设计基准换算：用户设置值视为 1280/720 设计稿的字号，
+     * 与页面控件同一缩放，避免横屏大屏下字幕相对画面过大。
+     */
+    override fun setTextSize(size: Float) {
+        val dm = resources.displayMetrics
+        val designWidth = if (dm.widthPixels >= dm.heightPixels) 1280f else 720f
+        super.setTextSize(TypedValue.COMPLEX_UNIT_PX, size * dm.widthPixels / designWidth)
     }
 
     //region 字幕回调

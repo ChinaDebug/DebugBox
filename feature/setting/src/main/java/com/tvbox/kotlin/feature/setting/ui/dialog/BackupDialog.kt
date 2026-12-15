@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Environment
 import android.os.Process
 import android.widget.Toast
+import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -224,7 +225,7 @@ class BackupDialog(
     }
 
     private fun toast(resId: Int) {
-        Toast.makeText(context, context.getString(resId), Toast.LENGTH_SHORT).show()
+        PolarisToast.makeText(context, context.getString(resId), Toast.LENGTH_SHORT).show()
     }
 
     companion object {

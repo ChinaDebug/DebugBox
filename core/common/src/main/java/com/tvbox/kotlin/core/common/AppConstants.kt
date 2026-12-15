@@ -57,7 +57,6 @@ object AppConstants {
     const val SHOW_PREVIEW = "show_preview"
     const val PLAY_TYPE = "play_type"
     const val PLAY_RENDER = "play_render"
-    const val PLAY_SCALE = "play_scale"
     const val PLAY_TIME_STEP = "play_time_step"
     /** 片头/片尾记忆键前缀，完整键为 前缀 + 源key|影片id（跨集共享） */
     const val PLAY_TIME_START = "play_time_start_"

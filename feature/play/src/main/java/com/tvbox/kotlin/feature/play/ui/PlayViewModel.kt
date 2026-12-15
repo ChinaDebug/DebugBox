@@ -140,10 +140,6 @@ class PlayViewModel @Inject constructor(
     private val _playerType = MutableStateFlow(PlayerConstants.PLAYER_TYPE_MEDIA3)
     val playerType: StateFlow<Int> = _playerType.asStateFlow()
 
-    /** 当前缩放类型，取值见 [PlayerConstants.SCREEN_SCALE_*] */
-    private val _scaleType = MutableStateFlow(0)
-    val scaleType: StateFlow<Int> = _scaleType.asStateFlow()
-
     /** 当前播放倍速 */
     private val _speed = MutableStateFlow(1.0f)
     val speed: StateFlow<Float> = _speed.asStateFlow()
@@ -213,7 +209,6 @@ class PlayViewModel @Inject constructor(
         _playerType.value = PlayerConstants.normalizePlayType(
             appPreferences.get(PlayerConstants.KEY_PLAY_TYPE, PlayerConstants.PLAYER_TYPE_MEDIA3)
         )
-        _scaleType.value = appPreferences.get(PlayerConstants.KEY_PLAY_SCALE, 0)
     }
 
     // ------------------------------------------------------------------
@@ -246,8 +241,6 @@ class PlayViewModel @Inject constructor(
         if (!playerCfgJson.isNullOrEmpty()) {
             try {
                 playerCfg = JSONObject(playerCfgJson)
-                val sc = playerCfg!!.optInt("sc", -1)
-                if (sc >= 0) _scaleType.value = sc
             } catch (_: Throwable) {
                 playerCfg = null
             }
@@ -1171,36 +1164,9 @@ class PlayViewModel @Inject constructor(
         _playerType.value = type
     }
 
-    /** 切换缩放类型，同步写入偏好 */
-    fun switchScale(scale: Int) {
-        _scaleType.value = scale
-        launchIO {
-            appPreferences.put(PlayerConstants.KEY_PLAY_SCALE, scale)
-        }
-        updatePlayerCfg { put("sc", scale) }
-    }
-
     /** 切换播放倍速 */
     fun switchSpeed(speed: Float) {
         _speed.value = speed
-    }
-
-    /** 切换到下一个缩放类型，循环 */
-    fun cycleScale(): Int {
-        val types = intArrayOf(
-            PlayerConstants.SCREEN_SCALE_DEFAULT,
-            PlayerConstants.SCREEN_SCALE_16_9,
-            PlayerConstants.SCREEN_SCALE_4_3,
-            PlayerConstants.SCREEN_SCALE_MATCH_PARENT,
-            PlayerConstants.SCREEN_SCALE_ORIGINAL,
-            PlayerConstants.SCREEN_SCALE_CENTER_CROP
-        )
-        val current = _scaleType.value
-        val currentIndex = types.indexOfFirst { it == current }
-        val nextIndex = (currentIndex + 1) % types.size
-        val next = types[nextIndex]
-        switchScale(next)
-        return next
     }
 
     /** 更新播放器配置 JSON，同步回写 VodInfo */

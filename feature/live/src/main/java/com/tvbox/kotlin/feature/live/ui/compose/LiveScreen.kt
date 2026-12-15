@@ -87,6 +87,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -296,17 +297,15 @@ fun LiveScreen(
         }
 
         // 播放视图：竖屏为顶部 16:9 预览窗（纹理层 + 圆角裁剪），横屏铺满全屏
+        // 圆角半径按 Compose 侧（已折算设计基准）密度换算，与 clip 的 12dp 保持一致，
+        // 否则 View 层按系统密度算出的半径更大，四角会出现两条错位的圆弧
+        val cornerRadius = with(LocalDensity.current) { 12.dp.toPx() }
         AndroidView(
             factory = {
                 videoView.apply {
                     // 首帧挂载即按当前布局选择渲染层，避免竖屏先建 Surface 再切换纹理造成黑屏
                     previewWindowMode = compact
-                    outlineProvider = object : ViewOutlineProvider() {
-                        override fun getOutline(v: View, outline: Outline) {
-                            val r = 12f * v.resources.displayMetrics.density
-                            outline.setRoundRect(0, 0, v.width, v.height, r)
-                        }
-                    }
+                    outlineProvider = PreviewOutlineProvider(cornerRadius)
                 }
             },
             modifier = if (compact) {
@@ -324,6 +323,11 @@ fun LiveScreen(
             update = { view ->
                 // 竖屏小窗用纹理渲染层才能裁出平滑圆角；横屏全屏恢复 SurfaceView 不裁剪
                 view.previewWindowMode = compact
+                val provider = view.outlineProvider as? PreviewOutlineProvider
+                if (provider != null && provider.radius != cornerRadius) {
+                    provider.radius = cornerRadius
+                    view.invalidateOutline()
+                }
                 view.clipToOutline = compact
             },
         )
@@ -1770,4 +1774,11 @@ private fun itemBackground(selected: Boolean, focused: Boolean): Color = when {
     focused -> MaterialTheme.colorScheme.primary.copy(alpha = 0.40f)
     selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
     else -> Color.Transparent
+}
+
+/** 可动态调整半径的圆角 outline：预览窗旋转/密度变化后与 Compose clip 保持同一半径 */
+private class PreviewOutlineProvider(var radius: Float) : ViewOutlineProvider() {
+    override fun getOutline(view: View, outline: Outline) {
+        outline.setRoundRect(0, 0, view.width, view.height, radius)
+    }
 }

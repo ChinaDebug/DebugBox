@@ -6,7 +6,6 @@ import android.graphics.drawable.Drawable
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.widget.ImageView
-import androidx.recyclerview.widget.RecyclerView
 import coil3.ImageLoader
 import coil3.asDrawable
 import coil3.disk.DiskCache
@@ -451,38 +450,4 @@ object ImageLoaderFactory {
             return chain.proceed()
         }
     }
-}
-
-/**
- * 列表滚动时暂停全局图片加载（新请求挂起等待），停止后延迟恢复。
- * 配合 [ImageLoaderFactory] 的 PauseInterceptor，避免快速滚动时持续解码导致卡顿。
- */
-fun RecyclerView.pauseImagesOnScroll() {
-    var resumeRunnable: Runnable? = null
-
-    addOnScrollListener(object : RecyclerView.OnScrollListener() {
-        override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
-            resumeRunnable?.let { recyclerView.removeCallbacks(it) }
-            resumeRunnable = null
-            if (newState == RecyclerView.SCROLL_STATE_IDLE) {
-                // 延迟恢复：滚动动画未完全结束前立即恢复会触发屏幕边缘 item 加载，
-                // 用户继续滚动时又变回占位图，造成闪烁
-                val r = Runnable { ImageLoaderFactory.setPaused(false) }
-                resumeRunnable = r
-                recyclerView.postDelayed(r, 120)
-            } else {
-                ImageLoaderFactory.setPaused(true)
-            }
-        }
-    })
-    // 页面销毁/切后台时立即恢复暂停标志并取消延迟任务，
-    // 否则滚动中销毁页面会残留 paused=true，后续所有页面图片只显示占位图
-    addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-        override fun onViewAttachedToWindow(v: View) {}
-        override fun onViewDetachedFromWindow(v: View) {
-            resumeRunnable?.let { v.removeCallbacks(it) }
-            resumeRunnable = null
-            ImageLoaderFactory.setPaused(false)
-        }
-    })
 }

@@ -2,12 +2,12 @@ package com.tvbox.kotlin.feature.detail.ui
 
 import android.content.Context
 import android.widget.Toast
+import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,6 +37,7 @@ import com.tvbox.kotlin.core.server.cast.discovery.DeviceDiscovery
 import com.tvbox.kotlin.core.server.cast.model.CastDevice
 import com.tvbox.kotlin.core.ui.R as CoreUiR
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisComposeDialog
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogActions
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogButton
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogCard
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
@@ -130,18 +131,11 @@ class PushDialog(context: Context) : PolarisComposeDialog(context) {
                     }
                 }
                 Spacer(Modifier.height(polarisVs(20)))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(polarisVs(10)),
-                ) {
+                PolarisDialogActions {
                     PolarisDialogButton(
                         text = stringResource(CoreUiR.string.push_refresh),
                         modifier = Modifier.weight(1f),
                     ) { startDiscovery() }
-                    PolarisDialogButton(
-                        text = stringResource(CoreUiR.string.push_cancel),
-                        modifier = Modifier.weight(1f),
-                    ) { close() }
                 }
             }
         }
@@ -194,10 +188,10 @@ class PushDialog(context: Context) : PolarisComposeDialog(context) {
         val id = vodId
         val key = sourceKey
         if (id == null || key == null) {
-            Toast.makeText(context, "推送数据为空", Toast.LENGTH_LONG).show()
+            PolarisToast.makeText(context, "推送数据为空", Toast.LENGTH_LONG).show()
             return
         }
-        Toast.makeText(context, "正在推送到: ${device.name}", Toast.LENGTH_SHORT).show()
+        PolarisToast.makeText(context, "正在推送到: ${device.name}", Toast.LENGTH_SHORT).show()
         Thread {
             var result: String? = null
             try {
@@ -220,7 +214,7 @@ class PushDialog(context: Context) : PolarisComposeDialog(context) {
                 "missing_params" -> "参数缺失"
                 else -> context.getString(CoreUiR.string.push_failed)
             }
-            scope.launch { Toast.makeText(context, text, Toast.LENGTH_SHORT).show() }
+            scope.launch { PolarisToast.makeText(context, text, Toast.LENGTH_SHORT).show() }
         }.start()
     }
 

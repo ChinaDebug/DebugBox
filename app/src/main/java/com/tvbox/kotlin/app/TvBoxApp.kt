@@ -19,14 +19,12 @@ import com.tvbox.kotlin.core.ui.R as uiR
 import com.tvbox.kotlin.core.ui.UiResources
 import com.tvbox.kotlin.feature.play.ui.PlayActivity
 import dagger.hilt.android.HiltAndroidApp
-import me.jessyan.autosize.AutoSizeConfig
-import me.jessyan.autosize.unit.Subunits
 import javax.inject.Inject
 import javax.inject.Provider
 
 /**
  * 应用入口，Hilt 根节点。
- * 负责触发各核心模块的初始化：偏好加载、爬虫上下文、本地服务、字体、AutoSize 等。
+ * 负责触发各核心模块的初始化：偏好加载、爬虫上下文、本地服务、字体等。
  */
 @HiltAndroidApp
 class TvBoxApp : Application(), coil3.SingletonImageLoader.Factory {
@@ -64,7 +62,6 @@ class TvBoxApp : Application(), coil3.SingletonImageLoader.Factory {
         // 播放数据源统一走全局网络栈：自定义 DNS/DoH/hosts、TLS 兼容层与连接池复用
         MediaSources.installHttpClient { okHttpHelper.client() }
         putDefaultParams()
-        initAutoSize()
         initCore()
         initCastServer()
     }
@@ -89,7 +86,6 @@ class TvBoxApp : Application(), coil3.SingletonImageLoader.Factory {
         putDefault(AppConstants.HOME_REC, 1)                  // 推荐: 0=豆瓣热播, 1=站点推荐, 2=观看历史
         putDefault(AppConstants.HOME_NUM, 0)                  // 历史条数: 0=20条, 1=40条, ...
         putDefault(AppConstants.SHOW_PREVIEW, true)           // 详情页: true=预览模式, false=海报模式
-        putDefault(AppConstants.PLAY_SCALE, 0)                // 画面缩放: 0=默认, ...
         putDefault(AppConstants.BACKGROUND_PLAY_TYPE, 0)      // 后台: 0=关闭, 1=开启, 2=画中画
         putDefault(AppConstants.HOME_LOCALE, 0)               // 语言: 0=中文, 1=英文
         putDefault(AppConstants.THEME_SELECT, 0)              // 主题: 0=奈飞, ...
@@ -101,22 +97,6 @@ class TvBoxApp : Application(), coil3.SingletonImageLoader.Factory {
     private fun putDefault(key: String, value: Any?) {
         if (!preferences.contains(key)) {
             preferences.putSync(key, value)
-        }
-    }
-
-    /**
-     * 初始化 AutoSize 单位适配：
-     * dp/sp 使用系统原生密度，仅 mm 单位按 1280×720 设计稿缩放，
-     * 布局中的 vs_xx/ts_xx dimen 均为 mm 单位，依赖此配置完成适配。
-     */
-    private fun initAutoSize() {
-        try {
-            AutoSizeConfig.getInstance().setCustomFragment(true).unitsManager
-                .setSupportDP(false)
-                .setSupportSP(false)
-                .setSupportSubunits(Subunits.MM)
-        } catch (e: Throwable) {
-            LOG.e(e)
         }
     }
 

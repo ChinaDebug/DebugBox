@@ -3,6 +3,7 @@ package com.tvbox.kotlin.feature.setting.ui.dialog
 import android.content.Context
 import android.os.Build
 import android.widget.Toast
+import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,7 +67,7 @@ class CastDialog(
 
     init {
         refresh()
-        setDialogContent { close ->
+        setDialogContent {
             PolarisDialogCard(maxWidth = polarisVs(460), contentPadding = polarisVs(30)) {
                 PolarisDialogTitle(context.getString(uiR.string.mn_cast_setting))
                 CastSettingRow(
@@ -108,16 +109,13 @@ class CastDialog(
                     LaunchedEffect(Unit) { runCatching { nameFocus.requestFocus() } }
                     Spacer(Modifier.height(polarisVs(12)))
                     PolarisDialogActions {
-                        PolarisDialogButton(context.getString(uiR.string.dialog_cancel)) {
-                            editingName.value = false
-                        }
                         PolarisDialogButton(
                             context.getString(uiR.string.dialog_confirm),
                             primary = true,
                         ) {
                             val name = nameInput.value.trim()
                             if (name.isEmpty()) {
-                                Toast.makeText(
+                                PolarisToast.makeText(
                                     context,
                                     context.getString(uiR.string.cast_device_name),
                                     Toast.LENGTH_SHORT,
@@ -126,19 +124,13 @@ class CastDialog(
                                 scope.launch { appPreferences.put(AppConstants.CAST_DEVICE_NAME, name) }
                                 nameState.value = name
                                 editingName.value = false
-                                Toast.makeText(
+                                PolarisToast.makeText(
                                     context,
                                     context.getString(uiR.string.toast_cast_name_saved),
                                     Toast.LENGTH_SHORT,
                                 ).show()
                             }
                         }
-                    }
-                }
-                Spacer(Modifier.height(polarisVs(16)))
-                PolarisDialogActions {
-                    PolarisDialogButton(context.getString(uiR.string.dialog_confirm), primary = true) {
-                        close()
                     }
                 }
             }

@@ -9,6 +9,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
@@ -22,6 +23,7 @@ import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.viewModels
 import androidx.core.content.IntentCompat
@@ -99,9 +101,6 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
 
         /** 画中画按钮 PendingIntent 请求码基数（避免与通知栏按钮请求码冲突） */
         private const val PIP_REQUEST_CODE_BASE = 1000
-
-        /** 画中画进入确认延迟（毫秒）：enterPictureInPictureMode 异步生效，延迟后判断是否真正进入 PiP */
-        private const val PIP_CONFIRM_DELAY_MS = 500L
 
         /** 进度保存间隔（毫秒） */
         private const val PROGRESS_SAVE_INTERVAL = 10_000L
@@ -217,8 +216,13 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
     // 生命周期
     // ------------------------------------------------------------------
 
-    override fun initView(savedInstanceState: Bundle?) {
-        // 全屏沉浸式；默认横屏由 Manifest screenOrientation=sensorLandscape 保证，
+    /** 横竖屏切换不重建页面，固定尺寸需按新的窗口宽度重新换算 */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        PlayerDesignSizer.apply(binding.root, true)
+    }
+
+    override fun initView(savedInstanceState: Bundle?) {        // 全屏沉浸式；默认横屏由 Manifest screenOrientation=sensorLandscape 保证，
         // 此处不再强制 LANDSCAPE，否则点击横竖屏切换按钮进入竖屏后 Activity 重建会被拉回横屏
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideSystemUI()
@@ -230,6 +234,8 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
         playLoading = binding.playLoading
         playLoadError = binding.playLoadError
         playLoadTip = binding.playLoadTip
+        // 加载提示、音频面板等固定尺寸按设计基准换算（XML 不再引用 mm 资源）
+        PlayerDesignSizer.apply(binding.root, true)
 
         mController = PlayerVodControlView(this)
         mVideoView.setVideoController(mController)
@@ -487,7 +493,7 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
         lifecycleScope.launch {
             m3u8Purifier.onAdRemoved = { count ->
                 if (count > 0) {
-                    Toast.makeText(
+                    PolarisToast.makeText(
                         this@PlayActivity,
                         "已移除 $count 条视频广告",
                         Toast.LENGTH_SHORT
@@ -600,10 +606,6 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
         collectStarted(viewModel.playerType) { type ->
             session.applyPlayerConfig(forcePlayerType = type)
         }
-        collectStarted(viewModel.scaleType) { scale ->
-            mVideoView.setScreenScaleType(scale)
-            mController.setScaleText(PlayerHelper.getScaleName(scale))
-        }
         collectStarted(viewModel.speed) { speed ->
             session.applySpeed(speed)
             mController.setSpeedText(speed)
@@ -653,7 +655,7 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
             }
         }
         collectStarted(viewModel.error) { msg ->
-            if (msg.isNotEmpty()) Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            if (msg.isNotEmpty()) PolarisToast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         }
         // 解析阶段提示：常规解析 / 嗅探 / 超级解析
         collectStarted(viewModel.resolveStage) { stage ->
@@ -1057,7 +1059,7 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
     private fun showEpisodeDialog() {
         val info = viewModel.vodInfo.value
         if (info == null || info.isSeriesEmpty()) {
-            Toast.makeText(this, "无剧集信息", Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(this, "无剧集信息", Toast.LENGTH_SHORT).show()
             return
         }
         val currentFlag = info.playFlag ?: ""
@@ -1074,7 +1076,7 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
                     // 换集恢复目标集真实进度（进度键随实际播放集，各集独立）
                     session.loadAndPlay(url)
                 } else {
-                    Toast.makeText(this, getString(uiR.string.play_err_no_video_addr), Toast.LENGTH_SHORT).show()
+                    PolarisToast.makeText(this, getString(uiR.string.play_err_no_video_addr), Toast.LENGTH_SHORT).show()
                 }
             }
             .onReverse {

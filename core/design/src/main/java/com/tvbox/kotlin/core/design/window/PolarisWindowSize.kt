@@ -1,75 +1,144 @@
 package com.tvbox.kotlin.core.design.window
 
-import android.content.res.Resources
+import android.content.res.Configuration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
-import com.tvbox.kotlin.core.common.util.DeviceUtils
+import androidx.compose.ui.unit.Density
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
-/** 宽度断点，所有页面布局决策统一依赖该枚举 */
+/** 宽度断点，所有页面布局决策统一依赖该枚举（电视与手机横屏共用） */
 enum class PolarisWindowSize {
-    /** < 600dp：手机竖屏 / 分屏窄窗 */
+    /** 竖屏 / 分屏窄窗 */
     Compact,
 
-    /** 600–839dp：竖屏平板 */
-    Medium,
-
-    /** >= 840dp：电视、横屏平板 */
+    /** 横屏手机、平板与电视 */
     Expanded,
 }
+
+/**
+ * 竖屏设计基准宽：设计稿按 720×1280 绘制，但手机竖屏的逻辑宽度普遍在 360–430dp，
+ * 直接沿用 720 会让字号、间距、卡片在整屏中的占比偏小，故折算为 420dp 作为竖屏基准。
+ */
+const val PORTRAIT_DESIGN_WIDTH_DP = 420f
+
+/** 横屏设计基准宽：横屏界面按 1280 逻辑宽的设计稿排版 */
+const val LANDSCAPE_DESIGN_WIDTH_DP = 1280f
+
+/**
+ * 竖屏最小缩放：逻辑宽小于设计基准（高 DPI 小屏，如 640dpi 的 360dp 宽）时同步缩小，
+ * 否则固定 dp 会按设计稿铺满半屏，元素反而偏大。
+ */
+private const val PORTRAIT_MIN_ZOOM = 0.75f
+
+/** 竖屏最大放大倍数：超宽竖屏（平板/折叠屏展开）封顶，避免元素过度膨胀 */
+private const val PORTRAIT_MAX_ZOOM = 1.7f
+
+/** 横屏最小缩小倍数：仅收敛，不放大，避免布局被二次拉伸 */
+private const val LANDSCAPE_MIN_ZOOM = 0.3f
+
+/**
+ * 横屏最大放大倍数：逻辑宽超过 1280dp 的设备（4K 电视、超宽屏手机）允许等比放大，
+ * 保证画布始终是 1280dp，元素占屏比例与设计稿一致。
+ */
+private const val LANDSCAPE_MAX_ZOOM = 1.5f
 
 val LocalWindowSize = staticCompositionLocalOf { PolarisWindowSize.Expanded }
 
 /**
- * 按设备真实形态提供断点。
+ * 按设备真实形态提供断点，并统一折算设计基准密度（手机与电视同一套）。
  *
- * 关键约束：竖屏必须返回 Compact。
- * AutoSize 会改写应用 density，使 configuration.screenWidthDp 恒为设计宽（1280dp），
- * 仅按配置宽度判断会把手机/平板竖屏误判为 Expanded，旋转后仍渲染横屏布局。
- * 因此方向判断直接使用窗口真实像素尺寸（[LocalWindowInfo.containerSize]，不受 density 影响），
- * 竖屏直接走紧凑布局；横屏再用「像素宽 / 系统原始 density」区分手机横屏与电视/大屏。
+ * 方向判断直接使用窗口真实像素尺寸（[LocalWindowInfo.containerSize]，不受 density 影响），
+ * 竖屏走紧凑布局，横屏（含电视）走扩展布局，不再按物理 dp 区分电视与大屏。
+ *
+ * 竖屏密度折算：Compose 使用系统原始密度，相同的 dp 值在逻辑宽不等于设计基准时会整体偏小或偏大。
+ * 这里按 [PORTRAIT_DESIGN_WIDTH_DP] 反算密度并同步缩放 [Configuration] 的逻辑宽高，
+ * 让字号/间距与屏宽的比例在不同分辨率、不同密度设备上保持一致，同时避免基于 screenHeightDp
+ * 的比例尺寸被密度二次缩放（640dpi 等非标准密度设备因此不再偏大）。
+ *
+ * 横屏同理会折算到 [LANDSCAPE_DESIGN_WIDTH_DP]：电视（1080p 逻辑宽约 960dp）与手机横屏
+ * （约 640dp）都折算到同一 1280dp 画布，元素占屏比例一致；电视同时支持遥控与触摸，
+ * 布局断点与手机横屏保持一致即可，无需第二套基准。
  */
 @Composable
 fun ProvideWindowSize(content: @Composable () -> Unit) {
     val containerSize = LocalWindowInfo.current.containerSize
     val configuration = LocalConfiguration.current
-    val density = LocalDensity.current.density
-    val isTv = DeviceUtils.isTvDevice(LocalContext.current)
-    val size = remember(containerSize, configuration.screenWidthDp, configuration.screenHeightDp, density, isTv) {
-        // 优先使用窗口真实像素：配置宽高可能已被 AutoSize 改写，像素尺寸始终代表物理方向
-        val hasContainer = containerSize.width > 0 && containerSize.height > 0
+    val density = LocalDensity.current
+    val hasContainer = containerSize.width > 0 && containerSize.height > 0
+    val size = remember(
+        containerSize,
+        configuration.screenWidthDp,
+        configuration.screenHeightDp,
+        density.density,
+    ) {
+        // 优先使用窗口真实像素：像素尺寸始终代表物理方向，配置宽高可能被密度折算影响
         val portrait = if (hasContainer) {
             containerSize.width < containerSize.height
         } else {
             configuration.screenWidthDp < configuration.screenHeightDp
         }
-        if (!isTv && portrait) {
-            PolarisWindowSize.Compact
+        // 电视与手机横屏共用一套判断：竖屏紧凑、横屏扩展。
+        // 双端 UI 同源且同时支持遥控与触摸，不再为电视单独按物理 dp 划断点，避免两套基准。
+        if (portrait) PolarisWindowSize.Compact else PolarisWindowSize.Expanded
+    }
+    val zoom = remember(
+        size,
+        hasContainer,
+        containerSize,
+        configuration.screenWidthDp,
+        density.density,
+    ) {
+        if (density.density <= 0f) {
+            1f
         } else {
-            val physicalWidthPx = if (hasContainer) {
+            val widthPx = if (hasContainer) {
                 containerSize.width.toFloat()
             } else {
-                configuration.screenWidthDp * density
+                configuration.screenWidthDp * density.density
             }
-            val systemDensity = Resources.getSystem().displayMetrics.density
-            val realWidthDp = if (systemDensity > 0f) {
-                physicalWidthPx / systemDensity
+            // 逻辑宽 = 像素宽 / 应用密度；两个方向分别折算到各自设计基准，
+            // 否则高 DPI 手机的横屏会停留在物理 dp（如 640dp）而按 1280 设计稿渲染，元素被整体放大
+            val logicalWidthDp = widthPx / density.density
+            if (size == PolarisWindowSize.Compact) {
+                (logicalWidthDp / PORTRAIT_DESIGN_WIDTH_DP).coerceIn(PORTRAIT_MIN_ZOOM, PORTRAIT_MAX_ZOOM)
             } else {
-                configuration.screenWidthDp.toFloat()
-            }
-            when {
-                realWidthDp < 600f -> PolarisWindowSize.Compact
-                realWidthDp < 840f -> PolarisWindowSize.Medium
-                else -> PolarisWindowSize.Expanded
+                // 横屏（含电视）统一折算到 1280 设计宽：1080p 电视逻辑宽约 960dp → 0.75，
+                // 手机横屏约 640dp → 0.5，画布都是 1280dp，元素占屏比例一致
+                (logicalWidthDp / LANDSCAPE_DESIGN_WIDTH_DP).coerceIn(LANDSCAPE_MIN_ZOOM, LANDSCAPE_MAX_ZOOM)
             }
         }
     }
-    CompositionLocalProvider(LocalWindowSize provides size, content = content)
+    // 始终保持同一组 CompositionLocal 槽位：竖屏缩放与横屏不缩放若走不同代码分支，
+    // 旋转时 Compose 会判定内容调用点变化而重建整棵子树（AndroidView 宿主被重建，
+    // 详情页预览 Fragment 仍挂在旧容器上，表现为全屏黑屏、返回后小窗消失）。
+    val scaled = abs(zoom - 1f) >= 0.001f
+    val effectiveDensity = remember(density, zoom) {
+        if (scaled) Density(density.density * zoom, density.fontScale) else density
+    }
+    val effectiveConfiguration = remember(configuration, zoom) {
+        if (!scaled) {
+            configuration
+        } else {
+            Configuration(configuration).apply {
+                screenWidthDp = (configuration.screenWidthDp / zoom).roundToInt()
+                screenHeightDp = (configuration.screenHeightDp / zoom).roundToInt()
+                smallestScreenWidthDp = (configuration.smallestScreenWidthDp / zoom).roundToInt()
+                densityDpi = (configuration.densityDpi * zoom).roundToInt()
+            }
+        }
+    }
+    CompositionLocalProvider(
+        LocalWindowSize provides size,
+        LocalDensity provides effectiveDensity,
+        LocalConfiguration provides effectiveConfiguration,
+        content = content,
+    )
 }
 
 /** 是否适合展示侧边导航（电视/横屏平板） */

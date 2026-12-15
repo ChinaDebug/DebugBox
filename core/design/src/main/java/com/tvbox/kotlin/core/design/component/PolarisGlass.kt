@@ -41,6 +41,9 @@ fun Modifier.polarisGlass(
     val light = MaterialTheme.colorScheme.background.luminance() >= 0.5f
     // 光源跟随真实太阳位置：早晨偏左、正午顶部、傍晚偏右，夜间为弱月光
     val sun = PolarisSolarLight.sun
+    // 浅色主题不使用暖色光斑（会让整块界面偏黄），受光方向改由主题色描边表达
+    val glow = Color.White
+    val accent = MaterialTheme.colorScheme.primary
     return this.drawBehind {
         val path = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawBehind)) }
         val w = size.width
@@ -75,8 +78,8 @@ fun Modifier.polarisGlass(
             path,
             Brush.radialGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = (if (light) 0.26f else 0.15f) * sun.intensity),
-                    Color.White.copy(alpha = 0.04f * sun.intensity),
+                    glow.copy(alpha = (if (light) 0.20f else 0.15f) * sun.intensity),
+                    glow.copy(alpha = (if (light) 0.06f else 0.04f) * sun.intensity),
                     Color.Transparent,
                 ),
                 center = Offset(cx, cy),
@@ -89,7 +92,7 @@ fun Modifier.polarisGlass(
             drawPath(
                 path,
                 Brush.linearGradient(
-                    listOf(Color.Transparent, Color.Black.copy(alpha = if (light) 0.03f else 0.10f)),
+                    listOf(Color.Transparent, Color.Black.copy(alpha = if (light) 0.04f else 0.10f)),
                     start = lightStart,
                     end = lightEnd,
                 ),
@@ -98,7 +101,8 @@ fun Modifier.polarisGlass(
 
         // 4) 方向描边：受光侧亮、转到背光侧渐变消失，不存在整圈分界线
         val edgeNear = if (light) {
-            Color.White.copy(alpha = 0.85f * sun.intensity)
+            // 白色描边在浅底不可见，受光侧用低透明度主题色轻描，保留方向感又不压过内容
+            accent.copy(alpha = 0.18f * sun.intensity)
         } else {
             Color.White.copy(alpha = ((borderAlpha + 0.15f) * sun.intensity).coerceAtMost(0.6f))
         }

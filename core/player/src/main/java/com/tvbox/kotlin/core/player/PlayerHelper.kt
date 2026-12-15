@@ -32,15 +32,6 @@ class PlayerHelper @Inject constructor(
         fun getRenderName(renderType: Int): String =
             if (renderType == PlayerConstants.RENDER_SURFACE) "SurfaceView" else "TextureView"
 
-        fun getScaleName(screenScaleType: Int): String = when (screenScaleType) {
-            PlayerConstants.SCREEN_SCALE_16_9 -> "16:9"
-            PlayerConstants.SCREEN_SCALE_4_3 -> "4:3"
-            PlayerConstants.SCREEN_SCALE_MATCH_PARENT -> "填充"
-            PlayerConstants.SCREEN_SCALE_ORIGINAL -> "原始"
-            PlayerConstants.SCREEN_SCALE_CENTER_CROP -> "裁剪"
-            else -> "默认"
-        }
-
         /** 沿因果链向上追溯最多 10 层，返回根因信息 */
         fun getRootCauseMessage(th: Throwable): String {
             var cur = th
@@ -71,11 +62,9 @@ class PlayerHelper @Inject constructor(
             appPreferences.get(PlayerConstants.KEY_PLAY_TYPE, PlayerConstants.PLAYER_TYPE_MEDIA3)
         )
         val renderType = appPreferences.get(PlayerConstants.KEY_PLAY_RENDER, PlayerConstants.RENDER_SURFACE)
-        var scale = appPreferences.get(PlayerConstants.KEY_PLAY_SCALE, PlayerConstants.SCREEN_SCALE_DEFAULT)
         try {
             playerCfg?.let {
                 playerType = PlayerConstants.normalizePlayType(it.optInt("pl", playerType))
-                scale = it.optInt("sc", scale)
             }
         } catch (e: Exception) {
             com.tvbox.kotlin.core.common.LOG.e(TAG, "解析 playerCfg 失败", e)
@@ -89,9 +78,8 @@ class PlayerHelper @Inject constructor(
             appPreferences.get(AppConstants.AUDIO_PASSTHROUGH, false)
         )
 
-        // 渲染类型与画面缩放：由视图自行重建渲染层/调整比例容器
+        // 渲染类型：由视图自行重建渲染层
         videoView.setRenderType(renderType)
-        videoView.setScreenScaleType(scale)
 
         // 画面增强：非直播源始终装配效果链，开启/关闭由效果内部按偏好决定直通或增强，
         // 避免切换开关时重建视频管线导致视频与弹幕重载

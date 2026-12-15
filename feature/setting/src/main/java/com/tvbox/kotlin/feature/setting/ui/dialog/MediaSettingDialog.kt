@@ -2,6 +2,7 @@ package com.tvbox.kotlin.feature.setting.ui.dialog
 
 import android.content.Context
 import android.widget.Toast
+import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,9 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import com.tvbox.kotlin.core.common.AppConstants
 import com.tvbox.kotlin.core.common.util.AppPreferences
-import com.tvbox.kotlin.core.player.effect.anime4k.Anime4kSettings
-import com.tvbox.kotlin.core.player.effect.anime4k.Anime4kTier
-import com.tvbox.kotlin.core.spider.ApiConfig
 import com.tvbox.kotlin.core.ui.R as uiR
 import com.tvbox.kotlin.core.ui.dialog.SelectDialog
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisComposeDialog
@@ -44,10 +42,7 @@ import kotlinx.coroutines.launch
  * 左栏分类（通用/MEDIA3），右栏展示对应设置项，点击弹窗修改。
  * 尺寸同 dialog_media_setting（vs_700 宽，列表最大高 vs_250）。
  */
-class MediaSettingDialog(
-    context: Context,
-    private val apiConfig: ApiConfig,
-) : PolarisComposeDialog(context) {
+class MediaSettingDialog(context: Context) : PolarisComposeDialog(context) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val appPreferences = AppPreferences.getShared(context)
@@ -139,50 +134,11 @@ class MediaSettingDialog(
                 current,
             ) { pos ->
                 PlaybackSettings.saveAudioPassthrough(appPreferences, pos == 1)
-                Toast.makeText(
+                PolarisToast.makeText(
                     context,
                     uiR.string.media_audio_passthrough_restart_tip,
                     Toast.LENGTH_SHORT,
                 ).show()
-                refreshTick++
-            }
-        })
-        items.add(SettingItem("Anime4K 画质增强", {
-            if (Anime4kSettings.isEnabledPref(context)) "开启" else "关闭"
-        }) {
-            val options = listOf("关闭", "开启")
-            showSelect(
-                "Anime4K 画质增强",
-                options,
-                if (Anime4kSettings.isEnabledPref(context)) 1 else 0,
-            ) { pos ->
-                Anime4kSettings.setEnabled(context, pos == 1)
-                refreshTick++
-            }
-        })
-        items.add(SettingItem("Anime4K 档位", {
-            Anime4kTier.current(context).label
-        }) {
-            val tiers = Anime4kTier.entries
-            showSelect(
-                "Anime4K 档位",
-                tiers.map { it.label },
-                tiers.indexOf(Anime4kTier.current(context)).coerceAtLeast(0),
-            ) { pos ->
-                Anime4kTier.set(context, tiers[pos])
-                refreshTick++
-            }
-        })
-        items.add(SettingItem("Anime4K 去模糊", {
-            if (Anime4kSettings.isDeblurPref(context)) "开启" else "关闭"
-        }) {
-            val options = listOf("关闭", "开启")
-            showSelect(
-                "Anime4K 去模糊",
-                options,
-                if (Anime4kSettings.isDeblurPref(context)) 1 else 0,
-            ) { pos ->
-                Anime4kSettings.setDeblur(context, pos == 1)
                 refreshTick++
             }
         })

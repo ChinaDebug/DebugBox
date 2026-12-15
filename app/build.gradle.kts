@@ -166,9 +166,6 @@ dependencies {
     implementation(project(":feature:push"))
 
     implementation(libs.xxpermissions)
-    implementation(libs.autosize)
-    implementation(libs.loadsir)
-    implementation(libs.flow.layout)
     implementation(libs.jsoup)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)

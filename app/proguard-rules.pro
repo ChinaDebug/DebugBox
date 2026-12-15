@@ -158,10 +158,6 @@
 -dontwarn okio.**
 -keep class okio.** { *; }
 
-# LoadSir
--dontwarn com.kingja.loadsir.**
--keep class com.kingja.loadsir.** { *; }
-
 # Sardine WebDAV
 -keep class com.thegrizzlylabs.sardineandroid.** { *; }
 -dontwarn com.thegrizzlylabs.sardineandroid.**
@@ -340,19 +336,6 @@
 #############################################
 # 荐片 P2P JNI：包名/类名必须与 libp2p.so 的 JNI 符号完全匹配
 -keep class com.p2p.P2PClass { *; }
-
-# TVRecyclerView（布局 XML 反射 inflate 实例化，类名/构造不可混淆）
--keep class com.owen.tvrecyclerview.** { *; }
--keep interface com.owen.tvrecyclerview.** { *; }
--dontwarn com.owen.tvrecyclerview.**
-
-# FlowLayout
--keep class com.yang.flowlayoutlibrary.** { *; }
-
-# AutoSize
--keep class me.jessyan.autosize.** { *; }
--keep interface me.jessyan.autosize.** { *; }
--dontwarn me.jessyan.autosize.**
 
 # core:ui 业务控件
 -keep class com.tvbox.kotlin.core.ui.widget.** { *; }

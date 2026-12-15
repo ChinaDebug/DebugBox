@@ -1,8 +1,10 @@
 package com.tvbox.kotlin.feature.search.ui.compose
 
 import android.widget.Toast
+import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -23,7 +24,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -50,10 +51,12 @@ import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.design.icon.PolarisIcons
 import com.tvbox.kotlin.core.design.window.LocalWindowSize
 import com.tvbox.kotlin.core.design.window.PolarisWindowSize
+import com.tvbox.kotlin.core.design.window.ProvideWindowSize
 import com.tvbox.kotlin.core.spider.ApiConfig
 import com.tvbox.kotlin.core.spider.SearchHelper
 import com.tvbox.kotlin.core.ui.R as uiR
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisDialogBorder
+import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
 
 /**
  * 搜索源筛选弹窗（Compose 版）。
@@ -74,7 +77,6 @@ fun SearchSourceDialog(
     // 竖屏窄屏减少列数（3→2→1）：站点名多为长文本，三列在竖屏会被大面积省略
     val columns = when (LocalWindowSize.current) {
         PolarisWindowSize.Compact -> 1
-        PolarisWindowSize.Medium -> 2
         else -> 3
     }
     // 列表高度按屏幕高度取比例，竖屏小屏不会超出屏幕
@@ -99,14 +101,14 @@ fun SearchSourceDialog(
     fun selectHome() {
         val home = apiConfig.homeSourceBean
         if (!home.isSearchable()) {
-            Toast.makeText(context, uiR.string.search_home_not_searchable, Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(context, uiR.string.search_home_not_searchable, Toast.LENGTH_SHORT).show()
             return
         }
         checked.clear()
         sources.forEach { bean -> bean.key?.let { checked[it] = "0" } }
         home.key?.let { checked[it] = "1" }
         persist()
-        Toast.makeText(
+        PolarisToast.makeText(
             context,
             String.format(context.getString(uiR.string.search_selected_home), home.name),
             Toast.LENGTH_SHORT,
@@ -117,8 +119,15 @@ fun SearchSourceDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        // Dialog 是独立窗口，需包一层 ProvideWindowSize 才会继承页面的设计基准
+        ProvideWindowSize {
         Box(
-            modifier = Modifier.fillMaxSize().padding(28.dp),
+            // 根布局铺满整个弹窗窗口，必须自行处理空白点击关闭：
+            // 内容占满全屏时系统的"外部点击"判定失效，只能靠遮罩手势兜底
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) { detectTapGestures { onDismiss() } }
+                .padding(28.dp),
             contentAlignment = Alignment.Center,
         ) {
             Surface(
@@ -131,8 +140,8 @@ fun SearchSourceDialog(
                         borderAlpha = 0.55f,
                         tint = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
                     )
-                    .widthIn(max = 880.dp)
-                    .fillMaxWidth(0.92f),
+                    // 宽度与其它弹窗同一条 vs 基准（720 设计稿折算），横屏约 59% 屏宽
+                    .width(polarisVs(760)),
             ) {
                 Column(Modifier.padding(20.dp)) {
                     // 标题居中（同 dialog_checkbox_search）
@@ -221,16 +230,9 @@ fun SearchSourceDialog(
                             )
                         }
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                        horizontalArrangement = Arrangement.End,
-                    ) {
-                        TextButton(onClick = onDismiss) {
-                            Text(stringResource(uiR.string.hm_cancel))
-                        }
-                    }
                 }
             }
+        }
         }
     }
 }

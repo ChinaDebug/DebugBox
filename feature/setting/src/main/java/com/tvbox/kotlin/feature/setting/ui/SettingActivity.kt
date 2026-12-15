@@ -4,6 +4,7 @@ import android.os.Build
 import android.os.Bundle
 import android.util.TypedValue
 import android.widget.Toast
+import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -121,13 +122,12 @@ class SettingActivity : AppCompatActivity() {
             toggleHomeDefaultShow = {
                 lifecycleScope.launch { viewModel.saveHomeDefaultShow(!viewModel.homeDefaultShow.value) }
             },
-            pickScale = ::showScaleDialog,
             pickBackgroundPlay = ::showBackgroundPlayDialog,
             openDanmu = { DanmuSettingDialog(this, { _, _ -> }).show() },
             toggleVideoPurify = {
                 lifecycleScope.launch { viewModel.saveVideoPurify(!viewModel.videoPurify.value) }
             },
-            openMedia = { MediaSettingDialog(this, apiConfig).show() },
+            openMedia = { MediaSettingDialog(this).show() },
             pickHistoryNum = ::showHistoryNumDialog,
             pickUpdateEnable = ::showUpdateEnableDialog,
             pickUpdateStartup = ::showUpdateStartupDialog,
@@ -139,7 +139,7 @@ class SettingActivity : AppCompatActivity() {
             openCast = ::showCastDialog,
             pickDns = ::showDnsDialog,
             openBackup = { BackupDialog(this, appDataManager, preferences).show() },
-            openCleanCache = {
+            openCleanCache = { onDone ->
                 lifecycleScope.launch {
                     withContext(Dispatchers.IO) {
                         runCatching { apiConfig.clearAllCache() }
@@ -149,11 +149,18 @@ class SettingActivity : AppCompatActivity() {
                         runCatching { videoUpdateChecker.clearCache() }
                         videoUpdateChecker.resetCheckState()
                     }
-                    Toast.makeText(
+                    PolarisToast.makeText(
                         this@SettingActivity,
                         getString(uiR.string.toast_all_cleared),
                         Toast.LENGTH_SHORT,
                     ).show()
+                    onDone()
+                    // 清理缓存后 ApiConfig/jar 单例仍持有旧状态，仅刷新首页会拿到空配置；
+                    // 按项目既有做法拉起启动页并重启进程，等效用户手动重启
+                    val restart = packageManager.getLaunchIntentForPackage(packageName)
+                    restart?.addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    if (restart != null) startActivity(restart)
+                    android.os.Process.killProcess(android.os.Process.myPid())
                 }
             },
             openReset = {
@@ -204,8 +211,11 @@ class SettingActivity : AppCompatActivity() {
             override fun handleOnBackPressed() {
                 if (isFinishing) return
                 if (cacheCleared) {
+                    // 缓存已清空且 jar 无法卸载，只重启页面会沿用旧单例状态（首页拿到空配置），
+                    // 必须直接重启进程，等同于用户手动重启
                     navigator.goSplash(this@SettingActivity, false)
                     finish()
+                    android.os.Process.killProcess(android.os.Process.myPid())
                     return
                 }
                 val homeApiChanged = homeSourceKey != preferences.getString(AppConstants.HOME_API, "")
@@ -255,7 +265,7 @@ class SettingActivity : AppCompatActivity() {
     private fun showApiHistoryDialog() {
         val history = HawkListHelper.getList(AppConstants.API_HISTORY)
         if (history.isEmpty()) {
-            Toast.makeText(this, getString(uiR.string.toast_no_api_history), Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(this, getString(uiR.string.toast_no_api_history), Toast.LENGTH_SHORT).show()
             return
         }
         val current = preferences.getString(AppConstants.API_URL, "")
@@ -267,7 +277,7 @@ class SettingActivity : AppCompatActivity() {
             if (api != preferences.getString(AppConstants.API_URL, "")) {
                 lifecycleScope.launch {
                     viewModel.saveApiUrl(api)
-                    Toast.makeText(
+                    PolarisToast.makeText(
                         this@SettingActivity,
                         getString(uiR.string.toast_cache_cleared),
                         Toast.LENGTH_SHORT
@@ -281,7 +291,7 @@ class SettingActivity : AppCompatActivity() {
     private fun showApiLineDialog() {
         val lines = viewModel.readApiLines()
         if (lines.isEmpty()) {
-            Toast.makeText(this, getString(uiR.string.toast_no_api_line), Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(this, getString(uiR.string.toast_no_api_line), Toast.LENGTH_SHORT).show()
             return
         }
         val current = preferences.getString(AppConstants.API_URL, "")
@@ -299,7 +309,7 @@ class SettingActivity : AppCompatActivity() {
             if (line.second != current) {
                 lifecycleScope.launch {
                     viewModel.saveApiUrl(line.second)
-                    Toast.makeText(
+                    PolarisToast.makeText(
                         this@SettingActivity,
                         getString(uiR.string.toast_cache_cleared),
                         Toast.LENGTH_SHORT
@@ -313,7 +323,7 @@ class SettingActivity : AppCompatActivity() {
     private fun showHomeApiDialog(onSelected: (String) -> Unit) {
         val sites = apiConfig.getSourceBeanList().filter { it.hide == 0 }
         if (sites.isEmpty()) {
-            Toast.makeText(this, getString(uiR.string.toast_no_available_source), Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(this, getString(uiR.string.toast_no_available_source), Toast.LENGTH_SHORT).show()
             return
         }
         val current = apiConfig.homeSourceBean
@@ -387,24 +397,6 @@ class SettingActivity : AppCompatActivity() {
     }
 
     // ==================== 播放设置 ====================
-
-    private fun showScaleDialog() {
-        val names = listOf(
-            getString(uiR.string.scale_default), "16:9", "4:3",
-            getString(uiR.string.scale_fill), getString(uiR.string.scale_original),
-            getString(uiR.string.scale_crop)
-        )
-        SelectDialog(
-            this,
-            getString(uiR.string.dia_ratio),
-            names,
-            { it },
-            1,
-            viewModel.playScale.value.coerceIn(0, names.lastIndex)
-        ) { _, pos ->
-            lifecycleScope.launch { viewModel.savePlayScale(pos) }
-        }.show()
-    }
 
     private fun showBackgroundPlayDialog() {
         val names = listOf(

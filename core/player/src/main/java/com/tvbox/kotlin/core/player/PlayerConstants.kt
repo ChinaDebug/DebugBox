@@ -35,16 +35,7 @@ object PlayerConstants {
     const val STATE_PLAYBACK_COMPLETED = 7
     const val STATE_START_ABORT = 8
 
-    // 画面缩放类型
-    const val SCREEN_SCALE_DEFAULT = 0
-    const val SCREEN_SCALE_16_9 = 1
-    const val SCREEN_SCALE_4_3 = 2
-    const val SCREEN_SCALE_MATCH_PARENT = 3
-    const val SCREEN_SCALE_ORIGINAL = 4
-    const val SCREEN_SCALE_CENTER_CROP = 5
-
     // 偏好键名（便于 AppPreferences 统一存取）
     const val KEY_PLAY_TYPE = "play_type"
     const val KEY_PLAY_RENDER = "play_render"
-    const val KEY_PLAY_SCALE = "play_scale"
 }

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.widget.Toast
+import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
@@ -33,7 +34,7 @@ object PlayerMenuHelper {
 
     /** 横竖屏切换 */
     fun switchOrientation(activity: Activity, controller: PlayerVodControlView) {
-        // 以窗口真实像素方向为准：配置宽高可能被 AutoSize 改写，
+        // 以窗口真实像素方向为准：配置宽高可能受密度折算影响，
         // 按配置判断会误判当前方向，表现为“旋转后仍停留在横屏”
         val decor = activity.window?.decorView
         val cfg = activity.resources.configuration
@@ -66,7 +67,7 @@ object PlayerMenuHelper {
         if (getExoPlayer(videoView) == null) return
         val trackInfo = buildExoAudioTracks(videoView)
         if (trackInfo.isEmpty()) {
-            Toast.makeText(context, context.getString(CoreUiR.string.vod_no_audio), Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(context, context.getString(CoreUiR.string.vod_no_audio), Toast.LENGTH_SHORT).show()
             return
         }
         val selectedIdx = trackInfo.indexOfFirst { it.selected }.takeIf { it >= 0 } ?: 0
@@ -103,7 +104,7 @@ object PlayerMenuHelper {
         if (getExoPlayer(videoView) == null) return
         val trackInfo = buildExoVideoTracks(videoView)
         if (trackInfo.isEmpty()) {
-            Toast.makeText(context, context.getString(CoreUiR.string.vod_no_video), Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(context, context.getString(CoreUiR.string.vod_no_video), Toast.LENGTH_SHORT).show()
             return
         }
         val selectedIdx = trackInfo.indexOfFirst { it.selected }.takeIf { it >= 0 } ?: 0
@@ -228,7 +229,7 @@ object PlayerMenuHelper {
                 .setOverrideForType(override)
             trackSelector.setParameters(builder.build())
         } catch (e: Throwable) {
-            Toast.makeText(videoView.context, "视轨切换失败：${e.message}", Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(videoView.context, "视轨切换失败：${e.message}", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -303,7 +304,7 @@ object PlayerMenuHelper {
             trackSelector.setParameters(builder.build())
             playKey?.let { AudioTrackMemory.saveExo(videoView.context, it, bean.renderId, bean.trackGroupId, bean.trackId) }
         } catch (e: Throwable) {
-            Toast.makeText(videoView.context, "音轨切换失败：${e.message}", Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(videoView.context, "音轨切换失败：${e.message}", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -471,7 +472,7 @@ object PlayerMenuHelper {
                 .build()
             player.trackSelectionParameters = params
         } catch (e: Throwable) {
-            Toast.makeText(videoView.context, "字幕切换失败：${e.message}", Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(videoView.context, "字幕切换失败：${e.message}", Toast.LENGTH_SHORT).show()
         }
     }
 

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Process
 import android.widget.Toast
+import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -105,7 +106,7 @@ class CleanResetDialog(
                 runCatching { roomDataManger.deleteStorageDriveAll() }
             }
             EventHub.post(RefreshEvent(RefreshEvent.TYPE_APP_REFRESH))
-            Toast.makeText(context, context.getString(uiR.string.toast_all_cleared), Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(context, context.getString(uiR.string.toast_all_cleared), Toast.LENGTH_SHORT).show()
         }
     }
 

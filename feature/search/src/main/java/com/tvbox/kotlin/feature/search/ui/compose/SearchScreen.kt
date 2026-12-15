@@ -2,6 +2,7 @@ package com.tvbox.kotlin.feature.search.ui.compose
 
 import android.content.Intent
 import android.widget.Toast
+import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -83,6 +84,9 @@ import com.tvbox.kotlin.core.design.component.PolarisBackdropState
 import com.tvbox.kotlin.core.design.component.PolarisImmersiveBackdrop
 import com.tvbox.kotlin.core.design.component.PolarisWallpaperBackdrop
 import com.tvbox.kotlin.core.design.component.PosterCard
+import com.tvbox.kotlin.core.design.component.PosterGridContentPadding
+import com.tvbox.kotlin.core.design.component.PosterGridItemPadding
+import com.tvbox.kotlin.core.design.component.PosterGridSpacing
 import com.tvbox.kotlin.core.design.component.SectionHeader
 import com.tvbox.kotlin.core.design.component.polarisGlass
 import com.tvbox.kotlin.core.design.focus.polarisFocus
@@ -153,12 +157,12 @@ fun SearchScreen(
     fun executeSearch(raw: String) {
         val word = raw.trim()
         if (word.isEmpty()) {
-            Toast.makeText(context, uiR.string.search_input, Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(context, uiR.string.search_input, Toast.LENGTH_SHORT).show()
             return
         }
         // 没有订阅/站点（无可用搜索源）时提示先添加，避免静默变成“暂无搜索结果”
         if (apiConfig.getSourceBeanList().none { it.isSearchable() }) {
-            Toast.makeText(context, uiR.string.search_site, Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(context, uiR.string.search_site, Toast.LENGTH_SHORT).show()
             return
         }
         if (viewModel.isFastSearchMode()) {
@@ -259,7 +263,7 @@ fun SearchScreen(
 
     LaunchedEffect(Unit) {
         viewModel.error.collect { msg ->
-            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(context, msg, Toast.LENGTH_SHORT).show()
             // 搜索异常时恢复提示区，避免界面空白
             tipsVisible = true
         }
@@ -285,8 +289,13 @@ fun SearchScreen(
         },
     ) {
         if (compact) {
-            Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            // 横向不再整体内缩：结果网格与首页共用同一套列宽规格，卡片尺寸才能完全一致；
+            // 输入框与操作按钮各自补 16dp 横向留白，保持原有视觉边距
+            Column(Modifier.fillMaxSize().padding(vertical = 8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                ) {
                     SearchInputRow(
                         input = input,
                         onInputChange = { input = it },
@@ -296,15 +305,17 @@ fun SearchScreen(
                     )
                 }
                 Spacer(Modifier.height(8.dp))
-                SearchActionRow(
-                    onSearch = { executeSearch(input.text) },
-                    onClear = {
-                        input = TextFieldValue("")
-                        viewModel.cancelSearch()
-                        viewModel.restoreHotWords()
-                    },
-                    compact = true,
-                )
+                Box(Modifier.padding(horizontal = 16.dp)) {
+                    SearchActionRow(
+                        onSearch = { executeSearch(input.text) },
+                        onClear = {
+                            input = TextFieldValue("")
+                            viewModel.cancelSearch()
+                            viewModel.restoreHotWords()
+                        },
+                        compact = true,
+                    )
+                }
                 Spacer(Modifier.height(10.dp))
                 ResultPanel(
                     state = searchState,
@@ -763,7 +774,8 @@ private fun HistoryTips(
     onHotClick: (String) -> Unit,
     onClearHistory: () -> Unit,
 ) {
-    Column(Modifier.fillMaxSize()) {
+    // 竖屏结果网格已改为整宽铺排，提示区自行补回左右留白；横屏外层已有 20dp 边距
+    Column(Modifier.fillMaxSize().padding(horizontal = if (compact) 10.dp else 0.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -846,15 +858,16 @@ private fun ResultGrid(
 ) {
     val compact = LocalWindowSize.current == PolarisWindowSize.Compact
     // 卡片保持固定尺寸：横屏 4 列、竖屏 3 列；不做按宽度增列，否则卡片会被压小
-    // 与首页/收藏/历史统一列数规则：竖屏 4 列、横屏 5 列
+    // 与首页/收藏/历史同一断点规则：竖屏 3 列、横屏 5 列（搜索卡片偏小，横屏比首页少一列）
     val span = if (listMode) 1 else when (LocalWindowSize.current) {
         PolarisWindowSize.Compact -> 3
         else -> 5
     }
     LazyVerticalGrid(
         columns = GridCells.Fixed(span),
-        contentPadding = PaddingValues(start = 12.dp, top = 16.dp, end = 12.dp, bottom = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        // 与首页/历史/收藏共用同一套网格规格，卡片宽度完全一致
+        contentPadding = PosterGridContentPadding,
+        horizontalArrangement = Arrangement.spacedBy(PosterGridSpacing),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
@@ -866,14 +879,16 @@ private fun ResultGrid(
             if (listMode) {
                 SearchListRow(video, siteName, onClick = { onClick(video) })
             } else {
-                PosterCard(
-                    title = video.name.orEmpty(),
-                    imageUrl = video.pic,
-                    subtitle = video.note,
-                    badge = siteName.ifBlank { null },
-                    onClick = { onClick(video) },
-                    onLongClick = { onClick(video) },
-                )
+                Box(Modifier.padding(horizontal = PosterGridItemPadding)) {
+                    PosterCard(
+                        title = video.name.orEmpty(),
+                        imageUrl = video.pic,
+                        subtitle = video.note,
+                        badge = siteName.ifBlank { null },
+                        onClick = { onClick(video) },
+                        onLongClick = { onClick(video) },
+                    )
+                }
             }
         }
     }

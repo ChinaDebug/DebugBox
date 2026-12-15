@@ -7,7 +7,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.ActivityInfo
-import android.content.res.Configuration
 import android.content.Intent
 import android.graphics.drawable.Icon
 import android.os.Build
@@ -17,6 +16,7 @@ import android.util.TypedValue
 import android.view.KeyEvent
 import android.view.ViewGroup
 import android.widget.Toast
+import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -25,8 +25,10 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.fragment.app.FragmentContainerView
 import androidx.lifecycle.Lifecycle
@@ -96,7 +98,6 @@ class DetailActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         applyThemePreference()
         super.onCreate(savedInstanceState)
-        normalizeMmScale()
         enableEdgeToEdge()
         val accent = resolveAccentColor()
 
@@ -129,10 +130,19 @@ class DetailActivity : AppCompatActivity() {
                     }
 
                     LaunchedEffect(fullScreenState.value) {
-                        playFragment?.setFullscreenMode(fullScreenState.value)
-                        // 小窗用纹理渲染层才能裁出平滑圆角，全屏切回 SurfaceView
-                        playFragment?.setPreviewWindow(!fullScreenState.value)
-                        if (fullScreenState.value) playFragment?.vodController?.hideBottom()
+                        val full = fullScreenState.value
+                        playFragment?.setFullscreenMode(full)
+                        if (full) {
+                            playFragment?.vodController?.hideBottom()
+                            // 等宿主完成全屏布局后再从纹理层切回 SurfaceView：
+                            // 新 SurfaceView 若在小窗尺寸下创建、随后又被放大，
+                            // 首帧不会上屏，表现为进入全屏后黑屏直到任意操作触发重绘
+                            withFrameNanos { }
+                            playFragment?.setPreviewWindow(false)
+                        } else {
+                            // 小窗用纹理渲染层才能裁出平滑圆角
+                            playFragment?.setPreviewWindow(true)
+                        }
                     }
 
                     DetailScreen(
@@ -168,34 +178,7 @@ class DetailActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        normalizeMmScale()
         viewModel.syncEpisodeFromHistory()
-    }
-
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        // 旋转后系统会把 xdpi 重置为物理值，导致 mm 弹窗/面板在竖屏下巨大化；恢复设计基准
-        normalizeMmScale()
-    }
-
-    /**
-     * 统一 mm 资源缩放基准（与 AutoSize MM 换算一致）。
-     * 全屏旋转后系统会把 xdpi 还原成物理值，View 弹窗/播放面板会突然巨大化；
-     * 固定值又会在高密度或宽屏设备上让弹窗过小。
-     * 这里按当前窗口宽度换算：竖屏以 720mm 为设计宽、横屏以 1280mm 为设计宽，
-     * 保证 mm 控件始终占据固定的屏幕比例。
-     */
-    private fun normalizeMmScale() {
-        val dm = resources.displayMetrics
-        val width = dm.widthPixels
-        val height = dm.heightPixels
-        if (width <= 0 || height <= 0) return
-        val designWidth = if (width >= height) 1280f else 720f
-        val target = 25.4f * width / designWidth
-        if (dm.xdpi != target) {
-            dm.xdpi = target
-            dm.ydpi = target
-        }
     }
 
     override fun onStop() {
@@ -251,6 +234,12 @@ class DetailActivity : AppCompatActivity() {
         val fragment = playFragment ?: return
         // 全屏播放时必须允许播放器子控件获取遥控焦点；小窗预览则屏蔽，避免抢占详情页按钮焦点
         val fullScreen = fullScreenState.value
+        // 圆角半径必须用 Compose 侧（已按设计基准折算）的密度换算：
+        // 直接用 resources.displayMetrics.density 会得到更大的半径，与 Compose clip 形成
+        // 两条错位且半径不一致的圆弧（深色背景下尤其明显）
+        val cornerRadius = with(androidx.compose.ui.platform.LocalDensity.current) {
+            PREVIEW_CORNER_DP.dp.toPx()
+        }
         AndroidView(
             modifier = modifier,
             factory = { context ->
@@ -265,12 +254,7 @@ class DetailActivity : AppCompatActivity() {
                     descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                     // 小窗圆角在 View 层再裁一次：纹理层受 outline 裁剪后边缘抗锯齿更平滑，
                     // 避免仅靠 Compose clip 时画面右下角出现锯齿与 1px 黑边
-                    outlineProvider = object : android.view.ViewOutlineProvider() {
-                        override fun getOutline(v: android.view.View, outline: android.graphics.Outline) {
-                            val r = 12f * v.resources.displayMetrics.density
-                            outline.setRoundRect(0, 0, v.width, v.height, r)
-                        }
-                    }
+                    outlineProvider = PreviewOutlineProvider(cornerRadius)
                     post {
                         if (isFinishing || isDestroyed) return@post
                         val fm = supportFragmentManager
@@ -281,6 +265,12 @@ class DetailActivity : AppCompatActivity() {
                 }
             },
             update = { host ->
+                // 旋转/全屏切换后密度会变化，同步刷新 outline 半径并重算裁剪区域
+                val provider = host.outlineProvider as? PreviewOutlineProvider
+                if (provider != null && provider.radius != cornerRadius) {
+                    provider.radius = cornerRadius
+                    host.invalidateOutline()
+                }
                 // 小窗：View 层圆角裁剪；全屏：关闭裁剪避免四角被切
                 host.clipToOutline = !fullScreen
                 // 全屏：允许播放器控制层获取焦点；小窗：继续屏蔽，保持详情页导航不被抢占
@@ -291,6 +281,13 @@ class DetailActivity : AppCompatActivity() {
                 }
             },
         )
+    }
+
+    /** 可动态调整半径的圆角 outline，供预览宿主在小窗/旋转后刷新 */
+    private class PreviewOutlineProvider(var radius: Float) : android.view.ViewOutlineProvider() {
+        override fun getOutline(view: android.view.View, outline: android.graphics.Outline) {
+            outline.setRoundRect(0, 0, view.width, view.height, radius)
+        }
     }
 
     private fun handleBack() {
@@ -340,13 +337,15 @@ class DetailActivity : AppCompatActivity() {
     private fun exitFullscreenOrientation() {
         playFragment?.vodController?.setOrientationButtonForced(false)
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        window.decorView.post { normalizeMmScale() }
     }
 
     private fun selectEpisode(index: Int) {
         if (isFastClick()) return
         val info = viewModel.vodInfo.value ?: return
+        // 仅点击"当前正在预览播放的那一集"才进入全屏；点击其它集必须切集，
+        // 否则预览态下任意选集都会被当成全屏入口
         if (showPreview && !fullScreenState.value && isPreviewPlaying &&
+            index == previewPlayIndex &&
             info.playFlag == previewPlayingFlag &&
             info.getplayIndex() == previewPlayIndex && playSuccess
         ) {
@@ -495,7 +494,7 @@ class DetailActivity : AppCompatActivity() {
         info?.replace(Regex("<.*?>"), "")?.replace(Regex("\\s"), "") ?: ""
 
     private fun showToast(message: String) {
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+        PolarisToast.makeText(this, message, Toast.LENGTH_SHORT).show()
     }
 
     private fun isFastClick(): Boolean {
@@ -572,6 +571,9 @@ class DetailActivity : AppCompatActivity() {
     }
 
     companion object {
+        /** 预览小窗圆角（dp），必须与 DetailScreen 的 clip 半径保持一致 */
+        private const val PREVIEW_CORNER_DP = 12
+
         private const val EXTRA_VOD_ID = "vodId"
         private const val EXTRA_LEGACY_ID = "id"
         private const val EXTRA_SOURCE_KEY = "sourceKey"

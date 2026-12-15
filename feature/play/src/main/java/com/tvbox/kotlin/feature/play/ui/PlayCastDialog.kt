@@ -37,6 +37,7 @@ import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.server.cast.model.CastDevice
 import com.tvbox.kotlin.core.ui.R as uiR
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisComposeDialog
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogActions
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogButton
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogCard
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
@@ -55,7 +56,6 @@ class PlayCastDialog(
 
     var onDeviceSelected: ((CastDevice) -> Unit)? = null
     var refreshCallback: (() -> Unit)? = null
-    var cancelCallback: (() -> Unit)? = null
 
     init {
         setDialogContent { close ->
@@ -115,21 +115,11 @@ class PlayCastDialog(
                     }
                 }
                 Spacer(Modifier.height(polarisVs(20)))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(polarisVs(10)),
-                ) {
+                PolarisDialogActions {
                     PolarisDialogButton(
                         text = stringResource(uiR.string.cast_refresh),
                         modifier = Modifier.weight(1f),
                     ) { refreshCallback?.invoke() }
-                    PolarisDialogButton(
-                        text = stringResource(uiR.string.cast_cancel),
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        cancelCallback?.invoke()
-                        close()
-                    }
                 }
             }
         }

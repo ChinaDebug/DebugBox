@@ -2,6 +2,7 @@ package com.tvbox.kotlin.feature.play.ui
 
 import android.content.res.Configuration
 import android.widget.Toast
+import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import com.tvbox.kotlin.core.common.bean.ParseBean
 import com.tvbox.kotlin.core.ui.R as uiR
 
@@ -79,7 +80,7 @@ class ControllerListenerDelegate(
         if (url.isNullOrEmpty()) {
             // 边界提示检测正倒序
             val reverse = host.viewModel.vodInfo.value?.reverseSort == true
-            Toast.makeText(
+            PolarisToast.makeText(
                 host.context,
                 if (reverse) host.context.getString(uiR.string.ep_bound_reverse_first) else host.context.getString(uiR.string.ep_bound_asc_last),
                 Toast.LENGTH_SHORT
@@ -96,7 +97,7 @@ class ControllerListenerDelegate(
         if (url.isNullOrEmpty()) {
             // 边界提示检测正倒序
             val reverse = host.viewModel.vodInfo.value?.reverseSort == true
-            Toast.makeText(
+            PolarisToast.makeText(
                 host.context,
                 if (reverse) host.context.getString(uiR.string.ep_bound_reverse_last) else host.context.getString(uiR.string.ep_bound_asc_first),
                 Toast.LENGTH_SHORT
@@ -136,11 +137,6 @@ class ControllerListenerDelegate(
         onScreenLongPressSpeedRelease?.invoke()
     }
 
-    override fun onScaleClick() {
-        // 缩放模式显示在按钮文本上，无需额外提示
-        host.viewModel.cycleScale()
-    }
-
     override fun onPlayerClick() {
         menuController.showPlayerSelectDialog()
     }
@@ -151,10 +147,6 @@ class ControllerListenerDelegate(
 
     override fun onDanmuClick() {
         danmuController.showDanmuSettingDialog()
-    }
-
-    override fun onQualityClick() {
-        QualitySettingDialog(host.context, host).show()
     }
 
     /** 打开右侧设置面板：面板打开期间暂停控制栏自动隐藏，关闭后恢复 */
@@ -223,7 +215,7 @@ class ControllerListenerDelegate(
         danmuController.loadDanmuWhenPlaying(showToast = false)
         // 解析来源提示：仅真正播放成功后提示，播放失败不提示（避免误报）
         session.consumeParseSource()?.let {
-            Toast.makeText(host.context, host.context.getString(uiR.string.play_parse_from_fmt, it), Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(host.context, host.context.getString(uiR.string.play_parse_from_fmt, it), Toast.LENGTH_SHORT).show()
         }
         // Fragment 通知详情页播放成功
         playSuccessListener?.invoke(true)

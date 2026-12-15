@@ -58,6 +58,9 @@ import com.tvbox.kotlin.core.design.component.PolarisBackdropState
 import com.tvbox.kotlin.core.design.component.PolarisImmersiveBackdrop
 import com.tvbox.kotlin.core.design.component.PolarisWallpaperBackdrop
 import com.tvbox.kotlin.core.design.component.PosterCard
+import com.tvbox.kotlin.core.design.component.PosterGridContentPadding
+import com.tvbox.kotlin.core.design.component.PosterGridItemPadding
+import com.tvbox.kotlin.core.design.component.PosterGridSpacing
 import com.tvbox.kotlin.core.design.component.polarisGlass
 import com.tvbox.kotlin.core.design.focus.PolarisPageInitialFocus
 import com.tvbox.kotlin.core.design.focus.polarisFocus
@@ -65,10 +68,12 @@ import com.tvbox.kotlin.core.design.icon.PolarisIcons
 import com.tvbox.kotlin.core.design.scaffold.PolarisScaffold
 import com.tvbox.kotlin.core.design.window.LocalWindowSize
 import com.tvbox.kotlin.core.design.window.PolarisWindowSize
+import com.tvbox.kotlin.core.design.window.ProvideWindowSize
 import com.tvbox.kotlin.core.spider.ApiConfig
 import com.tvbox.kotlin.core.ui.AppNavigator
 import com.tvbox.kotlin.core.ui.R as uiR
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisDialogBorder
+import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
 import com.tvbox.kotlin.feature.search.ui.SearchProgress
 import com.tvbox.kotlin.feature.search.ui.SearchState
 import com.tvbox.kotlin.feature.search.ui.SearchViewModel
@@ -174,11 +179,12 @@ fun FastSearchScreen(
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(horizontal = if (compact) 14.dp else 20.dp, vertical = 12.dp),
+                // 竖屏网格不再额外缩进（与竖屏首页一致），缩进交给顶部信息区；横屏取首页内容区留白
+                .padding(horizontal = if (compact) 0.dp else 20.dp, vertical = 12.dp),
         ) {
             if (compact) {
                 // 竖屏：搜索完成后隐藏状态卡；当前词 + 推荐分词 + 站点筛选弹窗
-                Column(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
                     val isFinished = progress.total > 0 &&
                         progress.finished >= progress.total && !progress.sorting
                     if (!isFinished) {
@@ -332,6 +338,8 @@ fun FastSearchScreen(
             onDismissRequest = { showSiteDialog = false },
             properties = DialogProperties(usePlatformDefaultWidth = false),
         ) {
+            // Dialog 是独立窗口，需包一层 ProvideWindowSize 才会继承页面的设计基准
+            ProvideWindowSize {
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = Color.Transparent,
@@ -344,8 +352,8 @@ fun FastSearchScreen(
             ) {
                 Column(
                     Modifier
-                        .fillMaxWidth(0.86f)
-                        .widthIn(max = 520.dp)
+                        // 宽度与其它弹窗同一条 vs 基准（720 设计稿折算），横屏约 44% 屏宽
+                        .width(polarisVs(560))
                         .padding(16.dp),
                 ) {
                     Text(
@@ -375,15 +383,9 @@ fun FastSearchScreen(
                     }
                 }
             }
+            }
         }
     }
-}
-
-/** 源过滤标签：全选显示“全部(数量)”，单源显示“名称(数量)” */
-@Composable
-private fun siteLabel(entry: SiteEntry): String {
-    val name = if (entry.key == null) stringResource(uiR.string.fs_show_all) else entry.name
-    return "$name (${entry.count})"
 }
 
 /** 聚合结果网格：文字列表单列，缩略图按断点分列 */
@@ -396,7 +398,7 @@ private fun FastResultGrid(
     listMode: Boolean,
     onDetail: (Movie.Video) -> Unit,
 ) {
-    // 与首页/收藏/历史统一列数规则：竖屏 4 列、横屏 5 列
+    // 与首页/收藏/历史同一断点规则：竖屏 3 列、横屏 5 列（搜索卡片偏小，横屏比首页少一列）
     val span = if (listMode) {
         1
     } else {
@@ -409,8 +411,9 @@ private fun FastResultGrid(
         when {
             results.isNotEmpty() -> LazyVerticalGrid(
                 columns = GridCells.Fixed(span),
-                contentPadding = PaddingValues(start = 12.dp, top = 16.dp, end = 12.dp, bottom = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                // 与首页/历史/收藏共用同一套网格规格，卡片宽度完全一致
+                contentPadding = PosterGridContentPadding,
+                horizontalArrangement = Arrangement.spacedBy(PosterGridSpacing),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
@@ -426,14 +429,16 @@ private fun FastResultGrid(
                             onClick = { onDetail(video) },
                         )
                     } else {
-                        PosterCard(
-                            title = video.name.orEmpty(),
-                            imageUrl = video.pic,
-                            subtitle = video.note,
-                            badge = siteName.ifBlank { null },
-                            onClick = { onDetail(video) },
-                            onLongClick = { onDetail(video) },
-                        )
+                        Box(Modifier.padding(horizontal = PosterGridItemPadding)) {
+                            PosterCard(
+                                title = video.name.orEmpty(),
+                                imageUrl = video.pic,
+                                subtitle = video.note,
+                                badge = siteName.ifBlank { null },
+                                onClick = { onDetail(video) },
+                                onLongClick = { onDetail(video) },
+                            )
+                        }
                     }
                 }
             }

@@ -1,6 +1,6 @@
 # Box-Kotlin
 
-基于 Kotlin 的 Android TV / 手机影视聚合客户端，采用多模块 MVVM + Jetpack Compose 架构，支持订阅配置、爬虫（Jar/JS/Py）、直播与回看、弹幕、投屏、网盘与 ISO 原盘播放。
+基于 Kotlin 的 Android TV / 平板 / 手机影视聚合客户端，采用多模块 MVVM + Jetpack Compose 架构，支持订阅配置、爬虫（Jar/JS/Py）、直播与回看、弹幕、投屏、网盘与 ISO 原盘播放。
 
 - 源码包名：`com.tvbox.kotlin`
 - 应用 ID：`com.tvbox.kotlin.debug`（开发构建沿用 debug 后缀）
@@ -39,7 +39,14 @@
 - Compose 设计系统（`core/design`），明暗模式、种子色与 HSL 动态配色，主题即时生效。
 - 壁纸背景、壁纸模糊、玻璃质感弹窗，横竖屏分别适配。
 - 遥控器全场景焦点管理，支持 TV 遥控与触摸双交互。
-- 界面尺寸按断点与屏幕宽高比例自适应，兼容 4:3、16:9、21:9 等比例设备。
+- 尺寸采用「标准 dp + 设计基准」：Compose 侧 `ProvideWindowSize`（横屏 1280dp、竖屏 420dp 设计宽），View 侧 `PolarisMetrics` 换算，不依赖 mm/xdpi 等物理单位。
+- 兼容 4:3、16:9、21:9 等屏幕比例。
+
+### 三端适配
+- **TV**：横屏 1280dp 设计宽，遥控方向键 + 确认键全场景焦点（自研 `polarisFocus`，同时支持触摸），隐藏系统状态栏/导航栏，无挖孔屏预留。
+- **平板**：横屏按 1280dp、竖屏按 420dp 折算密度，断点覆盖 Compact/Medium/Expanded；挖孔屏仅左右短边预留避让。
+- **手机**：竖屏 420dp 设计宽并避让底部导航栏，横屏切换为 TV 式布局并隐藏状态栏；播放器支持 PiP、横竖屏切换与长按倍速。
+- Android 16（targetSdk 36）大屏默认忽略方向锁定，Manifest 已声明 `android.window.PROPERTY_COMPAT_ALLOW_ORIENTATION_OVERRIDE`。
 
 ### 网络与存储
 - 浏览器 UA 优先，401/403/406 时回退 okhttp UA。
@@ -48,7 +55,7 @@
 
 ## 技术栈
 
-Kotlin、Coroutines、Hilt、OkHttp、XStream、Room 3、Jetpack Compose Material3、Media3 ExoPlayer、Coil 3、QuickJS（JS 爬虫）、Pyramid（Python 爬虫）、Sardine（WebDAV）、cling（DLNA）、FFmpeg（自编译 JNI）。
+Kotlin、Coroutines、Hilt、OkHttp、XStream、Room 3、Jetpack Compose Material3、Media3 ExoPlayer、Coil 3、QuickJS（JS 爬虫）、Pyramid（Python 爬虫）、Sardine（WebDAV）、cling（DLNA）、FFmpeg（NDK r27+ 自编译 JNI）、DanmakuFlameMaster（弹幕渲染）、zxing（二维码）。UI 已全量 Compose，仅播放宿主（`MyVideoView`、`DanmakuView`、`SimpleSubtitleView`、播放/直播控制层 View 容器）保留平台 View。
 
 
 ## 项目结构
@@ -59,7 +66,7 @@ engine/quickjs          JS 爬虫运行时
 engine/pyramid          Python 爬虫运行时
 core/common             通用数据模型、工具、偏好设置
 core/design             Compose 设计系统（主题、图标、焦点、玻璃组件、骨架屏）
-core/ui                 通用 UI 组件与 Compose 弹窗宿主
+core/ui                 通用 View 组件（播放宿主/音频波形）、Compose 弹窗宿主、PolarisMetrics 尺寸换算、PolarisToast 提示
 core/network            网络封装（OkHttp、DoH、TLS 兼容、Hosts 映射）
 core/data               数据持久化（Room / 配置快照）
 core/spider             订阅配置解析与爬虫调度

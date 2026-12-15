@@ -3,14 +3,12 @@
     <string name="app_name">TVBox</string>
     <string name="app_home">首页</string>
     <string name="app_source"></string>
-    <string name="dialog_cancel">取消</string>
     <string name="dialog_confirm">确定</string>
 
     // Home Page //
     <string name="hm_ok">加载成功</string>
     <string name="hm_notok">加载失败</string>
     <string name="hm_retry">重试</string>
-    <string name="hm_cancel">取消</string>
     <string name="hm_exit">再按一次返回键退出应用</string>
     <string name="hm_exit_live">再按一次返回键退出直播</string>
     <string name="hm_date1">M月dd日</string>
@@ -85,7 +83,6 @@
     <string name="toast_cast_name_saved">设备名已保存</string>
     <string name="mn_play_type">内核</string>
     <string name="mn_search">搜索展示</string>
-    <string name="mn_ratio">画面缩放</string>
     <string name="mn_bgplay">后台</string>
     <string name="mn_preview">详情页</string>
     <string name="mn_render">渲染方式</string>
@@ -127,7 +124,6 @@
     <string name="dia_history_epg">EPG历史列表</string>
     <string name="dia_player">请选择默认内核</string>
     <string name="dia_search">请选择搜索视图</string>
-    <string name="dia_ratio">请选择默认画面缩放</string>
     <string name="dia_render">请选择默认渲染方式</string>
     <string name="screen_display_net_speed">网速显示</string>
     <string name="screen_display_seek_time">进度时间</string>
@@ -153,12 +149,8 @@
     <string name="lang_en">英文</string>
     <string name="search_view_text">文字列表</string>
     <string name="search_view_thumb">缩略图</string>
-    <string name="scale_default">默认</string>
     <string name="scale_16_9">16:9</string>
     <string name="scale_4_3">4:3</string>
-    <string name="scale_fill">填充</string>
-    <string name="scale_original">原始</string>
-    <string name="scale_crop">裁剪</string>
     <string name="bgplay_off">关闭</string>
     <string name="bgplay_on">开启</string>
     <string name="bgplay_pip">画中画</string>
@@ -270,6 +262,9 @@
     <string name="picture_shadow">阴影提升</string>
     <string name="picture_reset_default">恢复默认</string>
     <string name="quality_status_off">未开启</string>
+    <string name="quality_enable_first">请先开启画质增强</string>
+    <string name="quality_high_res_desc">当前视频为 4K 及以上分辨率，为保证播放流畅，画面增强与调节已自动关闭</string>
+    <string name="quality_picture_desc">画面预设只调整色彩与锐度，开销很低，可随时切换比对。Anime4K 超分需硬解，对低分辨率片源提升明显，但会额外占用 GPU，高码率片源可能掉帧；4K 及以上片源将自动关闭画面处理。</string>
     <string name="quality_status_building">着色器编译中…</string>
     <string name="quality_status_effective">已生效 · %1$d 个着色器</string>
     <string name="quality_status_waiting">已构建，等待画面刷新</string>
@@ -370,7 +365,6 @@
     <string name="cast_no_devices">未找到可用设备</string>
     <string name="cast_scan_error">搜索失败，请检查网络</string>
     <string name="cast_refresh">刷新</string>
-    <string name="cast_cancel">取消</string>
     <string name="cast_success">投屏成功</string>
     <string name="cast_failed">投屏失败</string>
     <string name="cast_connecting">正在连接...</string>
@@ -382,7 +376,6 @@
     <string name="push_no_devices">未找到可用设备</string>
     <string name="push_scan_error">搜索失败，请检查网络</string>
     <string name="push_refresh">刷新</string>
-    <string name="push_cancel">取消</string>
     <string name="push_success">推送成功</string>
     <string name="push_failed">推送失败</string>
     <string name="push_history">推送历史</string>
@@ -495,15 +488,10 @@
     <string name="toast_channel_not_found">未找到频道 %1$s</string>
     <string name="toast_fav_added">已加入收藏</string>
     <string name="live_menu_line">线路选择</string>
-    <string name="live_menu_ratio">画面比例</string>
     <string name="live_menu_timeout">超时换源</string>
     <string name="live_menu_pref">偏好设置</string>
     <string name="live_menu_addr">直播地址</string>
     <string name="live_menu_exit">退出直播</string>
-    <string name="live_scale_default">默认</string>
-    <string name="live_scale_fill">填充</string>
-    <string name="live_scale_original">原始</string>
-    <string name="live_scale_crop">裁剪</string>
     <string name="live_timeout_off">关</string>
     <string name="live_pref_show_time">显示时间</string>
     <string name="live_pref_show_speed">显示网速</string>

@@ -2,6 +2,7 @@ package com.tvbox.kotlin.feature.setting.ui.dialog
 
 import android.content.Context
 import android.widget.Toast
+import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,7 +34,7 @@ import com.tvbox.kotlin.core.common.util.AppPreferences
 import com.tvbox.kotlin.core.common.util.HawkListHelper
 import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.ui.R as uiR
-import com.tvbox.kotlin.core.ui.dialog.TipDialog
+import com.tvbox.kotlin.core.ui.dialog.ConfirmClearDialog
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisComposeDialog
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogCard
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogOption
@@ -140,7 +141,7 @@ class ApiHistoryDialog(
     /** 删除入口：在用地址禁止删除；多仓源先二次确认；其余直接删除 */
     private fun handleDelete(value: String) {
         if (isProtected(value)) {
-            Toast.makeText(
+            PolarisToast.makeText(
                 context,
                 context.getString(uiR.string.toast_cannot_delete_current_source),
                 Toast.LENGTH_SHORT,
@@ -148,17 +149,10 @@ class ApiHistoryDialog(
             return
         }
         if (key == AppConstants.API_HISTORY && ApiLineStore.containsSource(appPreferences, value)) {
-            TipDialog(
-                context,
-                context.getString(uiR.string.confirm_delete_api_line),
-                context.getString(uiR.string.dialog_confirm),
-                context.getString(uiR.string.dialog_cancel),
-                object : TipDialog.OnListener {
-                    override fun left() = doDelete(value)
-                    override fun right() = Unit
-                    override fun cancel() = Unit
-                },
-            ).show()
+            ConfirmClearDialog(context)
+                .title(context.getString(uiR.string.confirm_delete_api_line))
+                .onConfirm { doDelete(value) }
+                .show()
         } else {
             doDelete(value)
         }

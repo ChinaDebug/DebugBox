@@ -3,6 +3,7 @@ package com.tvbox.kotlin.feature.play.ui
 import android.os.SystemClock
 import android.view.View
 import android.widget.Toast
+import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import com.tvbox.kotlin.core.common.AppConstants
 import com.tvbox.kotlin.core.common.util.AppPreferencesHolder
 import com.tvbox.kotlin.core.ui.dialog.DanmuSettingDialog
@@ -226,7 +227,7 @@ class DanmuController(private val host: PlayHost) {
         // 显示视图等待加载，不遮挡视频
         view.visibility = View.VISIBLE
         if (showToast) {
-            Toast.makeText(host.context, host.context.getString(uiR.string.danmu_loading_hint), Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(host.context, host.context.getString(uiR.string.danmu_loading_hint), Toast.LENGTH_SHORT).show()
         }
         danmuLoadJob = host.scope.launch {
             try {
@@ -300,7 +301,7 @@ class DanmuController(private val host: PlayHost) {
         if (source == lastFailureSource && now - lastFailureToastAt < FAILURE_TOAST_INTERVAL_MS) return
         lastFailureSource = source
         lastFailureToastAt = now
-        Toast.makeText(host.context, host.context.getString(resId), duration).show()
+        PolarisToast.makeText(host.context, host.context.getString(resId), duration).show()
     }
 
     /** 打开弹幕设置弹窗；在线搜索使用内置弹幕库，不依赖源 jar */
@@ -388,7 +389,7 @@ class DanmuController(private val host: PlayHost) {
                 it.hide()
                 it.visibility = View.GONE
             }
-            Toast.makeText(
+            PolarisToast.makeText(
                 host.context,
                 host.context.getString(uiR.string.danmu_no_source),
                 Toast.LENGTH_SHORT

@@ -41,13 +41,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -63,9 +66,11 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -74,6 +79,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tvbox.kotlin.core.common.AppConstants
 import com.tvbox.kotlin.core.common.util.AppPreferences
+import com.tvbox.kotlin.core.common.util.FileUtils
 import com.tvbox.kotlin.core.common.util.HistoryHelper
 import com.tvbox.kotlin.core.data.VideoUpdateChecker
 import com.tvbox.kotlin.core.design.component.PolarisActionButton
@@ -100,10 +106,17 @@ import com.tvbox.kotlin.core.design.theme.PolarisThemeState
 import com.tvbox.kotlin.core.design.theme.PolarisThemeStore
 import com.tvbox.kotlin.core.design.window.LocalWindowSize
 import com.tvbox.kotlin.core.design.window.PolarisWindowSize
+import com.tvbox.kotlin.core.design.window.ProvideWindowSize
 import com.tvbox.kotlin.core.spider.ApiConfig
 import com.tvbox.kotlin.core.ui.R as uiR
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisDialogBorder
+import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
 import com.tvbox.kotlin.feature.setting.ui.SettingViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.Locale
 
 /** 设置页四个分类，与右侧内容页一一对应 */
 private enum class SettingCategory(val titleRes: Int) {
@@ -128,7 +141,6 @@ class SettingActions(
     val toggleFastSearch: () -> Unit = {},
     val pickDetailMode: () -> Unit = {},
     val toggleHomeDefaultShow: () -> Unit = {},
-    val pickScale: () -> Unit = {},
     val pickBackgroundPlay: () -> Unit = {},
     val openDanmu: () -> Unit = {},
     val toggleVideoPurify: () -> Unit = {},
@@ -144,7 +156,7 @@ class SettingActions(
     val openCast: (onChanged: () -> Unit) -> Unit = {},
     val pickDns: () -> Unit = {},
     val openBackup: () -> Unit = {},
-    val openCleanCache: () -> Unit = {},
+    val openCleanCache: (onDone: () -> Unit) -> Unit = {},
     val openReset: () -> Unit = {},
     val openAbout: () -> Unit = {},
 )
@@ -175,7 +187,6 @@ fun SettingScreen(
     val searchView by viewModel.searchView.collectAsStateWithLifecycle()
     val fastSearch by viewModel.fastSearch.collectAsStateWithLifecycle()
     val homeDefaultShow by viewModel.homeDefaultShow.collectAsStateWithLifecycle()
-    val playScale by viewModel.playScale.collectAsStateWithLifecycle()
     val backgroundPlayType by viewModel.backgroundPlayType.collectAsStateWithLifecycle()
     val videoPurify by viewModel.videoPurify.collectAsStateWithLifecycle()
     val updateEnable by viewModel.updateCheckEnable.collectAsStateWithLifecycle()
@@ -196,17 +207,25 @@ fun SettingScreen(
     var castEnabled by remember {
         mutableStateOf(preferences.getBoolean(AppConstants.CAST_ENABLE, true))
     }
+    // 缓存占用体积：与清理动作保持同一批目录，进入页面异步统计，清理完成后重新统计
+    val cacheDirs = remember(context) {
+        listOfNotNull(
+            context.cacheDir,
+            context.externalCacheDir,
+            File(context.filesDir, "csp"),
+            File(context.filesDir, "jar"),
+            File(context.filesDir, "py_plugins"),
+        )
+    }
+    val cacheMeter: suspend () -> Long = {
+        withContext(Dispatchers.IO) { cacheDirs.sumOf { FileUtils.sizeOf(it) } }
+    }
+    var cacheSizeBytes by remember { mutableLongStateOf(-1L) }
+    val cacheScope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { cacheSizeBytes = cacheMeter() }
 
     val onValue = stringResource(uiR.string.state_on)
     val offValue = stringResource(uiR.string.state_off)
-    val scaleNames = listOf(
-        stringResource(uiR.string.scale_default),
-        "16:9",
-        "4:3",
-        stringResource(uiR.string.scale_fill),
-        stringResource(uiR.string.scale_original),
-        stringResource(uiR.string.scale_crop),
-    )
     val bgPlayNames = listOf(
         stringResource(uiR.string.bgplay_off),
         stringResource(uiR.string.bgplay_on),
@@ -419,11 +438,6 @@ fun SettingScreen(
 
                         SettingCategory.Play -> {
                             SettingRow(
-                                label = stringResource(uiR.string.mn_ratio),
-                                value = scaleNames[playScale.coerceIn(0, scaleNames.lastIndex)],
-                                onClick = actions.pickScale,
-                            )
-                            SettingRow(
                                 label = stringResource(uiR.string.mn_bgplay),
                                 value = bgPlayNames[backgroundPlayType.coerceIn(0, bgPlayNames.lastIndex)],
                                 onClick = actions.pickBackgroundPlay,
@@ -507,16 +521,21 @@ fun SettingScreen(
                                 onClick = actions.pickDns,
                             )
                             SettingRow(
-                                label = stringResource(uiR.string.clean_cache),
-                                onClick = actions.openCleanCache,
-                            )
-                            SettingRow(
                                 label = stringResource(uiR.string.mn_backup),
                                 onClick = actions.openBackup,
                             )
                             SettingRow(
                                 label = stringResource(uiR.string.mn_reset),
                                 onClick = actions.openReset,
+                            )
+                            SettingRow(
+                                label = stringResource(uiR.string.clean_cache),
+                                value = formatCacheSize(cacheSizeBytes),
+                                onClick = {
+                                    actions.openCleanCache {
+                                        cacheScope.launch { cacheSizeBytes = cacheMeter() }
+                                    }
+                                },
                             )
                             SettingRow(
                                 label = stringResource(uiR.string.mn_about),
@@ -692,6 +711,13 @@ private fun CategoryItem(
     }
 }
 
+/** 缓存体积统一按 MB 显示，保留一位小数；尚未统计完成时显示占位符 */
+private fun formatCacheSize(bytes: Long): String {
+    if (bytes < 0) return "--"
+    val mb = bytes / 1024f / 1024f
+    return if (mb < 0.1f) "0 MB" else String.format(Locale.US, "%.1f MB", mb)
+}
+
 @Composable
 private fun SettingRow(
     label: String,
@@ -772,7 +798,9 @@ private fun ThemeSettingsDialog(
     LaunchedEffect(draft) { onPreview(draft) }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(
+        // Dialog 是独立窗口，需包一层 ProvideWindowSize 才会继承页面的设计基准
+        ProvideWindowSize {
+            Surface(
             modifier = Modifier.polarisGlass(
                 shape = RoundedCornerShape(18.dp),
                 alpha = 0.05f,
@@ -784,8 +812,8 @@ private fun ThemeSettingsDialog(
         ) {
             Column(
                 modifier = Modifier
-                    .fillMaxWidth(0.62f)
-                    .widthIn(max = 680.dp)
+                    // 宽度与其它弹窗同一条 vs 基准（720 设计稿折算），横屏约 53% 屏宽
+                    .width(polarisVs(680))
                     .heightIn(max = dialogHeight)
                     .padding(horizontal = 20.dp, vertical = 16.dp),
             ) {
@@ -793,6 +821,8 @@ private fun ThemeSettingsDialog(
                     text = stringResource(uiR.string.theme_settings_title),
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(12.dp))
                 Column(
@@ -896,10 +926,6 @@ private fun ThemeSettingsDialog(
                         Text(stringResource(uiR.string.theme_reset))
                     }
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = onDismiss) {
-                        Text(stringResource(uiR.string.hm_cancel))
-                    }
-                    Spacer(Modifier.width(8.dp))
                     PolarisActionButton(
                         text = stringResource(uiR.string.theme_apply),
                         onClick = { onApply(draft) },
@@ -907,6 +933,7 @@ private fun ThemeSettingsDialog(
                         height = 34.dp,
                     )
                 }
+            }
             }
         }
     }
@@ -930,6 +957,7 @@ private fun ThemeOptionLabel(text: String) {
 private fun ThemeHexField(seedArgb: Int, onPick: (Int) -> Unit) {
     fun formatColor(argb: Int) = "#%06X".format(argb and 0xFFFFFF)
     var text by remember { mutableStateOf(formatColor(seedArgb)) }
+    val focusManager = LocalFocusManager.current
     // 外部改色时同步；输入框内容已等价则不覆盖，避免打断正在输入的用户
     LaunchedEffect(seedArgb) {
         val typed = text.removePrefix("#").toIntOrNull(16)
@@ -969,7 +997,24 @@ private fun ThemeHexField(seedArgb: Int, onPick: (Int) -> Unit) {
                     color = MaterialTheme.colorScheme.onSurface,
                 ),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    // 单行输入框内上下方向键无编辑含义，转交给焦点系统移出输入框，
+                    // 否则按键会被文本编辑消费，遥控无法离开该输入框
+                    .onPreviewKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (event.key) {
+                            Key.DirectionUp -> {
+                                focusManager.moveFocus(FocusDirection.Up)
+                                true
+                            }
+                            Key.DirectionDown -> {
+                                focusManager.moveFocus(FocusDirection.Down)
+                                true
+                            }
+                            else -> false
+                        }
+                    },
             )
         }
         Spacer(Modifier.width(10.dp))

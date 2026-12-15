@@ -9,6 +9,9 @@ import androidx.media3.common.util.Size
 import androidx.media3.effect.BaseGlShaderProgram
 import com.tvbox.kotlin.core.common.LOG
 
+/** 连续出现 GL 错误的帧数阈值，超过后效果链降级为直通渲染 */
+private const val GL_ERROR_DEGRADE_FRAMES = 10
+
 internal class Anime4kChainProgram(
     private val context: Context,
     private val tier: Anime4kTier?,
@@ -23,6 +26,12 @@ internal class Anime4kChainProgram(
     private var inputWidth = 0
     private var inputHeight = 0
     private var failed = hdr || tier == null
+
+    /** 首次 GL 错误已记录，避免每帧刷日志 */
+    private var glErrorLogged = false
+
+    /** GL 连续出错帧数，超过阈值后降级为直通 */
+    private var glErrorFrames = 0
 
     override fun configure(inputWidth: Int, inputHeight: Int): Size {
         releaseGl()
@@ -60,6 +69,7 @@ internal class Anime4kChainProgram(
         try {
             if (failed || passes.isEmpty() || !Anime4kSettings.enabled()) {
                 drawCopy(inputTexId)
+                flushGlErrors()
                 return
             }
             val previousFramebuffer = IntArray(1)
@@ -109,8 +119,38 @@ internal class Anime4kChainProgram(
                 }
             }
             Anime4kStatus.onFrameDrawn()
+            flushGlErrors()
         } catch (e: GlUtil.GlException) {
             throw VideoFrameProcessingException(e, presentationTimeUs)
+        }
+    }
+
+    /**
+     * 主动排空 GL 错误队列。
+     *
+     * 效果链的部分 pass 在个别 GPU 上会产生错误码却无人读取，Android 会持续打印
+     * “glGetError exceeded” 并拖慢渲染。这里每帧清空一次；连续多帧仍出错时
+     * 标记失败并降级为直通渲染，保证播放不中断。
+     */
+    private fun flushGlErrors() {
+        var error = GLES20.glGetError()
+        if (error == GLES20.GL_NO_ERROR) {
+            glErrorFrames = 0
+            return
+        }
+        while (error != GLES20.GL_NO_ERROR) {
+            error = GLES20.glGetError()
+        }
+        glErrorFrames++
+        if (!glErrorLogged) {
+            glErrorLogged = true
+            LOG.e("Anime4kChain", "检测到 GL 错误，已主动排空；连续出错将降级为直通渲染")
+        }
+        if (glErrorFrames >= GL_ERROR_DEGRADE_FRAMES) {
+            failed = true
+            runCatching { releaseGl() }
+            Anime4kStatus.onBuildFailed()
+            LOG.e("Anime4kChain", "连续 GL 错误，效果链降级为直通渲染")
         }
     }
 

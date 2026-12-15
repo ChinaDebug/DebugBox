@@ -3,6 +3,7 @@ package com.tvbox.kotlin.feature.play.ui
 import android.content.Context
 import android.view.ViewTreeObserver
 import android.widget.Toast
+import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -97,15 +98,6 @@ class PlayerSettingsPanelDialog(
         uiR.string.player_tab_cast,
     )
 
-    private val scaleTypes = listOf(
-        PlayerConstants.SCREEN_SCALE_DEFAULT,
-        PlayerConstants.SCREEN_SCALE_16_9,
-        PlayerConstants.SCREEN_SCALE_4_3,
-        PlayerConstants.SCREEN_SCALE_MATCH_PARENT,
-        PlayerConstants.SCREEN_SCALE_ORIGINAL,
-        PlayerConstants.SCREEN_SCALE_CENTER_CROP,
-    )
-
     private val speedOptions = PlayViewModel.SPEED_OPTIONS
 
     // ---------------- 页面与播放状态 ----------------
@@ -119,12 +111,12 @@ class PlayerSettingsPanelDialog(
     private var decodeCurrentText by mutableStateOf("")
 
     // ---------------- 画面状态 ----------------
-    private var scaleType by mutableIntStateOf(host.viewModel.scaleType.value)
     private var currentPreset by mutableStateOf(Anime4kSettings.currentPreset(context))
     private var anime4kEnabled by mutableStateOf(Anime4kSettings.isEnabledPref(context))
     private var deblur by mutableStateOf(Anime4kSettings.isDeblurPref(context))
     private var tier by mutableStateOf(Anime4kTier.current(context))
     private var softDecode by mutableStateOf(false)
+    private var highResSuppressed by mutableStateOf(false)
     private var statusText by mutableStateOf(context.getString(uiR.string.quality_status_off))
 
     // ---------------- 屏显状态 ----------------
@@ -142,10 +134,7 @@ class PlayerSettingsPanelDialog(
 
     @Composable
     private fun PanelContent(close: () -> Unit) {
-        val shape = RoundedCornerShape(
-            topStart = polarisVs(20),
-            bottomStart = polarisVs(20),
-        )
+        val shape = RoundedCornerShape(polarisVs(20))
         val categoryRequesters = remember { List(categories.size) { FocusRequester() } }
         val view = LocalView.current
 
@@ -177,11 +166,20 @@ class PlayerSettingsPanelDialog(
             }
         }
 
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding(
+                    top = polarisVs(24),
+                    bottom = polarisVs(24),
+                    end = polarisVs(24),
+                ),
+            contentAlignment = Alignment.CenterEnd,
+        ) {
             Surface(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .width(polarisVs(640))
+                    .width(polarisVs(560))
                     // 光效玻璃：主题底 + 顶部高光 + 方向光边
                     .polarisGlass(
                         shape = shape,
@@ -194,25 +192,25 @@ class PlayerSettingsPanelDialog(
                 shape = shape,
                 color = Color.Transparent,
             ) {
-                Column(Modifier.padding(polarisVs(20))) {
+                Column(Modifier.padding(polarisVs(16))) {
                     Box(
-                        modifier = Modifier.fillMaxWidth().height(polarisVs(50)),
+                        modifier = Modifier.fillMaxWidth().height(polarisVs(44)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = stringResource(uiR.string.act_settings),
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    Spacer(Modifier.height(polarisVs(10)))
+                    Spacer(Modifier.height(polarisVs(8)))
                     Row(Modifier.fillMaxWidth().weight(1f)) {
                         // 分类栏
                         Column(
-                            modifier = Modifier.width(polarisVs(180)).fillMaxHeight(),
+                            modifier = Modifier.width(polarisVs(150)).fillMaxHeight(),
                             verticalArrangement = Arrangement.spacedBy(polarisVs(6)),
                         ) {
                             categories.forEachIndexed { index, labelRes ->
@@ -373,7 +371,7 @@ class PlayerSettingsPanelDialog(
         ) { _, pos ->
             PlaybackSettings.saveDecodeMode(prefs, pos)
             decodeModeName = PlaybackSettings.decodeModeName(context, prefs)
-            Toast.makeText(context, uiR.string.player_decode_mode_restart_tip, Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(context, uiR.string.player_decode_mode_restart_tip, Toast.LENGTH_SHORT).show()
         }.show()
     }
 
@@ -389,7 +387,7 @@ class PlayerSettingsPanelDialog(
         ) { _, pos ->
             PlaybackSettings.saveAudioPassthrough(prefs, pos == 1)
             audioPassthrough = PlaybackSettings.audioPassthrough(prefs)
-            Toast.makeText(
+            PolarisToast.makeText(
                 context,
                 uiR.string.media_audio_passthrough_restart_tip,
                 Toast.LENGTH_SHORT,
@@ -401,31 +399,15 @@ class PlayerSettingsPanelDialog(
 
     @Composable
     private fun PicturePage() {
-        val dim = if (softDecode) SOFT_DECODE_ALPHA else 1f
+        // 软解或高分辨率自动关闭时，整个画面页不可用
+        val dim = if (softDecode || highResSuppressed) SOFT_DECODE_ALPHA else 1f
+        // 档位与去模糊属于 Anime4K 增强链，增强关闭时同样置灰
+        val enhanceDim =
+            if (anime4kEnabled && !softDecode && !highResSuppressed) 1f else SOFT_DECODE_ALPHA
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(polarisVs(8)),
         ) {
-            item { SectionLabel(stringResource(uiR.string.mn_ratio)) }
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(polarisVs(40)),
-                    horizontalArrangement = Arrangement.spacedBy(polarisVs(5)),
-                ) {
-                    scaleTypes.forEach { type ->
-                        OptionButton(
-                            text = PlayerHelper.getScaleName(type),
-                            selected = scaleType == type,
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
-                            onClick = {
-                                host.viewModel.switchScale(type)
-                                host.controller.setScaleText(PlayerHelper.getScaleName(type))
-                                scaleType = type
-                            },
-                        )
-                    }
-                }
-            }
             item { SectionLabel(stringResource(uiR.string.player_preset)) }
             items(PicturePreset.entries.filter { it != PicturePreset.Custom }.chunked(7)) { row ->
                 Row(
@@ -438,10 +420,11 @@ class PlayerSettingsPanelDialog(
                             selected = currentPreset == preset,
                             modifier = Modifier.weight(1f).fillMaxHeight().alpha(dim),
                             onClick = {
-                                if (blockedBySoftDecode()) return@OptionButton
+                                if (blockedByPicture()) return@OptionButton
                                 Anime4kSettings.applyPreset(context, preset)
                                 currentPreset = preset
-                                applyPictureParams()
+                                // 参数逐帧读取，播放中下一帧生效；暂停时靠微 seek 重绘一帧
+                                Anime4kEffects.applyTo(host.videoView)
                             },
                         )
                     }
@@ -457,10 +440,9 @@ class PlayerSettingsPanelDialog(
                         selected = currentPreset == PicturePreset.Custom,
                         modifier = Modifier.width(polarisVs(200)).fillMaxHeight().alpha(dim),
                         onClick = {
-                            if (blockedBySoftDecode()) return@OptionButton
+                            if (blockedByPicture()) return@OptionButton
                             PictureCustomDialog(host) {
                                 currentPreset = PicturePreset.Custom
-                                applyPictureParams()
                             }.show()
                         },
                     )
@@ -474,7 +456,7 @@ class PlayerSettingsPanelDialog(
                     ),
                     modifier = Modifier.alpha(dim),
                     onClick = {
-                        if (blockedBySoftDecode()) return@SettingRow
+                        if (blockedByPicture()) return@SettingRow
                         anime4kEnabled = !Anime4kSettings.isEnabledPref(context)
                         Anime4kSettings.setEnabled(context, anime4kEnabled)
                         // 开关改变 pass 结构，必须重建效果链
@@ -500,9 +482,17 @@ class PlayerSettingsPanelDialog(
                         OptionButton(
                             text = item.label,
                             selected = tier == item,
-                            modifier = Modifier.weight(1f).fillMaxHeight().alpha(dim),
+                            modifier = Modifier.weight(1f).fillMaxHeight().alpha(enhanceDim),
                             onClick = {
-                                if (blockedBySoftDecode()) return@OptionButton
+                                if (blockedByPicture()) return@OptionButton
+                                if (!anime4kEnabled) {
+                                    PolarisToast.makeText(
+                                        context,
+                                        uiR.string.quality_enable_first,
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                    return@OptionButton
+                                }
                                 Anime4kTier.set(context, item)
                                 Anime4kEffects.applyTo(host.videoView)
                                 tier = item
@@ -518,9 +508,17 @@ class PlayerSettingsPanelDialog(
                     value = stringResource(
                         if (deblur) uiR.string.state_on else uiR.string.state_off
                     ),
-                    modifier = Modifier.alpha(dim),
+                    modifier = Modifier.alpha(enhanceDim),
                     onClick = {
-                        if (blockedBySoftDecode()) return@SettingRow
+                        if (blockedByPicture()) return@SettingRow
+                        if (!anime4kEnabled) {
+                            PolarisToast.makeText(
+                                context,
+                                uiR.string.quality_enable_first,
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                            return@SettingRow
+                        }
                         deblur = !Anime4kSettings.isDeblurPref(context)
                         Anime4kSettings.setDeblur(context, deblur)
                         Anime4kEffects.applyTo(host.videoView)
@@ -528,21 +526,25 @@ class PlayerSettingsPanelDialog(
                     },
                 )
             }
+            item {
+                Text(
+                    text = stringResource(uiR.string.quality_picture_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = polarisVs(10)),
+                )
+            }
         }
     }
 
-    /**
-     * 画面预设/色彩/锐度变化：这些参数由 PictureColorEffect 逐帧读取，
-     * 效果链结构不变，无需重建，只需让暂停中的画面重绘一帧。
-     */
-    private fun applyPictureParams() {
-        host.videoView.exoPlayer?.let(Anime4kEffects::redrawPausedFrame)
-    }
-
-    /** 软解下视频效果链不会被执行：拦截画面调节与增强的修改，只提示原因 */
-    private fun blockedBySoftDecode(): Boolean {
+    /** 画面处理不可用的两种原因：软解不经过效果链、2K 以上被自动关闭 */
+    private fun blockedByPicture(): Boolean {
+        if (highResSuppressed) {
+            PolarisToast.makeText(context, uiR.string.quality_high_res_desc, Toast.LENGTH_SHORT).show()
+            return true
+        }
         if (!softDecode) return false
-        Toast.makeText(context, uiR.string.quality_soft_decode_tip, Toast.LENGTH_SHORT).show()
+        PolarisToast.makeText(context, uiR.string.quality_soft_decode_tip, Toast.LENGTH_SHORT).show()
         return true
     }
 
@@ -553,10 +555,13 @@ class PlayerSettingsPanelDialog(
     private fun updateEffectStatus() {
         val soft = Anime4kStatus.isSoftVideoRenderer(host.videoView.exoPlayer)
         softDecode = soft
+        highResSuppressed = host.videoView.isEffectsSuppressedByResolution
         decodeCurrentText = context.getString(
             if (soft) uiR.string.media_decode_current_soft else uiR.string.media_decode_current_hard
         )
         statusText = when {
+            highResSuppressed ->
+                context.getString(uiR.string.quality_high_res_desc)
             !Anime4kSettings.isEnabledPref(context) ->
                 context.getString(uiR.string.quality_status_off)
             // FFmpeg 软解直接写 Surface，不经过视频效果链，增强不可能生效

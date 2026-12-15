@@ -1,11 +1,11 @@
 package com.tvbox.kotlin.feature.play.ui
 
-import android.app.AlertDialog
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Environment
 import android.view.View
 import android.widget.Toast
+import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import com.tvbox.kotlin.core.common.util.StoragePermissionUtils
 import com.tvbox.kotlin.core.common.util.SubtitleHelper
 import com.tvbox.kotlin.core.player.TrackInfo
@@ -14,6 +14,7 @@ import com.tvbox.kotlin.core.player.subtitle.SubtitleEngine
 import com.tvbox.kotlin.core.ui.R as uiR
 import com.tvbox.kotlin.core.ui.dialog.SelectDialog
 import com.tvbox.kotlin.core.ui.dialog.LocalFilePickerDialog
+import com.tvbox.kotlin.core.ui.dialog.TipDialog
 import com.tvbox.kotlin.feature.play.ui.subtitle.SearchSubtitleDialog
 import com.tvbox.kotlin.feature.play.ui.subtitle.SubtitleBean
 import com.tvbox.kotlin.feature.play.ui.subtitle.SubtitleRepository
@@ -119,16 +120,16 @@ class SubtitleController(
     fun selectMyInternalSubtitle() {
         val trackInfo = getCurrentTrackInfo()
         if (trackInfo == null) {
-            Toast.makeText(host.context, host.context.getString(uiR.string.subtitle_no_internal), Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(host.context, host.context.getString(uiR.string.subtitle_no_internal), Toast.LENGTH_SHORT).show()
             return
         }
         val beans = trackInfo.getSubtitle()
         if (beans.isEmpty()) {
-            Toast.makeText(host.context, host.context.getString(uiR.string.vod_sub_na), Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(host.context, host.context.getString(uiR.string.vod_sub_na), Toast.LENGTH_SHORT).show()
             return
         }
         if (PlayerMenuHelper.getExoPlayer(host.videoView) == null) {
-            Toast.makeText(host.context, host.context.getString(uiR.string.subtitle_no_internal), Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(host.context, host.context.getString(uiR.string.subtitle_no_internal), Toast.LENGTH_SHORT).show()
             return
         }
         val selectedIdx = beans.indexOfFirst { it.selected }.takeIf { it >= 0 } ?: 0
@@ -167,27 +168,27 @@ class SubtitleController(
         }
         // 差异保留：PlayActivity 版本有关闭提示，PlayFragment 版本无
         if (showCloseSubtitleToast) {
-            Toast.makeText(host.context, host.context.getString(uiR.string.vod_sub_off), Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(host.context, host.context.getString(uiR.string.vod_sub_off), Toast.LENGTH_SHORT).show()
         }
     }
 
     /** 设置字幕（本地路径或远程地址） */
     fun setSubtitle(path: String) {
         if (path.isEmpty()) {
-            Toast.makeText(host.context, host.context.getString(uiR.string.subtitle_invalid_url), Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(host.context, host.context.getString(uiR.string.subtitle_invalid_url), Toast.LENGTH_SHORT).show()
             searchSubtitleDialog?.notifyLoadResult(false, host.context.getString(uiR.string.subtitle_invalid_url))
             return
         }
         host.subtitleView?.visibility = View.GONE
         host.subtitleView?.setOnSubtitleLoadListener(object : SubtitleEngine.OnSubtitleLoadListener {
             override fun onSuccess() {
-                Toast.makeText(host.context, host.context.getString(uiR.string.subtitle_load_success), Toast.LENGTH_SHORT).show()
+                PolarisToast.makeText(host.context, host.context.getString(uiR.string.subtitle_load_success), Toast.LENGTH_SHORT).show()
                 host.subtitleView?.setOnSubtitleLoadListener(null)
                 searchSubtitleDialog?.notifyLoadResult(true, null)
             }
 
             override fun onError(error: String) {
-                Toast.makeText(
+                PolarisToast.makeText(
                     host.context,
                     host.context.getString(uiR.string.subtitle_load_fail, error),
                     Toast.LENGTH_SHORT
@@ -244,17 +245,17 @@ class SubtitleController(
             if (Environment.isExternalStorageManager()) {
                 openLocalFileChooser()
             } else {
-                AlertDialog.Builder(host.context)
-                    .setTitle(host.context.getString(uiR.string.perm_title))
-                    .setMessage(host.context.getString(uiR.string.subtitle_perm_msg))
-                    .setPositiveButton(host.context.getString(uiR.string.perm_go_settings)) { _, _ ->
+                TipDialog(
+                    host.context,
+                    host.context.getString(uiR.string.subtitle_perm_msg),
+                    primaryText = host.context.getString(uiR.string.perm_go_settings),
+                    onPrimary = {
                         XXPermissions.startPermissionActivity(
                             activity,
                             XXPermissions.getDeniedPermissions(activity, storagePermissionList())
                         )
-                    }
-                    .setNegativeButton(host.context.getString(uiR.string.dialog_cancel), null)
-                    .show()
+                    },
+                ).show()
             }
             return
         }
@@ -277,16 +278,16 @@ class SubtitleController(
                         }
                         val neverAskAgain = denied.any { it.isDoNotAskAgainPermission(activity) }
                         if (neverAskAgain) {
-                            AlertDialog.Builder(host.context)
-                                .setTitle(host.context.getString(uiR.string.perm_title))
-                                .setMessage(host.context.getString(uiR.string.subtitle_perm_denied_msg))
-                                .setPositiveButton(host.context.getString(uiR.string.perm_go_settings)) { _, _ ->
+                            TipDialog(
+                                host.context,
+                                host.context.getString(uiR.string.subtitle_perm_denied_msg),
+                                primaryText = host.context.getString(uiR.string.perm_go_settings),
+                                onPrimary = {
                                     XXPermissions.startPermissionActivity(activity, denied)
-                                }
-                                .setNegativeButton(host.context.getString(uiR.string.dialog_cancel), null)
-                                .show()
+                                },
+                            ).show()
                         } else {
-                            Toast.makeText(
+                            PolarisToast.makeText(
                                 host.context,
                                 host.context.getString(uiR.string.vod_sub_no_permission),
                                 Toast.LENGTH_SHORT

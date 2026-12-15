@@ -16,6 +16,7 @@ import android.view.MotionEvent
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.Toast
+import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -114,8 +115,6 @@ class LivePlayActivity : AppCompatActivity() {
 
     /** 是否由竖屏直播进入的横屏全屏（返回时回到竖屏布局而不是退出直播） */
     private var fullscreenFromPortrait = false
-
-    private val timeFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
 
     /** 右上角时钟复用格式化器：每秒刷新时不再重复创建对象，降低低端设备的 GC 抖动 */
     private val clockFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
@@ -350,7 +349,7 @@ class LivePlayActivity : AppCompatActivity() {
             finish()
         } else {
             exitTime = System.currentTimeMillis()
-            Toast.makeText(this, getString(uiR.string.hm_exit_live), Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(this, getString(uiR.string.hm_exit_live), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -496,7 +495,7 @@ class LivePlayActivity : AppCompatActivity() {
             changeSourceTimes = 0
             replayTimes = 0
             allSourcesFailed = true
-            Toast.makeText(
+            PolarisToast.makeText(
                 this,
                 getString(uiR.string.toast_live_all_sources_failed),
                 Toast.LENGTH_SHORT
@@ -596,7 +595,7 @@ class LivePlayActivity : AppCompatActivity() {
         val groups = uiState.groups
         if (position !in groups.indices) return
         if (viewModel.isNeedPassword(position)) {
-            Toast.makeText(this, getString(uiR.string.toast_group_need_password), Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(this, getString(uiR.string.toast_group_need_password), Toast.LENGTH_SHORT).show()
             return
         }
         // 分组未变化则不重载数据，避免打断频道列表焦点
@@ -632,17 +631,10 @@ class LivePlayActivity : AppCompatActivity() {
     private fun initSettingGroupList() {
         val groupNames = listOf(
             getString(uiR.string.live_menu_line),
-            getString(uiR.string.live_menu_ratio),
             getString(uiR.string.live_menu_timeout),
             getString(uiR.string.live_menu_pref),
             getString(uiR.string.live_menu_addr),
             getString(uiR.string.live_menu_exit)
-        )
-        val scaleItems = listOf(
-            getString(uiR.string.live_scale_default), "16:9", "4:3",
-            getString(uiR.string.live_scale_fill),
-            getString(uiR.string.live_scale_original),
-            getString(uiR.string.live_scale_crop)
         )
         val timeoutItems = listOf(
             getString(uiR.string.live_timeout_off), "5s", "10s", "15s", "20s", "25s", "30s"
@@ -658,7 +650,6 @@ class LivePlayActivity : AppCompatActivity() {
         val liveAddrItems = listOf(getString(uiR.string.live_addr_history))
         val allItems = listOf(
             emptyList(),        // 线路选择，运行时动态填充
-            scaleItems,
             timeoutItems,
             personalItems,
             liveAddrItems,
@@ -674,12 +665,12 @@ class LivePlayActivity : AppCompatActivity() {
         }
         // 恢复偏好选中状态
         val timeoutIdx = appPreferences.getInt(AppConstants.LIVE_CONNECT_TIMEOUT, 2)
-        setSettingItemSelected(2, timeoutIdx, true)
-        setSettingItemSelected(3, 0, appPreferences.getBoolean(AppConstants.LIVE_SHOW_TIME, false))
-        setSettingItemSelected(3, 1, appPreferences.getBoolean(AppConstants.LIVE_SHOW_NET_SPEED, false))
-        setSettingItemSelected(3, 2, appPreferences.getBoolean(AppConstants.LIVE_CHANNEL_REVERSE, false))
-        setSettingItemSelected(3, 3, appPreferences.getBoolean(AppConstants.LIVE_CROSS_GROUP, false))
-        setSettingItemSelected(3, 4, appPreferences.getBoolean(AppConstants.LIVE_SKIP_PASSWORD, false))
+        setSettingItemSelected(1, timeoutIdx, true)
+        setSettingItemSelected(2, 0, appPreferences.getBoolean(AppConstants.LIVE_SHOW_TIME, false))
+        setSettingItemSelected(2, 1, appPreferences.getBoolean(AppConstants.LIVE_SHOW_NET_SPEED, false))
+        setSettingItemSelected(2, 2, appPreferences.getBoolean(AppConstants.LIVE_CHANNEL_REVERSE, false))
+        setSettingItemSelected(2, 3, appPreferences.getBoolean(AppConstants.LIVE_CROSS_GROUP, false))
+        setSettingItemSelected(2, 4, appPreferences.getBoolean(AppConstants.LIVE_SKIP_PASSWORD, false))
     }
 
     private fun setSettingItemSelected(groupIndex: Int, itemIndex: Int, selected: Boolean) {
@@ -708,11 +699,10 @@ class LivePlayActivity : AppCompatActivity() {
                     selectedSettingItem = selectedIndex.takeIf { it in items.indices } ?: -1,
                 )
             }
-            1 -> showSettingItems(1, appPreferences.getInt(AppConstants.PLAY_SCALE, 0))
-            2 -> showSettingItems(2, appPreferences.getInt(AppConstants.LIVE_CONNECT_TIMEOUT, 2))
+            1 -> showSettingItems(1, appPreferences.getInt(AppConstants.LIVE_CONNECT_TIMEOUT, 2))
+            2 -> showSettingItems(2, -1)
             3 -> showSettingItems(3, -1)
-            4 -> showSettingItems(4, -1)
-            5 -> {
+            4 -> {
                 // 退出直播：点击分组即直接退出
                 finish()
                 return
@@ -751,16 +741,11 @@ class LivePlayActivity : AppCompatActivity() {
             }
             1 -> {
                 markSingleSelected(groupIndex, position)
-                videoView.setScreenScaleType(position)
-                savePref(AppConstants.PLAY_SCALE, position)
-            }
-            2 -> {
-                markSingleSelected(groupIndex, position)
                 savePref(AppConstants.LIVE_CONNECT_TIMEOUT, position)
             }
-            3 -> handlePersonalSetting(position)
-            4 -> showLiveHistoryDialog()
-            5 -> finish()
+            2 -> handlePersonalSetting(position)
+            3 -> showLiveHistoryDialog()
+            4 -> finish()
         }
         resetHideSettingLayout()
     }
@@ -790,7 +775,7 @@ class LivePlayActivity : AppCompatActivity() {
     private fun showLiveHistoryDialog() {
         val history = HawkListHelper.getList(AppConstants.LIVE_HISTORY)
         if (history.isEmpty()) {
-            Toast.makeText(this, getString(uiR.string.toast_no_live_addr), Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(this, getString(uiR.string.toast_no_live_addr), Toast.LENGTH_SHORT).show()
             return
         }
         val current = appPreferences.getString(AppConstants.LIVE_URL, "")
@@ -1371,15 +1356,15 @@ class LivePlayActivity : AppCompatActivity() {
         }
         collectStarted(viewModel.loadState) { loadState ->
             if (loadState == LiveLoadState.EMPTY) {
-                Toast.makeText(this, getString(uiR.string.toast_no_live_channel), Toast.LENGTH_SHORT).show()
+                PolarisToast.makeText(this, getString(uiR.string.toast_no_live_channel), Toast.LENGTH_SHORT).show()
                 finish()
             }
         }
         collectStarted(viewModel.toast) { msg ->
-            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         }
         collectStarted(viewModel.error) { msg ->
-            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         }
     }
 

@@ -2,6 +2,7 @@ package com.tvbox.kotlin.feature.setting.ui.dialog
 
 import android.content.Context
 import android.widget.Toast
+import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.mutableStateOf
@@ -162,6 +163,6 @@ class WallpaperDialog(
     }
 
     private fun toast(resId: Int) {
-        Toast.makeText(context, context.getString(resId), Toast.LENGTH_SHORT).show()
+        PolarisToast.makeText(context, context.getString(resId), Toast.LENGTH_SHORT).show()
     }
 }

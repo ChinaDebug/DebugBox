@@ -1,6 +1,5 @@
 package com.tvbox.kotlin.feature.splash.ui
 
-import android.app.AlertDialog
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -17,6 +16,7 @@ import com.tvbox.kotlin.core.common.util.DeviceUtils
 import com.tvbox.kotlin.core.design.theme.PolarisTheme
 import com.tvbox.kotlin.core.design.window.ProvideWindowSize
 import com.tvbox.kotlin.core.ui.AppNavigator
+import com.tvbox.kotlin.core.ui.dialog.TipDialog
 import com.tvbox.kotlin.core.ui.R as uiR
 import com.tvbox.kotlin.feature.splash.ui.compose.SplashScreen
 import dagger.hilt.android.AndroidEntryPoint
@@ -84,15 +84,15 @@ class SplashActivity : AppCompatActivity() {
             } else {
                 getString(uiR.string.perm_tv_msg2)
             }
-            AlertDialog.Builder(this)
-                .setTitle(getString(uiR.string.perm_title))
-                .setMessage(message)
-                .setPositiveButton(getString(uiR.string.perm_go_settings)) { _, _ ->
+            showPermissionTip(
+                tip = "${getString(uiR.string.perm_title)}\n\n$message",
+                left = getString(uiR.string.perm_skip),
+                right = getString(uiR.string.perm_go_settings),
+                onLeft = { startSplashDelay() },
+                onRight = {
                     XXPermissions.startPermissionActivity(this, storagePermissions())
-                }
-                .setNegativeButton(getString(uiR.string.perm_skip)) { _, _ -> startSplashDelay() }
-                .setCancelable(false)
-                .show()
+                },
+            )
             return
         }
 
@@ -119,13 +119,14 @@ class SplashActivity : AppCompatActivity() {
 
                     if (permissionRetryCount < 1) {
                         permissionRetryCount++
-                        AlertDialog.Builder(this@SplashActivity)
-                            .setTitle(getString(uiR.string.perm_title))
-                            .setMessage(getString(uiR.string.perm_denied_msg))
-                            .setPositiveButton(getString(uiR.string.perm_reapply)) { _, _ -> requestStoragePermission() }
-                            .setNegativeButton(getString(uiR.string.perm_skip)) { _, _ -> startSplashDelay() }
-                            .setCancelable(false)
-                            .show()
+                        showPermissionTip(
+                            tip = "${getString(uiR.string.perm_title)}\n\n" +
+                                getString(uiR.string.perm_denied_msg),
+                            left = getString(uiR.string.perm_skip),
+                            right = getString(uiR.string.perm_reapply),
+                            onLeft = { startSplashDelay() },
+                            onRight = { requestStoragePermission() },
+                        )
                         return
                     }
 
@@ -140,15 +141,34 @@ class SplashActivity : AppCompatActivity() {
         } else {
             getString(uiR.string.perm_ask_msg)
         }
-        AlertDialog.Builder(this)
-            .setTitle(getString(uiR.string.perm_title))
-            .setMessage(message)
-            .setPositiveButton(getString(uiR.string.perm_go_settings)) { _, _ ->
-                XXPermissions.startPermissionActivity(this@SplashActivity, denied)
-            }
-            .setNegativeButton(getString(uiR.string.perm_skip)) { _, _ -> startSplashDelay() }
-            .setCancelable(false)
-            .show()
+        showPermissionTip(
+            tip = "${getString(uiR.string.perm_title)}\n\n$message",
+            left = getString(uiR.string.perm_skip),
+            right = getString(uiR.string.perm_go_settings),
+            onLeft = { startSplashDelay() },
+            onRight = { XXPermissions.startPermissionActivity(this, denied) },
+        )
+    }
+
+    /** 权限引导弹窗：走 Compose 弹窗，尺寸与页面共用 1280/720 设计基准 */
+    private fun showPermissionTip(
+        tip: String,
+        left: String,
+        right: String,
+        onLeft: () -> Unit,
+        onRight: () -> Unit,
+    ) {
+        if (isFinishing || isDestroyed) return
+        TipDialog(
+            this,
+            tip,
+            primaryText = right,
+            onPrimary = onRight,
+            secondaryText = left,
+            onSecondary = onLeft,
+            // 返回键或触摸空白关闭时按“跳过”继续，避免启动页卡在权限弹窗
+            onDismiss = onLeft,
+        ).show()
     }
 
     private fun startSplashDelay() {

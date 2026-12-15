@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- vs_xx / ts_xx 仅作为设计稿数值表（横屏 1280、竖屏 720 设计宽）。
+     mm 只是数值载体，View 层必须经 PolarisMetrics.px()/pxFloat() 换算，
+     禁止在 XML 或 getDimensionPixelSize 中直接引用（会按物理 PPI 渲染而放大）。 -->
 <resources>
     <dimen name="ts_8">8mm</dimen>
     <dimen name="ts_10">10mm</dimen>

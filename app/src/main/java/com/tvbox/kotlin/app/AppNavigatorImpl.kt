@@ -5,14 +5,11 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import com.tvbox.kotlin.core.ui.AppNavigator
-import com.tvbox.kotlin.feature.collect.ui.CollectActivity
 import com.tvbox.kotlin.feature.detail.ui.DetailActivity
 import com.tvbox.kotlin.feature.drive.ui.DriveActivity
-import com.tvbox.kotlin.feature.history.ui.HistoryActivity
 import com.tvbox.kotlin.feature.home.ui.HomeActivity
 import com.tvbox.kotlin.feature.live.ui.LivePlayActivity
 import com.tvbox.kotlin.feature.play.ui.PlayActivity
-import com.tvbox.kotlin.feature.push.ui.PushActivity
 import com.tvbox.kotlin.feature.search.ui.FastSearchActivity
 import com.tvbox.kotlin.feature.search.ui.SearchActivity
 import com.tvbox.kotlin.feature.setting.ui.SettingActivity
@@ -99,19 +96,7 @@ class AppNavigatorImpl @Inject constructor() : AppNavigator {
         context.startActivityNoAnim(Intent(context, SettingActivity::class.java))
     }
 
-    override fun goCollect(context: Context) {
-        context.startActivityNoAnim(Intent(context, CollectActivity::class.java))
-    }
-
-    override fun goHistory(context: Context) {
-        context.startActivityNoAnim(Intent(context, HistoryActivity::class.java))
-    }
-
     override fun goDrive(context: Context) {
         context.startActivityNoAnim(Intent(context, DriveActivity::class.java))
-    }
-
-    override fun goPush(context: Context) {
-        context.startActivityNoAnim(Intent(context, PushActivity::class.java))
     }
 }

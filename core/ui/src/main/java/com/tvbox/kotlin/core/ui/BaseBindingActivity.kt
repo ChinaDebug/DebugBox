@@ -3,13 +3,11 @@ package com.tvbox.kotlin.core.ui
 import android.annotation.TargetApi
 import android.content.Context
 import android.content.res.Configuration
-import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Point
 import android.graphics.drawable.BitmapDrawable
 import android.os.Build
 import android.os.Bundle
-import android.os.Looper
 import android.os.SystemClock
 import android.view.WindowManager
 import androidx.appcompat.app.AppCompatActivity
@@ -28,17 +26,14 @@ import com.tvbox.kotlin.core.common.util.LocaleHelper
 import com.tvbox.kotlin.core.common.util.WallpaperManager
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
-import me.jessyan.autosize.AutoSizeCompat
-import me.jessyan.autosize.AutoSizeConfig
-import me.jessyan.autosize.internal.CustomAdapt
 import kotlin.math.max
 import kotlin.math.min
 
 /**
  * DataBinding Activity 基类，封装视图绑定与生命周期协程管理。
- * 实现 [CustomAdapt] 提供 mm 单位按 1280×720 设计稿适配。
+ * 负责把 mm 资源基准归一化到 1280×720 设计稿（与 Compose 侧折算一致）。
  */
-abstract class BaseBindingActivity<T : ViewDataBinding> : AppCompatActivity(), CustomAdapt {
+abstract class BaseBindingActivity<T : ViewDataBinding> : AppCompatActivity() {
 
     protected lateinit var binding: T
         private set
@@ -53,9 +48,6 @@ abstract class BaseBindingActivity<T : ViewDataBinding> : AppCompatActivity(), C
         /** 屏幕比例合法范围：1.0~4.0，超宽带鱼屏（>=4.0）改按高度基准 */
         private const val MIN_SCREEN_RATIO = 1.0f
         private const val MAX_SCREEN_RATIO = 4.0f
-
-        /** 窗口尺寸稳定后的二次校正延迟（HDMI 分辨率协商/系统栏变化） */
-        private const val AUTO_SIZE_REFRESH_DELAY = 300L
 
         /** recreate 最小间隔（毫秒）：方向/分辨率协商期间窗口尺寸反复抖动时，防抖避免重建循环 */
         private const val RECREATE_DEBOUNCE_MS = 1000L
@@ -81,15 +73,11 @@ abstract class BaseBindingActivity<T : ViewDataBinding> : AppCompatActivity(), C
      */
     private fun requestRecreate() {
         if (isFinishing || isDestroyed) return
-        if (recreateCount >= RECREATE_MAX_TIMES) {
-            densityFixPending = false
-            return
-        }
+        if (recreateCount >= RECREATE_MAX_TIMES) return
         val now = SystemClock.uptimeMillis()
         if (now - lastRecreateAt < RECREATE_DEBOUNCE_MS) return
         lastRecreateAt = now
         recreateCount++
-        densityFixPending = false
         binding.root.post {
             if (!isFinishing && !isDestroyed) recreate()
         }
@@ -99,39 +87,11 @@ abstract class BaseBindingActivity<T : ViewDataBinding> : AppCompatActivity(), C
     private var lastMaxSide = -1
     private var lastMinSide = -1
 
-    /** 内容视图是否已 inflate，用于判断是否需要重建兜底 */
-    private var contentInflated = false
-
     /** 画中画模式标志：PiP 中窗口尺寸变化属系统窗口管理（进入/缩放/退出），不触发配置变化重建 */
     private var pipActive = false
 
     /** PiP 过渡期（进入/退出）结束时间戳：期间窗口尺寸变化不触发重建 */
     private var pipTransitionUntil = 0L
-
-    /** 布局可能基于异常密度 inflate，需在窗口尺寸稳定后重建一次 */
-    private var densityFixPending = false
-
-    /** 已同步到 AutoSize 的屏幕尺寸缓存，避免每次资源解析重复读取窗口 */
-    private var syncedScreenWidth = -1
-    private var syncedScreenHeight = -1
-
-    /**
-     * 当前窗口是否竖屏（真实像素高 > 宽）。
-     * AutoSize 换算基准按方向切换：横屏 1280 设计宽、竖屏 720 设计宽；
-     * 若竖屏仍按 1280 宽换算，density 会被压小，导航/文字/间距整体缩水。
-     */
-    @Volatile
-    private var portraitWindow = false
-
-    /**
-     * AutoSize 同步递归守卫：部分 ROM 的 WindowManagerImpl.getCurrentBounds 内部会回调
-     * getResources()，嵌套调用时跳过窗口查询，防止 getResources→窗口查询→getResources 无限递归。
-     * getResources 仅在主线程被调用（重写内已按 Looper 过滤），普通成员变量即安全。
-     */
-    private var inAutoSizeSync = false
-
-    /** 延迟二次校正任务：窗口尺寸可能滞后于方向/系统栏变化 */
-    private val refreshAutoSizeRunnable = Runnable { refreshAutoSize() }
 
     /**
      * 获取当前窗口物理尺寸（px）。应用全屏沉浸式绘制，取整块屏幕尺寸
@@ -160,8 +120,7 @@ abstract class BaseBindingActivity<T : ViewDataBinding> : AppCompatActivity(), C
 
     /**
      * 计算屏幕长宽比（方向无关，长边/短边，1.0~4.0）。
-     * 竖屏同样视为就绪：竖屏需要按 720 设计宽重新换算 density，
-     * 若竖屏返回 -1 会跳过换算，导致沿用横屏基准而整体偏小。
+     * 竖屏同样视为就绪，仅用于判断窗口尺寸是否合法（重建门控）。
      */
     private fun computeScreenRatio(): Float {
         val size = currentWindowSize() ?: return -1f
@@ -176,100 +135,6 @@ abstract class BaseBindingActivity<T : ViewDataBinding> : AppCompatActivity(), C
         val ratio = computeScreenRatio()
         if (ratio > 0) screenRatio = ratio
         return ratio
-    }
-
-    /** 设计稿基准宽：横屏 1280、竖屏 720 */
-    override fun getSizeInDp(): Float = if (portraitWindow) 720f else 1280f
-
-    /** 始终以宽度为基准换算，竖屏基准宽由 [getSizeInDp] 切换为 720 */
-    override fun isBaseOnWidth(): Boolean = true
-
-    /**
-     * 将 AutoSize 的屏幕基准同步为当前窗口实际尺寸。
-     * AutoSize 在进程启动时缓存屏幕尺寸（手机冷启动为竖屏值），横屏场景若不主动覆盖，
-     * 换算会沿用陈旧竖屏宽度导致整体缩放偏小；此处显式覆盖后每次换算均基于当前窗口。
-     * @return 是否成功同步（窗口查询失败返回 false，调用方应跳过换算避免基于过期基准改写 density）
-     */
-    private fun syncAutoSizeBase(): Boolean {
-        val size = currentWindowSize() ?: return false
-        if (size.first != syncedScreenWidth || size.second != syncedScreenHeight) {
-            syncedScreenWidth = size.first
-            syncedScreenHeight = size.second
-            portraitWindow = size.second > size.first
-            try {
-                AutoSizeConfig.getInstance()
-                    .setScreenWidth(size.first)
-                    .setScreenHeight(size.second)
-            } catch (e: Throwable) {
-                LOG.e(e)
-                return false
-            }
-        }
-        return true
-    }
-
-    /** 使 AutoSize 基准缓存失效，下次资源解析重新同步当前窗口尺寸 */
-    private fun invalidateAutoSizeBase() {
-        syncedScreenWidth = -1
-        syncedScreenHeight = -1
-    }
-
-    /**
-     * 按当前窗口同步 AutoSize 基准并执行密度换算，随后触发重布局。
-     * 在 onResume/窗口焦点/配置变化时调用，保证方向或分辨率切换后 mm 布局即时校正。
-     */
-    private fun refreshAutoSize() {
-        if (isFinishing || isDestroyed) return
-        if (refreshScreenRatio() !in MIN_SCREEN_RATIO..MAX_SCREEN_RATIO) return
-        // 窗口尺寸同步失败（ROM 查询异常）时跳过换算，避免基于过期基准改写全局 density
-        if (!syncAutoSizeBase()) return
-        try {
-            AutoSizeCompat.autoConvertDensityOfCustomAdapt(super.getResources(), this)
-            window.decorView.requestLayout()
-        } catch (e: Throwable) {
-            LOG.e(e)
-        }
-    }
-
-    /** 延迟二次校正，覆盖窗口尺寸滞后稳定（HDMI 协商、虚拟按键出现/隐藏）的场景 */
-    private fun scheduleAutoSizeRefresh() {
-        if (isFinishing || isDestroyed) return
-        val decorView = window.decorView
-        decorView.removeCallbacks(refreshAutoSizeRunnable)
-        decorView.postDelayed(refreshAutoSizeRunnable, AUTO_SIZE_REFRESH_DELAY)
-    }
-
-    override fun getResources(): Resources {
-        // 每次都必须重新换算：AutoSize 的 density 会被 cancelAdapt 还原，
-        // 仅首次换算后 inflate 的 Dialog 等视图会使用原始 density，导致 mm 尺寸错乱。
-        // 仅当屏幕尺寸有效时才换算：冷启动方向协商期间的异常尺寸（0/竖屏/比例非法）
-        // 跳过换算，避免 AutoSize 基于错误尺寸全局改写 density/densityDpi 导致 mm 布局错乱；
-        // 跳过期间若内容已 inflate，标记待首帧焦点时重建兜底。
-        // 窗口尺寸每次同步（非标设备/方向切换后首帧即正确）；嵌套调用（ROM 的
-        // getCurrentBounds 回调 getResources）由 inAutoSizeSync 守卫跳过，防止无限递归。
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            if (screenRatio in MIN_SCREEN_RATIO..MAX_SCREEN_RATIO) {
-                var synced = true
-                if (!inAutoSizeSync) {
-                    inAutoSizeSync = true
-                    synced = try {
-                        syncAutoSizeBase()
-                    } finally {
-                        inAutoSizeSync = false
-                    }
-                }
-                // 窗口尺寸同步成功才换算，失败时保持当前 density，避免基于过期基准全局改写
-                if (synced) {
-                    try {
-                        AutoSizeCompat.autoConvertDensityOfCustomAdapt(super.getResources(), this)
-                    } catch (_: Throwable) {
-                    }
-                }
-            } else if (contentInflated) {
-                densityFixPending = true
-            }
-        }
-        return super.getResources()
     }
 
     /**
@@ -294,9 +159,6 @@ abstract class BaseBindingActivity<T : ViewDataBinding> : AppCompatActivity(), C
         super.onResume()
         hideSystemUI()
         changeWallpaper(force = false)
-        invalidateAutoSizeBase()
-        refreshAutoSize()
-        scheduleAutoSizeRefresh()
     }
 
     /** 窗口创建时即允许内容延伸到刘海/挖孔区域（沉浸式） */
@@ -375,18 +237,13 @@ abstract class BaseBindingActivity<T : ViewDataBinding> : AppCompatActivity(), C
         // 窗口创建即允许内容延伸到刘海/挖孔区域，早于内容布局，避免部分机型布局完成后不重排
         applyCutoutMode()
         binding = DataBindingUtil.setContentView(this, layoutId)
-        contentInflated = true
         binding.lifecycleOwner = this
         binding.executePendingBindings()
         initView(savedInstanceState)
         initData()
     }
 
-    /**
-     * 窗口获得焦点时窗口尺寸已稳定：
-     * 刷新屏幕比例并确保 AutoSize 换算生效；
-     * 若此前布局曾在异常密度下 inflate（getResources 换算被跳过），重建一次修正。
-     */
+    /** 窗口获得焦点时窗口尺寸已稳定：刷新屏幕比例。 */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus || isFinishing || isDestroyed) return
@@ -394,18 +251,10 @@ abstract class BaseBindingActivity<T : ViewDataBinding> : AppCompatActivity(), C
         if (pipActive || isInPipMode()) return
         // 窗口未获得焦点时下发的系统栏请求会被系统丢弃，获焦后重新应用
         hideSystemUI()
-        invalidateAutoSizeBase()
-        refreshAutoSize()
-        scheduleAutoSizeRefresh()
-        if (densityFixPending && screenRatio in MIN_SCREEN_RATIO..MAX_SCREEN_RATIO) {
-            requestRecreate()
-        }
     }
 
     /**
-     * 手机冷启动（sensorLandscape）会经历"竖屏→横屏"方向转换，竖屏阶段换算被跳过、
-     * 布局已按系统密度 inflate；转横屏后物理长/短边不变（同一块屏），无法用尺寸变化感知，
-     * 故在此检查 [densityFixPending]：方向转正后重建一次修正布局。
+     * 方向切换后窗口尺寸变化，交给子类按需重排；
      * HDMI 分辨率切换（720p↔4k 等）由物理长/短边变化触发重建。
      */
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -419,11 +268,9 @@ abstract class BaseBindingActivity<T : ViewDataBinding> : AppCompatActivity(), C
                 lastMaxSide = max(it.first, it.second)
                 lastMinSide = min(it.first, it.second)
             }
-            refreshAutoSize()
             return
         }
         refreshScreenRatio()
-        invalidateAutoSizeBase()
         val size = currentWindowSize()
         val maxSide = size?.let { max(it.first, it.second) } ?: -1
         val minSide = size?.let { min(it.first, it.second) } ?: -1
@@ -433,12 +280,11 @@ abstract class BaseBindingActivity<T : ViewDataBinding> : AppCompatActivity(), C
             lastMaxSide = maxSide
             lastMinSide = minSide
         }
-        if ((physicalChanged || densityFixPending) &&
-            screenRatio in MIN_SCREEN_RATIO..MAX_SCREEN_RATIO && contentInflated && !isFinishing && !isDestroyed
+        if (physicalChanged &&
+            screenRatio in MIN_SCREEN_RATIO..MAX_SCREEN_RATIO && !isFinishing && !isDestroyed
         ) {
             requestRecreate()
         }
-        refreshAutoSize()
     }
 
     /** 画中画模式变化：更新标志并设置过渡期，期间窗口尺寸变化由 [onConfigurationChanged] 跳过重建 */
@@ -485,12 +331,6 @@ abstract class BaseBindingActivity<T : ViewDataBinding> : AppCompatActivity(), C
         // RecyclerView detach）会残留 paused=true，导致新页面/返回后的图片请求全部
         // 挂起在 PauseInterceptor、只显示占位图，表现为"海报变成占位图且不滚动不恢复"
         ImageLoaderFactory.setPaused(false)
-    }
-
-    override fun onPause() {
-        super.onPause()
-        // 后台时取消延迟校正任务，避免页面不可见期间触发换算
-        window.decorView.removeCallbacks(refreshAutoSizeRunnable)
     }
 
     override fun onDestroy() {

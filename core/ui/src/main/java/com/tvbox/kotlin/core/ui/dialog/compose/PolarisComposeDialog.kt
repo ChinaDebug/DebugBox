@@ -83,6 +83,8 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.design.scaffold.applyPolarisSystemBars
 import com.tvbox.kotlin.core.design.theme.PolarisTheme
+import com.tvbox.kotlin.core.design.window.PORTRAIT_DESIGN_WIDTH_DP
+import com.tvbox.kotlin.core.design.window.ProvideWindowSize
 import com.tvbox.kotlin.core.ui.R as uiR
 import kotlinx.coroutines.delay
 import kotlin.math.sqrt
@@ -110,6 +112,9 @@ open class PolarisComposeDialog(
         dialogContent = content
     }
 
+    /** 返回键或触摸空白区关闭时回调，供子类恢复状态；按钮内的 close() 不触发 */
+    protected open fun onCancelDismiss() {}
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val composeView = ComposeView(context).apply {
@@ -122,18 +127,26 @@ open class PolarisComposeDialog(
         }
         this.composeView = composeView
         composeView.setContent {
-            PolarisTheme {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = scrimAlpha))
-                        // 只拦截触摸关闭，自身不可聚焦，避免抢走弹窗内容的遥控焦点
-                        .pointerInput(dismissOnTouchOutside) {
-                            detectTapGestures { if (dismissOnTouchOutside) dismiss() }
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    dialogContent?.invoke { dismiss() }
+            // 弹窗是独立 ComposeView 根，需单独挂载竖屏设计基准密度，与页面保持同一缩放
+            ProvideWindowSize {
+                PolarisTheme {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = scrimAlpha))
+                            // 只拦截触摸关闭，自身不可聚焦，避免抢走弹窗内容的遥控焦点
+                            .pointerInput(dismissOnTouchOutside) {
+                                detectTapGestures {
+                                    if (dismissOnTouchOutside) {
+                                        onCancelDismiss()
+                                        dismiss()
+                                    }
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        dialogContent?.invoke { dismiss() }
+                    }
                 }
             }
         }
@@ -142,6 +155,8 @@ open class PolarisComposeDialog(
         // 导致按键穿透到下层 Activity（弹窗内遥控失效）
         window?.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
         setCanceledOnTouchOutside(dismissOnTouchOutside)
+        // 系统返回键取消与触摸遮罩走同一套回调，保证两条关闭路径行为一致
+        setOnCancelListener { onCancelDismiss() }
         // 输入类弹窗键盘弹起时不顶动布局（SOFT_INPUT_ADJUST_NOTHING）
         window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
         window?.setGravity(Gravity.CENTER)
@@ -333,7 +348,8 @@ fun PolarisDialogInitialFocus(focusRequester: FocusRequester) {
 
 /**
  * vs_xxx 虚拟毫米单位换算：
- * 横屏以 1280×720mm 为设计基准、竖屏以 720mm 屏宽为基准（与 AutoSize 一致）。
+ * 横屏以 1280×720mm 为设计基准；竖屏由 [com.tvbox.kotlin.core.design.window.ProvideWindowSize]
+ * 统一按竖屏设计基准折算密度，mm 值直接取 dp，与页面内的固定 dp 尺寸保持同一缩放倍率。
  *
  * 横屏按宽高几何平均缩放：16:9 屏幕结果与旧公式完全一致，
  * 4:3 / 21:9 等非 16:9 设备上纵向尺寸不再偏大或偏小，避免内容溢出与整体偏移。
@@ -348,11 +364,13 @@ fun polarisVs(valueMm: Int): Dp {
         val scale = sqrt((width / 1280f) * (height / 720f))
         (valueMm * scale).dp
     } else {
-        (width * valueMm / 720f).dp
+        // 竖屏：mm 值来自 720 宽设计稿，而竖屏画布只有 420dp，必须按 420/720 等比折算，
+        // 直接把 mm 当 dp 用会让弹窗内边距、按钮高度比页面元素大约 71%
+        (valueMm * PORTRAIT_DESIGN_WIDTH_DP / 720f).dp
     }
 }
 
-/** 弹窗主操作按钮：primary 使用主题主色，否则使用次级面板色 */
+/** 弹窗主操作按钮：primary 使用主题主色，否则为次级面板色 */
 @Composable
 fun PolarisDialogButton(
     text: String,
@@ -641,7 +659,7 @@ fun PolarisGridSelectPanel(
     val configuration = LocalConfiguration.current
     val screenWidthPx = with(density) { configuration.screenWidthDp.dp.toPx() }
     val portrait = configuration.screenWidthDp < configuration.screenHeightDp
-    val designWidth = if (portrait) 720f else 1280f
+    val designWidth = if (portrait) PORTRAIT_DESIGN_WIDTH_DP else 1280f
     // 按最长选项文本测量宽度，决定竖屏能放下几列
     val measurer = rememberTextMeasurer()
     val measureStyle = MaterialTheme.typography.bodyMedium
@@ -676,7 +694,12 @@ fun PolarisGridSelectPanel(
     }
     // 无选中项时把初始焦点交给第一项，遥控器进入弹窗即可操作
     val focusIndex = if (selected in names.indices) selected else 0
-    val maxHeight = polarisVs(410)
+    // 竖屏按屏高比例展开列表，避免弹窗过矮只能显示两三行；横屏保持设计稿 vs_410
+    val maxHeight = if (portrait) {
+        (configuration.screenHeightDp.dp * 0.62f).coerceAtMost(polarisVs(720))
+    } else {
+        polarisVs(410)
+    }
     val scrollState = rememberScrollState()
     val initialRequester = remember { FocusRequester() }
     LaunchedEffect(focusIndex) {

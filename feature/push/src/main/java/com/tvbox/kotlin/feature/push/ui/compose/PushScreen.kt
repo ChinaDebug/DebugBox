@@ -25,7 +25,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.tvbox.kotlin.core.design.scaffold.PolarisScaffold
 import com.tvbox.kotlin.core.ui.QRCodeGen
 import com.tvbox.kotlin.core.ui.R as uiR
 import com.tvbox.kotlin.feature.push.ui.PushViewModel
@@ -39,8 +38,6 @@ import com.tvbox.kotlin.feature.push.ui.PushViewModel
 @Composable
 fun PushScreen(
     viewModel: PushViewModel,
-    onBack: () -> Unit,
-    embedded: Boolean = false,
 ) {
     val address by viewModel.address.collectAsStateWithLifecycle()
     val qrSizePx = with(LocalDensity.current) { QR_PX.dp.roundToPx() }
@@ -86,11 +83,7 @@ fun PushScreen(
         }
     }
 
-    if (embedded) {
-        content()
-    } else {
-        PolarisScaffold { content() }
-    }
+    content()
 }
 
 private const val QR_PX = 240

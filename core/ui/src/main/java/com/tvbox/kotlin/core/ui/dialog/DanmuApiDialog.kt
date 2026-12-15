@@ -2,6 +2,7 @@ package com.tvbox.kotlin.core.ui.dialog
 
 import android.content.Context
 import android.widget.Toast
+import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -78,11 +79,6 @@ class DanmuApiDialog(
                     ) { inputState.value = "" }
                     Spacer(Modifier.width(polarisVs(15)))
                     PolarisDialogButton(
-                        text = stringResource(uiR.string.dialog_cancel),
-                        modifier = Modifier.weight(1f),
-                    ) { close() }
-                    Spacer(Modifier.width(polarisVs(15)))
-                    PolarisDialogButton(
                         text = stringResource(uiR.string.dialog_confirm),
                         modifier = Modifier.weight(1f),
                         primary = true,
@@ -90,7 +86,7 @@ class DanmuApiDialog(
                         val value = inputState.value.trim()
                             .ifEmpty { AppConstants.DEFAULT_DANMU_API }
                         AppPreferencesHolder.putSync(AppConstants.DANMU_API, value)
-                        Toast.makeText(
+                        PolarisToast.makeText(
                             context,
                             context.getString(uiR.string.danmu_api_saved),
                             Toast.LENGTH_SHORT,

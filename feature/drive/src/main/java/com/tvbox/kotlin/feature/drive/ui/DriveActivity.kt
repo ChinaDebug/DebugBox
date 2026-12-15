@@ -6,6 +6,7 @@ import android.content.res.Configuration
 import android.os.Bundle
 import android.util.TypedValue
 import android.widget.Toast
+import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -86,7 +87,7 @@ class DriveActivity : AppCompatActivity() {
     private fun observeToast() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                viewModel.toast.collect { Toast.makeText(this@DriveActivity, it, Toast.LENGTH_SHORT).show() }
+                viewModel.toast.collect { PolarisToast.makeText(this@DriveActivity, it, Toast.LENGTH_SHORT).show() }
             }
         }
     }
@@ -97,7 +98,7 @@ class DriveActivity : AppCompatActivity() {
             if (item.isDrive()) {
                 val driveData = item.getDriveData() ?: return
                 viewModel.removeDrive(driveData.id)
-                Toast.makeText(this, getString(uiR.string.toast_drive_deleted, item.name), Toast.LENGTH_SHORT).show()
+                PolarisToast.makeText(this, getString(uiR.string.toast_drive_deleted, item.name), Toast.LENGTH_SHORT).show()
             }
             return
         }
@@ -110,7 +111,7 @@ class DriveActivity : AppCompatActivity() {
             if (StorageDriveType.isVideoType(item.fileType)) {
                 playVideoFile(item)
             } else {
-                Toast.makeText(this, getString(uiR.string.toast_preview_unsupported), Toast.LENGTH_SHORT).show()
+                PolarisToast.makeText(this, getString(uiR.string.toast_preview_unsupported), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -119,7 +120,7 @@ class DriveActivity : AppCompatActivity() {
     private fun playVideoFile(file: DriveFolderFile) {
         val url = file.fileUrl
         if (url.isNullOrEmpty()) {
-            Toast.makeText(this, getString(uiR.string.toast_file_addr_failed), Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(this, getString(uiR.string.toast_file_addr_failed), Toast.LENGTH_SHORT).show()
             return
         }
         val extras = buildPlayExtras(file)
@@ -184,7 +185,7 @@ class DriveActivity : AppCompatActivity() {
                             override fun onPathSelected(path: String) {
                                 // 本地目录以路径作为网盘名称
                                 viewModel.addDrive(path, StorageDriveType.TYPE.LOCAL, path)
-                                Toast.makeText(
+                                PolarisToast.makeText(
                                     this@DriveActivity,
                                     getString(uiR.string.toast_added_local_dir),
                                     Toast.LENGTH_SHORT
@@ -197,14 +198,14 @@ class DriveActivity : AppCompatActivity() {
                 StorageDriveType.TYPE.WEBDAV -> WebdavDialog(this)
                     .onConfirm { name, type, configJson ->
                         viewModel.addDrive(name, type, configJson)
-                        Toast.makeText(this, getString(uiR.string.toast_added_drive, name), Toast.LENGTH_SHORT).show()
+                        PolarisToast.makeText(this, getString(uiR.string.toast_added_drive, name), Toast.LENGTH_SHORT).show()
                     }
                     .show()
 
                 StorageDriveType.TYPE.ALISTWEB -> AlistDriveDialog(this)
                     .onConfirm { name, type, configJson ->
                         viewModel.addDrive(name, type, configJson)
-                        Toast.makeText(this, getString(uiR.string.toast_added_drive, name), Toast.LENGTH_SHORT).show()
+                        PolarisToast.makeText(this, getString(uiR.string.toast_added_drive, name), Toast.LENGTH_SHORT).show()
                     }
                     .show()
             }

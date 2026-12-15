@@ -23,7 +23,9 @@ import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
 /**
  * 通用确认对话框（Compose 版）。
  *
- * 用法保持不变：
+ * 仅保留确认操作：返回键或触摸空白关闭即放弃，不再提供取消按钮。
+ *
+ * 用法：
  * ```
  * ConfirmClearDialog(context)
  *     .title("确定清除所有收藏吗？")
@@ -36,9 +38,7 @@ class ConfirmClearDialog(context: Context) : PolarisComposeDialog(context) {
     private val titleState = mutableStateOf(context.getString(R.string.confirm_clear_all_data))
     private val titleColorState = mutableStateOf(AndroidColor.WHITE)
     private val confirmState = mutableStateOf(context.getString(R.string.dialog_confirm))
-    private val cancelState = mutableStateOf(context.getString(R.string.dialog_cancel))
     private var onConfirm: (() -> Unit)? = null
-    private var onCancel: (() -> Unit)? = null
 
     init {
         setDialogContent { close ->
@@ -59,10 +59,6 @@ class ConfirmClearDialog(context: Context) : PolarisComposeDialog(context) {
                 )
                 Spacer(Modifier.height(polarisVs(10)))
                 PolarisDialogActions {
-                    PolarisDialogButton(text = cancelState.value) {
-                        close()
-                        onCancel?.invoke()
-                    }
                     PolarisDialogButton(text = confirmState.value, primary = true) {
                         close()
                         onConfirm?.invoke()
@@ -83,18 +79,8 @@ class ConfirmClearDialog(context: Context) : PolarisComposeDialog(context) {
         return this
     }
 
-    fun cancelText(text: String): ConfirmClearDialog {
-        cancelState.value = text
-        return this
-    }
-
     fun onConfirm(block: () -> Unit): ConfirmClearDialog {
         onConfirm = block
-        return this
-    }
-
-    fun onCancel(block: () -> Unit): ConfirmClearDialog {
-        onCancel = block
         return this
     }
 }

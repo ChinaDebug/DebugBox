@@ -18,8 +18,8 @@
 
         <ProgressBar
             android:id="@+id/play_loading"
-            android:layout_width="@dimen/vs_50"
-            android:layout_height="@dimen/vs_50"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
             android:layout_gravity="center"
             android:indeterminateBehavior="repeat"
             android:indeterminateTintMode="src_atop"
@@ -28,8 +28,8 @@
 
         <ImageView
             android:id="@+id/play_load_error"
-            android:layout_width="@dimen/vs_50"
-            android:layout_height="@dimen/vs_50"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
             android:layout_gravity="center"
             android:alpha="0.75"
             android:focusable="false"
@@ -43,10 +43,8 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center"
-        android:layout_marginTop="@dimen/vs_50"
         android:text="Now Loading"
-        android:textColor="@color/color_FFFFFF_80"
-        android:textSize="@dimen/ts_24" />
+        android:textColor="@color/color_FFFFFF_80" />
 
     <!-- 纯音频模式面板：覆盖视频画面显示波形/歌名/歌词，歌词区按可用高度自适应（小窗/全屏均可读）。
          由 PlayFragment 经 MyVideoView.setAudioPanel 注入播放器内部（渲染层与控制层之间） -->
@@ -85,25 +83,19 @@
                 android:ellipsize="end"
                 android:gravity="center"
                 android:maxLines="1"
-                android:paddingLeft="@dimen/vs_40"
-                android:paddingRight="@dimen/vs_40"
                 android:text=""
                 android:textColor="@android:color/white"
-                android:textSize="24sp"
                 android:textStyle="bold" />
 
             <com.tvbox.kotlin.core.ui.widget.AudioWaveView
                 android:id="@+id/audio_wave"
-                android:layout_width="96dp"
-                android:layout_height="24dp"
-                android:layout_marginTop="8dp" />
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content" />
 
             <com.tvbox.kotlin.feature.play.ui.widget.LrcView
                 android:id="@+id/lrc_view"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_marginTop="8dp"
-                android:layout_marginBottom="20dp"
                 android:layout_weight="1" />
 
         </LinearLayout>

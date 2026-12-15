@@ -6,6 +6,7 @@ import android.os.Looper
 import android.text.TextUtils
 import android.view.KeyEvent
 import android.widget.Toast
+import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -382,7 +383,7 @@ class SearchSubtitleDialog(context: Context) : PolarisComposeDialog(context) {
     /** 发起搜索 */
     fun search(wd: String) {
         if (TextUtils.isEmpty(wd)) {
-            Toast.makeText(context, context.getString(uiR.string.subtitle_search_empty_input), Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(context, context.getString(uiR.string.subtitle_search_empty_input), Toast.LENGTH_SHORT).show()
             return
         }
         searchPage = true
@@ -401,12 +402,12 @@ class SearchSubtitleDialog(context: Context) : PolarisComposeDialog(context) {
     private fun onSearchResult(subtitleData: SubtitleData?) {
         loading = false
         if (subtitleData == null) {
-            Toast.makeText(context, context.getString(uiR.string.subtitle_search_error), Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(context, context.getString(uiR.string.subtitle_search_error), Toast.LENGTH_SHORT).show()
             return
         }
         val data = subtitleData.subtitleList
         if (data == null) {
-            Toast.makeText(context, context.getString(uiR.string.subtitle_search_no_result), Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(context, context.getString(uiR.string.subtitle_search_no_result), Toast.LENGTH_SHORT).show()
             return
         }
         if (data.isNotEmpty()) {
@@ -461,7 +462,7 @@ class SearchSubtitleDialog(context: Context) : PolarisComposeDialog(context) {
         if (data.isNullOrEmpty()) {
             // 详情页无可用字幕时回到搜索列表
             backToSearchList()
-            Toast.makeText(context, context.getString(uiR.string.subtitle_search_no_result), Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(context, context.getString(uiR.string.subtitle_search_no_result), Toast.LENGTH_SHORT).show()
             return
         }
         results = data
@@ -490,7 +491,7 @@ class SearchSubtitleDialog(context: Context) : PolarisComposeDialog(context) {
 
     private fun repository(): SubtitleRepository? {
         return subtitleRepository ?: run {
-            Toast.makeText(context, context.getString(uiR.string.subtitle_search_error), Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(context, context.getString(uiR.string.subtitle_search_error), Toast.LENGTH_SHORT).show()
             null
         }
     }
@@ -499,7 +500,7 @@ class SearchSubtitleDialog(context: Context) : PolarisComposeDialog(context) {
     fun notifyLoadResult(success: Boolean, message: String?) {
         mainHandler.post {
             if (!TextUtils.isEmpty(message)) {
-                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                PolarisToast.makeText(context, message.orEmpty(), Toast.LENGTH_SHORT).show()
             }
             if (success) {
                 dismiss()

@@ -42,7 +42,7 @@ fun Modifier.polarisFocus(
     shape: Shape = RoundedCornerShape(12.dp),
     accent: Color = Color.Unspecified,
     scale: Float = 1.05f,
-    focusRing: Dp = 2.dp,
+    focusRing: Dp = 1.5.dp,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     onFocusChanged: ((Boolean) -> Unit)? = null,
@@ -86,11 +86,14 @@ fun Modifier.polarisFocus(
         .then(input)
         // 焦点项绘制在最上层，避免放大后的边缘被相邻卡片覆盖，看起来像被剪裁
         .zIndex(if (focused) 1f else 0f)
+        // 描边必须画在缩放之外：调用方的 .background() 位于本修饰符更外层（不参与缩放），
+        // 若把描边放进 graphicsLayer 内，放大后的描边会与未缩放的底色错位，
+        // 中间露出一圈父容器背景，就是各页面看到的“聚焦边框镂空”
+        .then(ringModifier)
         .graphicsLayer {
             scaleX = scaleValue
             scaleY = scaleValue
         }
-        .then(ringModifier)
 }
 
 /**

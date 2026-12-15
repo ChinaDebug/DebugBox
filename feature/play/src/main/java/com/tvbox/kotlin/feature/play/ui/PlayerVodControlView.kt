@@ -93,6 +93,7 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -113,12 +114,15 @@ import com.tvbox.kotlin.core.design.window.PolarisWindowSize
 import com.tvbox.kotlin.core.design.window.ProvideWindowSize
 import com.tvbox.kotlin.core.player.PlayerConstants
 import com.tvbox.kotlin.core.player.subtitle.widget.SimpleSubtitleView
+import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
+import com.tvbox.kotlin.core.ui.util.PolarisMetrics
 import com.tvbox.kotlin.core.ui.R as CoreUiR
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** 控制栏按钮聚焦时的主题色背景，未聚焦保持透明 */
 @Composable
@@ -178,8 +182,6 @@ class PlayerVodControlView @JvmOverloads constructor(
         private const val SLIDE_TICK_INTERVAL = 100L
         /** 方向键松手后延迟提交（毫秒）：连续 DOWN/UP 序列视为同一次长按 */
         private const val SLIDE_COMMIT_DELAY = 150L
-        /** 倍速长按判定延迟（毫秒） */
-        private const val SPEED_LONG_PRESS_DELAY = 500L
         /** 片头/片尾跳过时间上限（秒），超过回绕为 0（600 = 10 分钟） */
         private const val MAX_SKIP_SECONDS = 600
 
@@ -218,11 +220,9 @@ class PlayerVodControlView @JvmOverloads constructor(
         fun onSpeedLongPressRelease()
         fun onScreenLongPressSpeed(): Boolean
         fun onScreenLongPressSpeedRelease()
-        fun onScaleClick()
         fun onPlayerClick()
         fun onSubtitleClick()
         fun onDanmuClick()
-        fun onQualityClick()
         fun onSettingsClick()
         fun onAudioClick()
         fun onVideoClick()
@@ -281,7 +281,6 @@ class PlayerVodControlView @JvmOverloads constructor(
     private var seekPreviewMs by mutableStateOf(-1L)
 
     private var speedText by mutableStateOf("x1.00")
-    private var scaleTextState by mutableStateOf("")
     private var playerTextState by mutableStateOf("")
 
     private var screenNetSpeed by mutableStateOf(false)
@@ -474,6 +473,8 @@ class PlayerVodControlView @JvmOverloads constructor(
         composeView.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         composeView.post { requestComposeHostFocus() }
         composeView.setContent {
+            // 控制层与其他页面的 Compose 界面使用同一设计基准（横屏 1280dp / 竖屏 420dp），
+            // 固定 dp/sp（字号、内边距、聚焦描边）随之等比缩放；vs_xx 由 polarisVs 单独折算
             ProvideWindowSize {
                 PolarisTheme(accent = accent) {
                     PlayerControlContent()
@@ -503,8 +504,8 @@ class PlayerVodControlView @JvmOverloads constructor(
         if (hostActivity != null) {
             view.setTextSize(SubtitleHelper.getTextSize(hostActivity).toFloat())
         }
-        val h = resources.getDimensionPixelSize(CoreUiR.dimen.vs_20)
-        val v = resources.getDimensionPixelSize(CoreUiR.dimen.vs_15)
+        val h = PolarisMetrics.px(resources, CoreUiR.dimen.vs_20)
+        val v = PolarisMetrics.px(resources, CoreUiR.dimen.vs_15)
         view.setPadding(h, v, h, v)
     }
 
@@ -713,11 +714,6 @@ class PlayerVodControlView @JvmOverloads constructor(
     /** 设置倍速显示 */
     fun setSpeedText(speed: Float) {
         speedText = String.format(Locale.getDefault(), "x%.2f", speed)
-    }
-
-    /** 设置缩放显示 */
-    fun setScaleText(text: String) {
-        scaleTextState = text
     }
 
     /** 设置解码器角标 */
@@ -1316,7 +1312,7 @@ class PlayerVodControlView @JvmOverloads constructor(
     }
 
     private fun isPortraitMode(): Boolean {
-        // 以控制层自身真实像素方向为准：配置宽高可能被 AutoSize 改写，
+        // 以控制层自身真实像素方向为准：配置宽高可能受密度折算影响，
         // 详情页预览等宿主也未固定 requestedOrientation，按配置判断会在旋转后误判
         if (width > 0 && height > 0) return height > width
         val cfg = resources.configuration
@@ -1426,29 +1422,22 @@ class PlayerVodControlView @JvmOverloads constructor(
     }
 
     /**
-     * vs_xxx 虚拟毫米换算：按窗口宽度映射设计基准（横屏 1280、竖屏 720）。
-     * 使用固定比例而非 resources.displayMetrics.density，避免 AutoSize 基准随旋转变化
-     * 导致横竖屏控件尺寸被整体放大。
+     * vs_xxx 虚拟毫米换算：统一走 [polarisVs]，与页面/弹窗同一设计基准。
+     * 控制层已参与 [ProvideWindowSize] 的密度折算，不能再按物理宽度手算毫米，
+     * 否则同一尺寸会被缩放两次（图标、字号反而变小）。
      */
-    private fun vs(id: Int): Dp {
+    @Composable
+    private fun vs(id: Int): Dp = polarisVs(readMm(id))
+
+    /** 字号同样按设计基准换算，保证与 XML 的 ts_xxx 观感一致 */
+    @Composable
+    private fun ts(id: Int): TextUnit = polarisVs(readMm(id)).value.coerceAtLeast(9f).sp
+
+    /** 读取 vs_xx / ts_xx 资源里的虚拟毫米值 */
+    private fun readMm(id: Int): Int {
         val value = TypedValue()
         resources.getValue(id, value, true)
-        val mm = TypedValue.complexToFloat(value.data)
-        return mmToDp(mm).dp
-    }
-
-    /** 字号同样按窗口宽度换算，保证与 XML 的 ts_xxx 观感一致 */
-    private fun ts(id: Int): TextUnit {
-        val value = TypedValue()
-        resources.getValue(id, value, true)
-        val mm = TypedValue.complexToFloat(value.data)
-        return mmToDp(mm).coerceAtLeast(9f).sp
-    }
-
-    private fun mmToDp(mm: Float): Float {
-        val dm = resources.displayMetrics
-        val designWidth = if (dm.widthPixels >= dm.heightPixels) 1280f else 720f
-        return mm * dm.widthPixels / (designWidth * dm.density)
+        return TypedValue.complexToFloat(value.data).roundToInt()
     }
 
     // ------------------------------------------------------------------
@@ -1979,7 +1968,8 @@ class PlayerVodControlView @JvmOverloads constructor(
                 .padding(start = vs(CoreUiR.dimen.vs_50))
                 .size(vs(CoreUiR.dimen.vs_50))
                 .background(Color(0x66000000), CircleShape)
-                .polarisFocus(shape = CircleShape, onClick = { toggleLock() }),
+                // 控制层叠在视频画面上，聚焦描边固定白色，不随 App 明暗主题变成深色
+                .polarisFocus(shape = CircleShape, accent = Color.White, onClick = { toggleLock() }),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -2131,7 +2121,10 @@ class PlayerVodControlView @JvmOverloads constructor(
                     )
                 }
             }
-            // 进度行
+            // 进度行：左右时长与进度条两端对称留白，进度条两侧等量内缩后仍居中；
+            // 总时长宽度与位置保持不变，已播放时长右对齐贴近进度条左端
+            val timeWidth = if (portraitBottomUi) 48.dp else 58.dp
+            val timeGap = if (portraitBottomUi) 6.dp else 10.dp
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -2142,10 +2135,10 @@ class PlayerVodControlView @JvmOverloads constructor(
                     currentTimeText(),
                     color = Color.White,
                     fontSize = 13.sp,
-                    modifier = Modifier
-                        .width(if (portraitBottomUi) 48.dp else 58.dp)
-                        .padding(start = 2.dp)
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.width(timeWidth)
                 )
+                Spacer(Modifier.width(timeGap))
                 PlayerSeekBar(
                     progress = seekProgressFraction(),
                     buffered = (bufferedUi.coerceIn(0, 100)) / 100f,
@@ -2154,13 +2147,13 @@ class PlayerVodControlView @JvmOverloads constructor(
                         .weight(1f)
                         .height(20.dp)
                 )
+                Spacer(Modifier.width(timeGap))
                 Text(
                     stringForTime(durationUi),
                     color = Color.White,
                     fontSize = 13.sp,
-                    modifier = Modifier
-                        .width(if (portraitBottomUi) 48.dp else 58.dp)
-                        .padding(end = 2.dp)
+                    textAlign = TextAlign.Start,
+                    modifier = Modifier.width(timeWidth)
                 )
             }
 
@@ -2397,6 +2390,7 @@ class PlayerVodControlView @JvmOverloads constructor(
                                     )
                                     .polarisFocus(
                                         shape = RoundedCornerShape(4.dp),
+                                        accent = Color.White,
                                         onClick = {
                                             if (!lockedUi) {
                                                 parseListState.forEach { it.setDefault(it === bean) }
@@ -2438,6 +2432,7 @@ class PlayerVodControlView @JvmOverloads constructor(
                     .focusRequester(speedFocus)
                     .polarisFocus(
                         shape = CircleShape,
+                        accent = Color.White,
                         onClick = { if (!lockedUi) listener?.onSpeedClick() },
                         onLongClick = {
                             if (!lockedUi) {
@@ -2478,8 +2473,6 @@ class PlayerVodControlView @JvmOverloads constructor(
                     maxLines = 1,
                     modifier = Modifier
                         .offset(x = (-3).dp, y = 4.dp)
-                        .background(Color(0x33000000), RoundedCornerShape(2.dp))
-                        .padding(horizontal = 2.dp, vertical = 1.dp)
                 )
             }
         }
@@ -2503,6 +2496,7 @@ class PlayerVodControlView @JvmOverloads constructor(
                 .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                 .polarisFocus(
                     shape = CircleShape,
+                    accent = Color.White,
                     onClick = onClick,
                     onFocusChanged = { focused = it },
                 ),
@@ -2537,6 +2531,7 @@ class PlayerVodControlView @JvmOverloads constructor(
                 .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                 .polarisFocus(
                     shape = RoundedCornerShape(6.dp),
+                    accent = Color.White,
                     // 片头/片尾按钮不放大，保证聚焦框高度与其他圆形按钮完全一致
                     scale = 1f,
                     onClick = onClick,
@@ -2548,7 +2543,8 @@ class PlayerVodControlView @JvmOverloads constructor(
             Text(
                 text,
                 color = Color.White,
-                fontSize = ts(CoreUiR.dimen.ts_16),
+                // 片头/片尾时间与倍速文字同字号：16sp 会撑出 vs_45 按钮边界，聚焦框包不住
+                fontSize = ts(CoreUiR.dimen.ts_12),
                 fontWeight = FontWeight.Bold,
                 maxLines = 1
             )

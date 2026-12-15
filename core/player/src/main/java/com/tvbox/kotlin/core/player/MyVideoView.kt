@@ -65,6 +65,10 @@ class MyVideoView @JvmOverloads constructor(
     var audioOnly = false
         private set
 
+    /** 片源分辨率过高（2K 以上）导致画面处理被自动关闭，宿主据此提示并置灰调节入口 */
+    var isEffectsSuppressedByResolution = false
+        private set
+
     /** 纯音频模式变化回调（检测到/手动切换时触发） */
     var onAudioModeChanged: ((Boolean) -> Unit)? = null
 
@@ -119,9 +123,6 @@ class MyVideoView @JvmOverloads constructor(
 
     private var surfaceView: SurfaceView? = null
     private var textureView: TextureView? = null
-
-    /** 视频宽高比（0 表示未知） */
-    private var videoAspect: Float = 0f
 
     private val speedMeter = NetworkSpeedMeter()
     private var mSpeed: Float = 1f
@@ -269,9 +270,17 @@ class MyVideoView @JvmOverloads constructor(
         }
         exoPlayer?.let { bindRenderView(it) }
         ratioLayout.requestLayout()
+        // 新建的画面层需要一次完整的 layout/draw 才会真正上屏；
+        // 纹理层切到 SurfaceView 后若宿主尺寸同时在变化，可能停留在黑屏直到用户操作触发重绘
+        renderHost.post {
+            renderHost.requestLayout()
+            ratioLayout.requestLayout()
+            renderHost.invalidate()
+        }
     }
 
-    /** 设置渲染类型（Surface/Texture），切换时重建画面层；预览小窗模式强制纹理层 */    fun setRenderType(type: Int) {
+    /** 设置渲染类型（Surface/Texture），切换时重建画面层；预览小窗模式强制纹理层 */
+    fun setRenderType(type: Int) {
         val desired = if (previewWindowMode) PlayerConstants.RENDER_TEXTURE else type
         val normalized = if (desired == PlayerConstants.RENDER_SURFACE) {
             PlayerConstants.RENDER_SURFACE
@@ -284,45 +293,9 @@ class MyVideoView @JvmOverloads constructor(
     }
 
     /**
-     * 按比例容器：根据缩放模式与宽高比计算画面尺寸，FIT 留黑边、ZOOM 裁剪、FILL 拉伸。
+     * 画面层容器：铺满渲染宿主，仅用于向画质增强提供画布尺寸。
      */
     private inner class RatioLayout(context: Context) : FrameLayout(context) {
-
-        var resizeMode: Int = RESIZE_FIT
-        var aspectRatio: Float = 0f
-
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val width = MeasureSpec.getSize(widthMeasureSpec)
-            val height = MeasureSpec.getSize(heightMeasureSpec)
-            var targetW = width
-            var targetH = height
-            val ar = if (aspectRatio > 0f) aspectRatio else videoAspect
-            if (ar > 0f && width > 0 && height > 0) {
-                when (resizeMode) {
-                    RESIZE_FILL -> Unit
-                    RESIZE_ZOOM -> {
-                        if (width.toFloat() / height > ar) {
-                            targetH = (width / ar).toInt()
-                        } else {
-                            targetW = (height * ar).toInt()
-                        }
-                    }
-                    else -> {
-                        if (width.toFloat() / height > ar) {
-                            targetW = (height * ar).toInt()
-                        } else {
-                            targetH = (width / ar).toInt()
-                        }
-                    }
-                }
-            }
-            setMeasuredDimension(targetW, targetH)
-            val childW = MeasureSpec.makeMeasureSpec(targetW, MeasureSpec.EXACTLY)
-            val childH = MeasureSpec.makeMeasureSpec(targetH, MeasureSpec.EXACTLY)
-            for (i in 0 until childCount) {
-                getChildAt(i).measure(childW, childH)
-            }
-        }
 
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
             super.onSizeChanged(w, h, oldw, oldh)
@@ -394,15 +367,10 @@ class MyVideoView @JvmOverloads constructor(
         }
 
         override fun onVideoSizeChanged(videoSize: VideoSize) {
-            videoAspect = if (videoSize.width > 0 && videoSize.height > 0) {
-                videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
-            } else {
-                0f
-            }
-            ratioLayout.requestLayout()
             if (videoSize.width > 0 && videoSize.height > 0 && audioOnly) {
                 setAudioMode(false)
             }
+            suppressEffectsForHighResolution(videoSize.width, videoSize.height)
             // 以兜底后的有效尺寸通知宿主，避免解码器上报 0x0 时标签为空
             val effective = this@MyVideoView.videoSize
             onVideoSizeChangedListener?.invoke(effective?.getOrNull(0) ?: 0, effective?.getOrNull(1) ?: 0)
@@ -487,6 +455,17 @@ class MyVideoView @JvmOverloads constructor(
     }
 
     /** 装配媒体源并开始准备（内部流程） */
+    /**
+     * 4K 以上片源自动关闭画面处理：效果链在此切换回零拷贝直出，
+     * 优先保证高码率播放的流畅度；切源时由 [startPlayLogic] 重置。
+     */
+    private fun suppressEffectsForHighResolution(width: Int, height: Int) {
+        if (isEffectsSuppressedByResolution || videoEffects.isEmpty()) return
+        if (minOf(width, height) < HIGH_RES_EFFECT_MAX_SHORT_SIDE) return
+        isEffectsSuppressedByResolution = true
+        runCatching { exoPlayer?.setVideoEffects(emptyList()) }
+    }
+
     private fun startPlayLogic() {
         val url = currentUrl ?: return
         val player = ensurePlayer()
@@ -494,6 +473,7 @@ class MyVideoView @JvmOverloads constructor(
         setPlayState(PlayerConstants.STATE_PREPARING)
         player.setMediaSource(MediaSources.create(context, url, headers, overrideExtension))
         // 效果链须在 prepare 前装配（空列表用于清除上一集残留效果）
+        isEffectsSuppressedByResolution = false
         player.setVideoEffects(videoEffects)
         player.prepare()
         player.play()
@@ -608,33 +588,6 @@ class MyVideoView @JvmOverloads constructor(
     }
 
     fun getSpeed(): Float = mSpeed
-
-    /** 设置画面缩放类型，取值见 [PlayerConstants.SCREEN_SCALE_*] */
-    fun setScreenScaleType(scale: Int) {
-        when (scale) {
-            PlayerConstants.SCREEN_SCALE_16_9 -> {
-                ratioLayout.resizeMode = RESIZE_FIT
-                ratioLayout.aspectRatio = 16f / 9f
-            }
-            PlayerConstants.SCREEN_SCALE_4_3 -> {
-                ratioLayout.resizeMode = RESIZE_FIT
-                ratioLayout.aspectRatio = 4f / 3f
-            }
-            PlayerConstants.SCREEN_SCALE_MATCH_PARENT -> {
-                ratioLayout.resizeMode = RESIZE_FILL
-                ratioLayout.aspectRatio = 0f
-            }
-            PlayerConstants.SCREEN_SCALE_CENTER_CROP -> {
-                ratioLayout.resizeMode = RESIZE_ZOOM
-                ratioLayout.aspectRatio = 0f
-            }
-            else -> {
-                ratioLayout.resizeMode = RESIZE_FIT
-                ratioLayout.aspectRatio = 0f
-            }
-        }
-        ratioLayout.requestLayout()
-    }
 
     /** 挂载外部控制层（覆盖在渲染层之上，占满全屏） */
     fun setVideoController(controller: View?) {
@@ -868,10 +821,8 @@ class MyVideoView @JvmOverloads constructor(
         private const val DANMU_SEEK_REPAUSE_DELAY = 80L
         private const val AUDIO_MODE_CHECK_DELAY_MS = 500L
 
-        /** 画面缩放模式：等比适配 / 拉伸填满 / 裁剪填满 */
-        private const val RESIZE_FIT = 0
-        private const val RESIZE_FILL = 1
-        private const val RESIZE_ZOOM = 2
+        /** 画面处理的短边上限：4K 及以上片源（短边 > 2160）不再执行效果，切回零拷贝直出 */
+        private const val HIGH_RES_EFFECT_MAX_SHORT_SIDE = 2160
 
         /** 纯音频扩展名：命中即按纯音频模式播放 */
         private val AUDIO_EXTS = setOf(

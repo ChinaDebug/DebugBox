@@ -8,6 +8,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
 import android.widget.Toast
+import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.animation.core.LinearEasing
@@ -130,6 +131,8 @@ import com.tvbox.kotlin.core.design.component.PolarisWallpaperBackdrop
 import com.tvbox.kotlin.core.design.component.polarisGlass
 import com.tvbox.kotlin.core.design.component.rememberPosterSurfaceColor
 import com.tvbox.kotlin.core.design.component.PosterCard
+import com.tvbox.kotlin.core.design.component.PosterGridItemPadding
+import com.tvbox.kotlin.core.design.component.PosterGridSpacing
 import com.tvbox.kotlin.core.design.component.samplePosterSurfaceColor
 import com.tvbox.kotlin.core.design.component.SectionHeader
 import com.tvbox.kotlin.core.design.focus.polarisFocus
@@ -138,6 +141,7 @@ import com.tvbox.kotlin.core.design.scaffold.PolarisScaffold
 import com.tvbox.kotlin.core.design.scaffold.legacyStatusBarHeightPx
 import com.tvbox.kotlin.core.design.window.LocalWindowSize
 import com.tvbox.kotlin.core.design.window.PolarisWindowSize
+import com.tvbox.kotlin.core.design.window.ProvideWindowSize
 import com.tvbox.kotlin.core.spider.ApiConfig
 import com.tvbox.kotlin.core.ui.AppNavigator
 import com.tvbox.kotlin.core.ui.R as uiR
@@ -179,6 +183,7 @@ fun HomeScreen(
     navigator: AppNavigator,
     apiConfig: ApiConfig,
     fastSearchMode: Boolean,
+    showSourceCapsule: Boolean = true,
     historyChecking: Boolean = false,
     historyHasUpdate: Boolean = false,
     pageRequest: Pair<String, Long>? = null,
@@ -237,7 +242,7 @@ fun HomeScreen(
 
     LaunchedEffect(toastText) {
         val text = toastText ?: return@LaunchedEffect
-        Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+        PolarisToast.makeText(context, text, Toast.LENGTH_SHORT).show()
         toastText = null
     }
 
@@ -388,6 +393,7 @@ fun HomeScreen(
                 HomeTopBar(
                     sourceName = sourceName.ifBlank { stringResource(uiR.string.app_name) },
                     compact = windowSize == PolarisWindowSize.Compact,
+                    showSource = showSourceCapsule,
                     // 横屏搜索入口移到左侧导航顶部，顶栏只保留站点选择
                     showSearch = windowSize == PolarisWindowSize.Compact,
                     // 站点选择入口移到右上角
@@ -740,10 +746,10 @@ private fun HomeCompactContent(
     onRetryRecommend: () -> Unit,
     onHeroColor: (Color) -> Unit,
 ) {
-    // 列数与收藏/历史/详情统一：竖屏 4 列、平板 5 列、电视横屏 6 列
+    // 列数与收藏/历史/详情统一：竖屏 3 列、横屏 6 列；
+    // 统一基准下平板横屏与电视横屏共用 1280dp 画布，不再按设备类型单独区分列数
     val span = when (LocalWindowSize.current) {
         PolarisWindowSize.Compact -> 3
-        PolarisWindowSize.Medium -> 5
         else -> 6
     }
     // 推荐标题需在 Composable 上下文中解析，LazyGridScope DSL 内不能直接调用 stringResource
@@ -812,7 +818,7 @@ private fun HomeCompactContent(
             // 底部预留悬浮导航胶囊（58dp 高 + 上下留白 + 系统导航栏）的空间
             contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 96.dp),
             // 卡片项自带 3dp 左右留白，横向 6dp 与之合计 12dp，与纵向间距一致
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(PosterGridSpacing),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
                 .fillMaxSize()
@@ -1019,7 +1025,7 @@ private fun CompactPosterItem(
 ) {
     Box(
         Modifier
-            .padding(horizontal = 3.dp)
+            .padding(horizontal = PosterGridItemPadding)
             .onPreviewKeyEvent { event ->
                 if (index < span && event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
                     runCatching { categoryFocusRequester.requestFocus() }
@@ -1035,6 +1041,7 @@ private fun CompactPosterItem(
 private fun HomeTopBar(
     sourceName: String,
     compact: Boolean,
+    showSource: Boolean,
     showSearch: Boolean,
     onSource: () -> Unit,
     onSearch: () -> Unit,
@@ -1060,13 +1067,15 @@ private fun HomeTopBar(
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 左上角统一使用玻璃胶囊作为站点选择入口，横竖屏一致
+        // 左上角统一使用玻璃胶囊作为站点选择入口，横竖屏一致；可在设置页关闭显示
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            SourceCapsule(
-                name = sourceName,
-                compact = compact,
-                onClick = onSource,
-            )
+            if (showSource) {
+                SourceCapsule(
+                    name = sourceName,
+                    compact = compact,
+                    onClick = onSource,
+                )
+            }
         }
         // 右侧整组靠齐屏幕右边；竖屏隐藏 wifi 与时间，避免挤压按钮
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1115,8 +1124,6 @@ private fun SourceCapsule(
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(50)
-    // 站点名过长时聚焦滚动显示（marquee 效果），未聚焦仍用省略号
-    var focused by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier
             .widthIn(max = if (compact) 220.dp else 260.dp)
@@ -1124,7 +1131,6 @@ private fun SourceCapsule(
             // 胶囊底色跟随主题 surface + 玻璃高光，文字用 onSurface 保证各主题可读
             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.80f), shape)
             .polarisGlass(shape, alpha = 0.08f, borderAlpha = 0.28f)
-            .onFocusChanged { focused = it.isFocused }
             .polarisFocus(shape = shape, scale = 1.04f, onClick = onClick)
             .clip(shape)
             .padding(horizontal = 14.dp, vertical = 6.dp),
@@ -1136,10 +1142,10 @@ private fun SourceCapsule(
             else MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            // 站名超长时无论是否聚焦都持续滚动，避免省略号丢失站点信息
             modifier = Modifier
                 .weight(1f, fill = false)
-                .then(if (focused) Modifier.basicMarquee() else Modifier),
+                .basicMarquee(),
         )
         Spacer(Modifier.width(6.dp))
         Icon(
@@ -1672,7 +1678,6 @@ private fun RecommendGrid(
     val windowSize = LocalWindowSize.current
     val span = when (windowSize) {
         PolarisWindowSize.Compact -> 3
-        PolarisWindowSize.Medium -> 5
         else -> 6
     }
     val itemRequesters = remember { mutableMapOf<Int, FocusRequester>() }
@@ -1808,7 +1813,6 @@ private fun CategoryGrid(
     val windowSize = LocalWindowSize.current
     val span = when (windowSize) {
         PolarisWindowSize.Compact -> 3
-        PolarisWindowSize.Medium -> 5
         else -> 6
     }
     LaunchedEffect(gridState, state.items.size, state.ended) {
@@ -1921,128 +1925,31 @@ private fun SourceDialog(
     onDismiss: () -> Unit,
     onSelect: (SourceBean) -> Unit,
 ) {
-    val compact = LocalWindowSize.current == PolarisWindowSize.Compact
-    val listHeight = (LocalConfiguration.current.screenHeightDp * 0.68f).dp
+    // 与设置页站点弹窗同源：源越多列越多（1~3 列）、宽度同一条公式；
+    // 竖屏列数由面板内部按最长站名自适应，这里不再单独强制单列，避免两处弹窗尺寸不一致
+    val extraSpan = minOf(2, sources.size / 20)
+    val span = extraSpan + 1
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Surface(
-            modifier = Modifier.polarisGlass(
-                shape = RoundedCornerShape(18.dp),
-                alpha = 0.05f,
-                borderAlpha = 0.55f,
-                tint = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
-            ),
-            shape = RoundedCornerShape(18.dp),
-            color = Color.Transparent,
-            // 表面色带透明度时 contentColorFor 无法匹配，需显式指定保证标题可见
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        ) {
-            Column(
-                Modifier
-                    .padding(16.dp)
-                    .fillMaxWidth(if (compact) 0.9f else 0.62f)
-                    .widthIn(max = 560.dp)
-            ) {
-                Box(Modifier.fillMaxWidth()) {
-                    Text(
-                        text = stringResource(R.string.home_source_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 48.dp)
-                            .align(Alignment.Center),
-                    )
-                    if (hasMultiRepo) {
-                        MultiRepoButton(
-                            onClick = onMultiRepo,
-                            modifier = Modifier.align(Alignment.CenterEnd),
-                        )
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                // 列数规则与设置页站点弹窗（SelectDialog）一致：源越多列越多，1~3 列，
-                // 保证首页与设置页的站点排列一致；竖屏窄屏固定单列，避免长站名被省略
-                val maxColumns = when (LocalWindowSize.current) {
-                    PolarisWindowSize.Compact -> 1
-                    PolarisWindowSize.Medium -> 2
-                    else -> 3
-                }
-                val sourceColumns = minOf(1 + sources.size / 20, maxColumns)
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(sourceColumns),
-                    modifier = Modifier.heightIn(max = if (compact) listHeight else 280.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    // 不指定 key：多仓线路可能存在重复地址，用地址作 key 会抛 "Key was already used" 闪退
-                    itemsIndexed(sources) { _, bean ->
-                        SourceRow(
-                            bean = bean,
-                            selected = bean.key == currentKey,
-                            onClick = { onSelect(bean) },
-                        )
-                    }
-                }
-            }
+        // Dialog 是独立窗口，需包一层 ProvideWindowSize 才会继承页面的设计基准
+        ProvideWindowSize {
+            PolarisGridSelectPanel(
+                tip = stringResource(R.string.home_source_title),
+                names = sources.map { it.name ?: it.key ?: "" },
+                spanCount = span,
+                onSelected = { index -> onSelect(sources[index]) },
+                onDismiss = onDismiss,
+                selected = sources.indexOfFirst { it.key == currentKey },
+                widthMm = 380 + 200 * extraSpan,
+                footerText = if (hasMultiRepo) stringResource(R.string.home_multi_repo) else null,
+                onFooterClick = onMultiRepo,
+            )
         }
     }
 }
 
-/** 站点弹窗右上角「多仓」入口：仅当前订阅为多仓源时显示 */
-@Composable
-private fun MultiRepoButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(8.dp)
-    Box(
-        modifier = modifier
-            .height(26.dp)
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f), shape)
-            .polarisFocus(shape = shape, scale = 1.04f, onClick = onClick)
-            .padding(horizontal = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = stringResource(R.string.home_multi_repo),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
-private fun SourceRow(bean: SourceBean, selected: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(10.dp)
-    // 站点名过长时聚焦滚动显示，避免省略号截断后无法看全
-    var focused by remember { mutableStateOf(false) }
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(38.dp)
-            .background(
-                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f),
-                shape,
-            )
-            .onFocusChanged { focused = it.isFocused }
-            .polarisFocus(shape = shape, scale = 1.03f, onClick = onClick)
-            .padding(horizontal = 12.dp),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Text(
-            text = bean.name ?: bean.key ?: "",
-            style = MaterialTheme.typography.titleSmall,
-            color = if (selected) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = if (focused) Modifier.basicMarquee() else Modifier,
-        )
-    }
-}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -2058,57 +1965,60 @@ private fun FilterDialog(
         onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Surface(
-            modifier = Modifier.polarisGlass(
+        // Dialog 是独立窗口，需包一层 ProvideWindowSize 才会继承页面的设计基准
+        ProvideWindowSize {
+            Surface(
+                modifier = Modifier.polarisGlass(
+                    shape = RoundedCornerShape(16.dp),
+                    alpha = 0.05f,
+                    borderAlpha = 0.55f,
+                    tint = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
+                ),
                 shape = RoundedCornerShape(16.dp),
-                alpha = 0.05f,
-                borderAlpha = 0.55f,
-                tint = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
-            ),
-            shape = RoundedCornerShape(16.dp),
-            color = Color.Transparent,
-        ) {
-            Column(
-                Modifier
-                    .fillMaxWidth(0.62f)
-                    .widthIn(max = 720.dp)
-                    .heightIn(max = dialogHeight)
-                    .padding(20.dp)
+                color = Color.Transparent,
             ) {
-                Text(stringResource(R.string.home_filter), style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(8.dp))
-                LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
-                    items(sort.filters) { filter ->
-                        val filterKey = filter.key ?: return@items
-                        Text(
-                            filter.name ?: filterKey,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 10.dp, bottom = 6.dp),
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            PolarisChip(
-                                text = stringResource(R.string.home_all),
-                                selected = sort.filterSelect[filterKey].isNullOrEmpty(),
-                                onClick = { onSelect(filterKey, "") },
+                Column(
+                    Modifier
+                        // 宽度与其它弹窗同一条 vs 基准（720 设计稿折算），横屏约 53% 屏宽，
+                        // 不再使用独立的屏宽百分比，避免横屏下比其它弹窗大一号
+                        .width(polarisVs(680))
+                        .heightIn(max = dialogHeight)
+                        .padding(20.dp)
+                ) {
+                    Text(stringResource(R.string.home_filter), style = MaterialTheme.typography.titleLarge)
+                    Spacer(Modifier.height(8.dp))
+                    LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
+                        items(sort.filters) { filter ->
+                            val filterKey = filter.key ?: return@items
+                            Text(
+                                filter.name ?: filterKey,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 10.dp, bottom = 6.dp),
                             )
-                            filter.values?.forEach { (name, value) ->
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
                                 PolarisChip(
-                                    text = name,
-                                    selected = sort.filterSelect[filterKey] == value,
-                                    onClick = { onSelect(filterKey, value) },
+                                    text = stringResource(R.string.home_all),
+                                    selected = sort.filterSelect[filterKey].isNullOrEmpty(),
+                                    onClick = { onSelect(filterKey, "") },
                                 )
+                                filter.values?.forEach { (name, value) ->
+                                    PolarisChip(
+                                        text = name,
+                                        selected = sort.filterSelect[filterKey] == value,
+                                        onClick = { onSelect(filterKey, value) },
+                                    )
+                                }
                             }
                         }
                     }
-                }
-                Spacer(Modifier.height(12.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onClear) { Text(stringResource(R.string.home_clear_filter)) }
-                    TextButton(onClick = onDismiss) { Text(stringResource(uiR.string.hm_cancel)) }
+                    Spacer(Modifier.height(12.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = onClear) { Text(stringResource(R.string.home_clear_filter)) }
+                    }
                 }
             }
         }
@@ -2127,16 +2037,19 @@ private fun ApiLineDialog(
         onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        PolarisGridSelectPanel(
-            tip = stringResource(R.string.home_api_line),
-            names = lines.map { it.first },
-            spanCount = span,
-            onSelected = { index -> onSelect(lines[index].second) },
-            onDismiss = onDismiss,
-            // 多仓尚未选择线路时没有“当前项”，不显示选中高亮
-            selected = -1,
-            widthMm = 380 + 150 * (span - 1),
-        )
+        // Dialog 是独立窗口，需包一层 ProvideWindowSize 才会继承页面的设计基准
+        ProvideWindowSize {
+            PolarisGridSelectPanel(
+                tip = stringResource(R.string.home_api_line),
+                names = lines.map { it.first },
+                spanCount = span,
+                onSelected = { index -> onSelect(lines[index].second) },
+                onDismiss = onDismiss,
+                // 多仓尚未选择线路时没有“当前项”，不显示选中高亮
+                selected = -1,
+                widthMm = 380 + 150 * (span - 1),
+            )
+        }
     }
 }
 
@@ -2156,7 +2069,6 @@ private fun EmbeddedHistoryContent(
         deleteMode = deleteMode,
         checking = checking,
         hasUpdate = viewModel::hasVideoUpdate,
-        onBack = {},
         onToggleDelete = { viewModel.toggleDeleteMode() },
         onClear = { confirmClear = true },
         onCheckUpdate = { viewModel.checkUpdate() },
@@ -2172,7 +2084,6 @@ private fun EmbeddedHistoryContent(
                 )
             }
         },
-        embedded = true,
     )
 
     if (confirmClear) {
@@ -2184,11 +2095,6 @@ private fun EmbeddedHistoryContent(
                     viewModel.clearAll()
                     confirmClear = false
                 }) { Text(stringResource(uiR.string.dialog_confirm)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmClear = false }) {
-                    Text(stringResource(uiR.string.hm_cancel))
-                }
             },
         )
     }
@@ -2207,7 +2113,6 @@ private fun EmbeddedCollectContent(
     CollectScreen(
         list = list,
         deleteMode = deleteMode,
-        onBack = {},
         onToggleDelete = { viewModel.toggleDeleteMode() },
         onClear = { confirmClear = true },
         onClick = { item ->
@@ -2222,7 +2127,6 @@ private fun EmbeddedCollectContent(
                 )
             }
         },
-        embedded = true,
     )
 
     if (confirmClear) {
@@ -2235,11 +2139,6 @@ private fun EmbeddedCollectContent(
                     confirmClear = false
                 }) { Text(stringResource(uiR.string.dialog_confirm)) }
             },
-            dismissButton = {
-                TextButton(onClick = { confirmClear = false }) {
-                    Text(stringResource(uiR.string.hm_cancel))
-                }
-            },
         )
     }
 }
@@ -2248,7 +2147,7 @@ private fun EmbeddedCollectContent(
 private fun EmbeddedPushContent() {
     val viewModel: PushViewModel = hiltViewModel()
     androidx.compose.runtime.LaunchedEffect(Unit) { viewModel.refresh() }
-    PushScreen(viewModel = viewModel, onBack = {}, embedded = true)
+    PushScreen(viewModel = viewModel)
 }
 
 @Composable
@@ -2294,7 +2193,10 @@ private class HomeConfigErrorDialog(
     private val message: String,
     private val onSetting: () -> Unit,
     private val onDismiss: () -> Unit,
-) : PolarisComposeDialog(context, dismissOnTouchOutside = false) {
+) : PolarisComposeDialog(context) {
+
+    override fun onCancelDismiss() = onDismiss()
+
     init {
         setDialogContent { close ->
             PolarisDialogCard(
@@ -2310,10 +2212,6 @@ private class HomeConfigErrorDialog(
                 )
                 Spacer(Modifier.height(polarisVs(30)))
                 PolarisDialogActions {
-                    PolarisDialogButton(
-                        text = stringResource(uiR.string.hm_cancel),
-                        onClick = { close(); onDismiss() },
-                    )
                     PolarisDialogButton(
                         text = stringResource(uiR.string.hm_setting),
                         primary = true,

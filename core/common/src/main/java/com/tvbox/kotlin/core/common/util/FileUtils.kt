@@ -39,6 +39,21 @@ object FileUtils {
         }
     }
 
+    /** 递归统计文件/目录占用字节数，读取失败的文件按 0 计，用于缓存体积展示 */
+    @JvmStatic
+    fun sizeOf(file: File?): Long {
+        if (file == null || !file.exists()) return 0L
+        return try {
+            if (file.isFile) {
+                file.length()
+            } else {
+                file.listFiles()?.sumOf { sizeOf(it) } ?: 0L
+            }
+        } catch (e: Exception) {
+            0L
+        }
+    }
+
     @JvmStatic
     fun getExternalCachePath(context: Context): String =
         context.externalCacheDir?.absolutePath ?: context.cacheDir.absolutePath

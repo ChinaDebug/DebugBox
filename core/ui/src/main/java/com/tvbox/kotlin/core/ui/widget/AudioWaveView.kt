@@ -44,9 +44,11 @@ class AudioWaveView @JvmOverloads constructor(
         super.onSizeChanged(w, h, oldw, oldh)
         viewWidth = w
         viewHeight = h
-        // 柱数随宽度自适应，间距固定，保证小窗/全屏都不过密；柱数变化时同步重建高度数组，
-        // 否则 onDraw 访问 target[i] 会越界崩溃
-        val newCount = ((w - SPACE) / (MIN_BAR + SPACE)).coerceIn(7, 31)
+        // 柱数随宽度自适应，间距按当前显示密度换算，保证小窗/全屏的视觉疏密一致；
+        // 柱数变化时同步重建高度数组，否则 onDraw 访问 target[i] 会越界崩溃
+        val space = SPACE_DP * density
+        val minBar = MIN_BAR_DP * density
+        val newCount = ((w - space) / (minBar + space)).toInt().coerceIn(7, 31)
         if (newCount != barCount) {
             barCount = newCount
             target = FloatArray(barCount)
@@ -79,7 +81,7 @@ class AudioWaveView @JvmOverloads constructor(
             smooth[i] += (target[i] - smooth[i]) * 0.32f
         }
         // 绘制圆角柱
-        val gap = SPACE.toFloat()
+        val gap = SPACE_DP * density
         val barW = (viewWidth - gap * (barCount - 1)) / barCount
         val radius = (barW / 2f).coerceAtMost(4f * density)
         val minH = 2f * density
@@ -105,8 +107,8 @@ class AudioWaveView @JvmOverloads constructor(
         get() = resources.displayMetrics.density
 
     companion object {
-        private const val SPACE = 3 // 柱间距 px
-        private const val MIN_BAR = 4 // 最小柱宽 px，用于自适应柱数
+        private const val SPACE_DP = 2f // 柱间距（dp），按显示密度换算为像素
+        private const val MIN_BAR_DP = 4f // 最小柱宽（dp），用于自适应柱数
         private const val FRAME_MS = 33L // 约 30fps
         private const val COLOR_TOP = 0xE6FFFFFF.toInt() // 亮白 90%
         private const val COLOR_BOTTOM = 0x33FFFFFF.toInt() // 半透明白 20%

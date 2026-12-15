@@ -34,15 +34,9 @@ dependencies {
     api(libs.coil)
     api(libs.coil.network.okhttp)
     api(libs.coil.svg)
-    api(libs.loadsir)
-    api(libs.autosize)
-    api(libs.flow.layout)
-    api(libs.tv.recyclerview)
 
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.constraintlayout)
-    implementation(libs.androidx.recyclerview)
     implementation(libs.androidx.fragment)
     implementation(libs.zxing)
 }

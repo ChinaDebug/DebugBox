@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,8 +32,19 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.tvbox.kotlin.core.design.focus.polarisFocus
+
+/**
+ * 海报网格统一规格：首页、历史、收藏、搜索结果共用同一套参数。
+ *
+ * 卡片宽度由「列数、列间距、项内边距、网格横向 contentPadding」四者共同决定，
+ * 任一页面单独调整都会让该页卡片比首页偏小，因此统一收敛到此处。
+ */
+val PosterGridSpacing: Dp = 6.dp
+val PosterGridItemPadding: Dp = 3.dp
+val PosterGridContentPadding: PaddingValues = PaddingValues(top = 16.dp, bottom = 20.dp)
 
 /**
  * 影视封面卡片，同时服务遥控（焦点放大）与触摸（点击/长按）。

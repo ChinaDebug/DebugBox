@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.util.TypedValue
 import android.view.WindowManager
 import android.widget.Toast
+import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -98,6 +99,7 @@ class HomeActivity : AppCompatActivity() {
         applyCutoutMode()
         enableEdgeToEdge()
         val accent = resolveAccentColor()
+        showSourceCapsule.value = appPreferences.getBoolean(AppConstants.HOME_SHOW_SOURCE, true)
         setContent {
             ProvideWindowSize {
                 PolarisTheme(accent = accent) {
@@ -108,6 +110,7 @@ class HomeActivity : AppCompatActivity() {
                         navigator = appNavigator,
                         apiConfig = apiConfig,
                         fastSearchMode = appPreferences.getBoolean(AppConstants.FAST_SEARCH_MODE, false),
+                        showSourceCapsule = showSourceCapsule.value,
                         historyChecking = historyChecking.value,
                         historyHasUpdate = historyHasUpdate.value,
                         pageRequest = embeddedPageRequest.value,
@@ -158,6 +161,8 @@ class HomeActivity : AppCompatActivity() {
         applyHomeSystemBars()
         // 设置页可能变更推荐类型/样式，回到首页时重新读取
         recommendViewModel.load()
+        // 「站点显示」开关：从设置页返回时同步顶栏站点胶囊显隐
+        showSourceCapsule.value = appPreferences.getBoolean(AppConstants.HOME_SHOW_SOURCE, true)
         // 从播放/详情/历史页返回时重新计算历史入口的更新红点
         historyHasUpdate.value = videoUpdateChecker.hasUpdate()
         if (!historyChecking.value && videoUpdateChecker.isCheckingNow()) {
@@ -237,6 +242,9 @@ class HomeActivity : AppCompatActivity() {
     private val historyChecking = mutableStateOf(false)
     private val historyHasUpdate = mutableStateOf(false)
 
+    /** 顶栏站点胶囊显隐，对应设置页「站点显示」开关 */
+    private val showSourceCapsule = mutableStateOf(true)
+
     /** 外部（设置页底部导航）请求进入的内嵌页，时间戳保证重复点击也能生效 */
     private val embeddedPageRequest = mutableStateOf<Pair<String, Long>?>(null)
 
@@ -302,7 +310,7 @@ class HomeActivity : AppCompatActivity() {
                             ControlManager.TYPE_SUBMIT_ALL -> handleSubmitAll()
                             pyLoader.TYPE_PY_LOADER_READY -> homeViewModel.refreshHomeContent()
                             pyLoader.TYPE_PY_LOADER_ERROR ->
-                                Toast.makeText(this@HomeActivity, "Python 引擎初始化失败", Toast.LENGTH_SHORT).show()
+                                PolarisToast.makeText(this@HomeActivity, "Python 引擎初始化失败", Toast.LENGTH_SHORT).show()
                         }
                         is RefreshEvent -> when (event.type) {
                             RefreshEvent.TYPE_SETTING -> {
@@ -333,7 +341,7 @@ class HomeActivity : AppCompatActivity() {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         }
-        Toast.makeText(this, "正在应用全部配置并重载", Toast.LENGTH_SHORT).show()
+        PolarisToast.makeText(this, "正在应用全部配置并重载", Toast.LENGTH_SHORT).show()
         homeViewModel.resetAndReload(false)
     }
 
@@ -346,7 +354,7 @@ class HomeActivity : AppCompatActivity() {
             finishAffinity()
         } else {
             exitTime = System.currentTimeMillis()
-            Toast.makeText(this, uiR.string.hm_exit, Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(this, uiR.string.hm_exit, Toast.LENGTH_SHORT).show()
         }
     }
 

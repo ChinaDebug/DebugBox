@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -17,6 +18,7 @@ import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
 import androidx.core.os.BundleCompat
@@ -254,6 +256,8 @@ class PlayFragment : Fragment() {
         playLoading = binding.playLoading
         playLoadError = binding.playLoadError
         playLoadTip = binding.playLoadTip
+        // 加载提示、音频面板等固定尺寸按设计基准换算（XML 不再引用 mm 资源）
+        PlayerDesignSizer.apply(binding.root, fullscreenMode)
 
         mController = PlayerVodControlView(requireContext()).apply {
             // 预览小窗：隐藏迷你顶栏（片名/网速），保持画面干净
@@ -287,7 +291,7 @@ class PlayFragment : Fragment() {
                 lifecycleScope.launch {
                     m3u8Purifier.onAdRemoved = { count ->
                         if (count > 0) {
-                            Toast.makeText(
+                            PolarisToast.makeText(
                                 requireContext(),
                                 "已移除 $count 条视频广告",
                                 Toast.LENGTH_SHORT
@@ -315,7 +319,7 @@ class PlayFragment : Fragment() {
             }
             // 保留差异：预览小窗无选集弹窗，提示使用详情页选集
             onSelectEpisodeAction = {
-                Toast.makeText(requireContext(), "请使用详情页选集", Toast.LENGTH_SHORT).show()
+                PolarisToast.makeText(requireContext(), "请使用详情页选集", Toast.LENGTH_SHORT).show()
             }
             // 画面右侧长按恒定 2 倍速，松手恢复（详情页全屏预览走的是本 Fragment，必须同样实现）
             onScreenLongPressSpeed = {
@@ -583,12 +587,13 @@ class PlayFragment : Fragment() {
     private fun applyAudioPanelStyle() {
         val b = _binding ?: return
         b.audioTitle.visibility = if (fullscreenMode) View.VISIBLE else View.GONE
-        val wave = b.audioWave
-        val density = resources.displayMetrics.density
-        val lp = wave.layoutParams
-        lp.width = ((if (fullscreenMode) 160 else 96) * density).toInt()
-        lp.height = ((if (fullscreenMode) 40 else 24) * density).toInt()
-        wave.layoutParams = lp
+        PlayerDesignSizer.apply(b.root, fullscreenMode)
+    }
+
+    /** 横竖屏切换不重建页面，固定尺寸需按新的窗口宽度重新换算 */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        _binding?.let { PlayerDesignSizer.apply(it.root, fullscreenMode) }
     }
 
     // ------------------------------------------------------------------
@@ -610,12 +615,6 @@ class PlayFragment : Fragment() {
         viewLifecycleOwner.lifecycleScope.launch {
             viewModel.playerType.collect { type ->
                 session.applyPlayerConfig(forcePlayerType = type)
-            }
-        }
-        viewLifecycleOwner.lifecycleScope.launch {
-            viewModel.scaleType.collect { scale ->
-                mVideoView.setScreenScaleType(scale)
-                mController.setScaleText(PlayerHelper.getScaleName(scale))
             }
         }
         viewLifecycleOwner.lifecycleScope.launch {
@@ -668,7 +667,10 @@ class PlayFragment : Fragment() {
         }
         viewLifecycleOwner.lifecycleScope.launch {
             viewModel.error.collect { msg ->
-                if (msg.isNotEmpty()) Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                if (msg.isNotEmpty()) {
+                    val hostContext = context ?: return@collect
+                    PolarisToast.makeText(hostContext, msg, Toast.LENGTH_SHORT).show()
+                }
             }
         }
         // 解析阶段提示：常规解析 / 嗅探 / 超级解析

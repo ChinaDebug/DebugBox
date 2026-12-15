@@ -2,6 +2,7 @@ package com.tvbox.kotlin.feature.drive.ui
 
 import android.content.Context
 import android.widget.Toast
+import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.compose.runtime.mutableStateOf
 import com.tvbox.kotlin.core.common.util.StorageDriveType
 import com.tvbox.kotlin.core.ui.R as uiR
@@ -62,7 +63,6 @@ class WebdavDialog(context: Context) : PolarisComposeDialog(context) {
                     }
                 },
                 onConfirm = { submit(close) },
-                onCancel = { close() },
             )
         }
     }
@@ -70,7 +70,7 @@ class WebdavDialog(context: Context) : PolarisComposeDialog(context) {
     private fun submit(close: () -> Unit) {
         val name = nameState.value.trim()
         if (name.isEmpty()) {
-            Toast.makeText(
+            PolarisToast.makeText(
                 context,
                 context.getString(uiR.string.toast_drive_name_required),
                 Toast.LENGTH_SHORT,
@@ -79,7 +79,7 @@ class WebdavDialog(context: Context) : PolarisComposeDialog(context) {
         }
         var url = urlState.value.trim()
         if (url.isEmpty()) {
-            Toast.makeText(
+            PolarisToast.makeText(
                 context,
                 context.getString(uiR.string.toast_webdav_addr_required),
                 Toast.LENGTH_SHORT,

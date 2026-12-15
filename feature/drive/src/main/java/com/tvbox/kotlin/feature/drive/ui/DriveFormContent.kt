@@ -24,7 +24,7 @@ import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogTextField
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
 
 /**
- * 网盘表单弹层公共内容：vs_600 宽、vs_50 行高、确认/取消居中。
+ * 网盘表单弹层公共内容：vs_600 宽、vs_50 行高，仅保留确认按钮。
  * 供 WebDAV / Alist 配置弹窗复用，保持尺寸一致。
  */
 @Composable
@@ -33,7 +33,6 @@ internal fun DriveFormContent(
     values: List<String>,
     onValueChange: (index: Int, value: String) -> Unit,
     onConfirm: () -> Unit,
-    onCancel: () -> Unit,
 ) {
     val firstRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { firstRequester.requestFocus() } }
@@ -72,12 +71,6 @@ internal fun DriveFormContent(
                     modifier = Modifier.width(polarisVs(120)),
                     primary = true,
                     onClick = onConfirm,
-                )
-                Spacer(Modifier.width(polarisVs(100)))
-                PolarisDialogButton(
-                    text = stringResource(uiR.string.dialog_cancel),
-                    modifier = Modifier.width(polarisVs(120)),
-                    onClick = onCancel,
                 )
             }
         }

@@ -90,18 +90,9 @@
         </activity>
 
         <activity
-            android:name="com.tvbox.kotlin.feature.history.ui.HistoryActivity" />
-
-        <activity
             android:name="com.tvbox.kotlin.feature.live.ui.LivePlayActivity"
             android:supportsPictureInPicture="true"
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation" />
-
-        <activity
-            android:name="com.tvbox.kotlin.feature.collect.ui.CollectActivity" />
-
-        <activity
-            android:name="com.tvbox.kotlin.feature.push.ui.PushActivity" />
 
         <activity
             android:name="com.tvbox.kotlin.feature.drive.ui.DriveActivity" />

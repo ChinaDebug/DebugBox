@@ -908,8 +908,10 @@ object DanmuLoader {
         private fun buildDanmaku(values: List<String>, text: String): BaseDanmaku? {
             val type = values[1].toIntOrNull() ?: return null
             val time = (values[0].toFloatOrNull() ?: 0f) * 1000
-            // 低密度设备（density<1.5）字号会过小导致描边糊、文字不清晰，设密度下限保证最小可读字号
-            val size = (values[2].toFloatOrNull() ?: 25f) * (mDispDensity.coerceAtLeast(1.5f) - 0.6f)
+            // 弹幕字号按设计基准密度换算（横屏 1280 设计宽、竖屏 720），与页面控件同一基准；
+            // 低分辨率设备保留密度下限，避免描边糊、文字不清晰
+            val designDensity = mDispWidth / if (mDispWidth >= mDispHeight) 1280f else 720f
+            val size = (values[2].toFloatOrNull() ?: 25f) * (designDensity.coerceAtLeast(1.5f) - 0.6f)
             val color = if (AppPreferencesHolder.getBoolean(AppConstants.DANMU_COLOR, false)) {
                 ColorHelper.getCN()
             } else {

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,32 +40,32 @@ import com.tvbox.kotlin.core.common.bean.VodInfo
 import com.tvbox.kotlin.core.design.component.PolarisChip
 import com.tvbox.kotlin.core.design.component.PolarisEmpty
 import com.tvbox.kotlin.core.design.component.PosterCard
-import com.tvbox.kotlin.core.design.focus.PolarisPageInitialFocus
+import com.tvbox.kotlin.core.design.component.PosterGridContentPadding
+import com.tvbox.kotlin.core.design.component.PosterGridItemPadding
+import com.tvbox.kotlin.core.design.component.PosterGridSpacing
 import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.design.icon.PolarisIcons
-import com.tvbox.kotlin.core.design.scaffold.PolarisScaffold
 import com.tvbox.kotlin.core.design.window.LocalWindowSize
 import com.tvbox.kotlin.core.design.window.PolarisWindowSize
 import com.tvbox.kotlin.core.ui.R as uiR
 import com.tvbox.kotlin.feature.history.R
 
-/** 历史页 Compose 界面：删除模式、清空与更新检测入口 */
+/** 历史页 Compose 界面（首页内嵌）：删除模式、清空与更新检测入口 */
 @Composable
 fun HistoryScreen(
     list: List<VodInfo>,
     deleteMode: Boolean,
     checking: Boolean,
     hasUpdate: (VodInfo) -> Boolean,
-    onBack: () -> Unit,
     onToggleDelete: () -> Unit,
     onClear: () -> Unit,
     onCheckUpdate: () -> Unit,
     onClick: (VodInfo) -> Unit,
-    embedded: Boolean = false,
 ) {
     val initialFocus = remember { FocusRequester() }
-    if (!embedded) PolarisPageInitialFocus(initialFocus)
-    val topBar: @Composable () -> Unit = {
+    // 横屏补 20dp 与首页内容区一致，竖屏首页内容本身无额外缩进
+    val sidePadding = if (LocalWindowSize.current == PolarisWindowSize.Compact) 0.dp else 20.dp
+    Column(Modifier.fillMaxSize()) {
         HistoryTopBar(
             deleteMode = deleteMode,
             checking = checking,
@@ -75,16 +74,14 @@ fun HistoryScreen(
             onCheckUpdate = onCheckUpdate,
             initialFocus = initialFocus,
         )
-    }
-    if (embedded) {
-        Column(Modifier.fillMaxSize()) {
-            topBar()
-            HistoryGrid(list, deleteMode, hasUpdate, onToggleDelete, onClick, Modifier.weight(1f))
-        }
-    } else {
-        PolarisScaffold(topBar = topBar) {
-            HistoryGrid(list, deleteMode, hasUpdate, onToggleDelete, onClick, Modifier.fillMaxSize())
-        }
+        HistoryGrid(
+            list,
+            deleteMode,
+            hasUpdate,
+            onToggleDelete,
+            onClick,
+            Modifier.weight(1f).padding(horizontal = sidePadding),
+        )
     }
 }
 
@@ -184,36 +181,37 @@ private fun HistoryGrid(
     onClick: (VodInfo) -> Unit,
     modifier: Modifier,
 ) {
-    Box(modifier.padding(horizontal = 20.dp)) {
+    Box(modifier) {
         if (list.isEmpty()) {
             PolarisEmpty(stringResource(R.string.history_empty), icon = PolarisIcons.History)
         } else {
             // 与首页网格保持同一断点列数与间距，卡片尺寸完全一致
             val span = when (LocalWindowSize.current) {
                 PolarisWindowSize.Compact -> 3
-                PolarisWindowSize.Medium -> 5
                 else -> 6
             }
             LazyVerticalGrid(
                 columns = GridCells.Fixed(span),
-                contentPadding = PaddingValues(start = 12.dp, top = 16.dp, end = 12.dp, bottom = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PosterGridContentPadding,
+                horizontalArrangement = Arrangement.spacedBy(PosterGridSpacing),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 items(list) { item ->
-                    PosterCard(
-                        title = item.name ?: "",
-                        imageUrl = item.pic,
-                        subtitle = item.note,
-                        badge = when {
-                            deleteMode -> stringResource(R.string.history_delete)
-                            hasUpdate(item) -> stringResource(uiR.string.update_badge_text)
-                            else -> null
-                        },
-                        onClick = { onClick(item) },
-                        onLongClick = { if (!deleteMode) onToggleDelete() },
-                    )
+                    Box(Modifier.padding(horizontal = PosterGridItemPadding)) {
+                        PosterCard(
+                            title = item.name ?: "",
+                            imageUrl = item.pic,
+                            subtitle = item.note,
+                            badge = when {
+                                deleteMode -> stringResource(R.string.history_delete)
+                                hasUpdate(item) -> stringResource(uiR.string.update_badge_text)
+                                else -> null
+                            },
+                            onClick = { onClick(item) },
+                            onLongClick = { if (!deleteMode) onToggleDelete() },
+                        )
+                    }
                 }
             }
         }

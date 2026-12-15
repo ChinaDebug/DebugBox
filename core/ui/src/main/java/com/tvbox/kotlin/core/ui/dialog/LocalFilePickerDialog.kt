@@ -3,6 +3,7 @@ package com.tvbox.kotlin.core.ui.dialog
 import android.content.Context
 import android.os.Environment
 import android.widget.Toast
+import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -151,7 +152,7 @@ class LocalFilePickerDialog(context: Context) : PolarisComposeDialog(context) {
             currentDirState.value = parent
             refreshFiles()
         } else {
-            Toast.makeText(
+            PolarisToast.makeText(
                 context,
                 context.getString(uiR.string.local_file_picker_parent),
                 Toast.LENGTH_SHORT,

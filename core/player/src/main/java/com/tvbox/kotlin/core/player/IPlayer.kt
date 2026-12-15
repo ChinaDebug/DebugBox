@@ -35,9 +35,6 @@ interface IPlayer {
     /** 设置播放倍速，1f 为正常速度 */
     fun setSpeed(speed: Float)
 
-    /** 设置画面缩放类型，取值见 [PlayerConstants] 的 SCREEN_SCALE_* 常量 */
-    fun setScale(scale: Int)
-
     /** 选择指定轨道，trackId 由 [TrackInfo] 提供；传 [TrackInfo.INVALID_TRACK_ID] 表示关闭对应轨道 */
     fun selectTrack(trackId: Int)
 

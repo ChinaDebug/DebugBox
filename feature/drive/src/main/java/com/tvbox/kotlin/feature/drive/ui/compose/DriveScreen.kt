@@ -1,6 +1,7 @@
 package com.tvbox.kotlin.feature.drive.ui.compose
 
 import android.widget.Toast
+import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
@@ -111,7 +112,7 @@ fun DriveScreen(
                     tint = if (deleteMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     onClick = {
                         if (items.isEmpty()) {
-                            Toast.makeText(context, uiR.string.toast_no_drive, Toast.LENGTH_SHORT).show()
+                            PolarisToast.makeText(context, uiR.string.toast_no_drive, Toast.LENGTH_SHORT).show()
                         } else {
                             viewModel.toggleDeleteMode()
                         }
@@ -164,7 +165,7 @@ fun DriveScreenEmbedded(
     val context = LocalContext.current
     val toast: String? by viewModel.toast.collectAsStateWithLifecycle(initialValue = null as String?)
     androidx.compose.runtime.LaunchedEffect(toast) {
-        toast?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+        toast?.let { PolarisToast.makeText(context, it, Toast.LENGTH_SHORT).show() }
     }
     DriveScreen(
         viewModel = viewModel,
@@ -176,7 +177,7 @@ fun DriveScreenEmbedded(
                 if (item.isDrive()) {
                     item.getDriveData()?.let { drive ->
                         viewModel.removeDrive(drive.id)
-                        Toast.makeText(
+                        PolarisToast.makeText(
                             context,
                             context.getString(uiR.string.toast_drive_deleted, item.name),
                             Toast.LENGTH_SHORT,
@@ -188,12 +189,12 @@ fun DriveScreenEmbedded(
             } else if (StorageDriveType.isVideoType(item.fileType)) {
                 val url = item.fileUrl
                 if (url.isNullOrEmpty()) {
-                    Toast.makeText(context, uiR.string.toast_file_addr_failed, Toast.LENGTH_SHORT).show()
+                    PolarisToast.makeText(context, uiR.string.toast_file_addr_failed, Toast.LENGTH_SHORT).show()
                 } else {
                     navigator.goPlay(context, url, item.name, extras = drivePlayExtras(item))
                 }
             } else {
-                Toast.makeText(context, uiR.string.toast_preview_unsupported, Toast.LENGTH_SHORT).show()
+                PolarisToast.makeText(context, uiR.string.toast_preview_unsupported, Toast.LENGTH_SHORT).show()
             }
         },
         embedded = true,
