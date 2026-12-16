@@ -102,6 +102,9 @@
     <string name="theme_brightness">明度</string>
     <string name="theme_style">调色板风格</string>
     <string name="theme_preview">预览</string>
+    <string name="theme_text_scale">字体大小</string>
+    <string name="theme_text_weight">字体粗细</string>
+    <string name="player_orientation_unsupported">当前设备不支持竖屏</string>
     <string name="theme_apply">应用</string>
     <string name="theme_reset">恢复默认</string>
     <string name="mn_about">关于</string>

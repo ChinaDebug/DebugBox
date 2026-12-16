@@ -94,6 +94,7 @@ import com.tvbox.kotlin.core.design.component.PolarisImmersiveBackdrop
 import com.tvbox.kotlin.core.design.component.PolarisWallpaperBackdrop
 import com.tvbox.kotlin.core.design.component.polarisGlass
 import com.tvbox.kotlin.core.design.scaffold.PolarisScaffold
+import com.tvbox.kotlin.core.design.theme.AppTextScale
 import com.tvbox.kotlin.core.design.theme.PolarisPaletteStyleNames
 import com.tvbox.kotlin.core.design.theme.PolarisPresetSeeds
 import com.tvbox.kotlin.core.design.theme.PolarisTheme
@@ -109,6 +110,7 @@ import com.tvbox.kotlin.core.design.window.PolarisWindowSize
 import com.tvbox.kotlin.core.design.window.ProvideWindowSize
 import com.tvbox.kotlin.core.spider.ApiConfig
 import com.tvbox.kotlin.core.ui.R as uiR
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogBars
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisDialogBorder
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
 import com.tvbox.kotlin.feature.setting.ui.SettingViewModel
@@ -800,6 +802,7 @@ private fun ThemeSettingsDialog(
     LaunchedEffect(draft) { onPreview(draft) }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        PolarisDialogBars()
         // Dialog 是独立窗口，需包一层 ProvideWindowSize 才会继承页面的设计基准
         ProvideWindowSize {
             Surface(
@@ -833,6 +836,34 @@ private fun ThemeSettingsDialog(
                         .verticalScroll(rememberScrollState()),
                 ) {
                     ThemePreviewCard(draft)
+                    Spacer(Modifier.height(16.dp))
+                    ThemeOptionLabel(stringResource(uiR.string.theme_text_scale))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        AppTextScale.SCALE_NAMES.forEachIndexed { index, name ->
+                            PolarisChip(
+                                text = name,
+                                selected = draft.textScale == index,
+                                onClick = { draft = draft.copy(textScale = index) },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    ThemeOptionLabel(stringResource(uiR.string.theme_text_weight))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        AppTextScale.WEIGHT_NAMES.forEachIndexed { index, name ->
+                            PolarisChip(
+                                text = name,
+                                selected = draft.textWeight == index,
+                                onClick = { draft = draft.copy(textWeight = index) },
+                            )
+                        }
+                    }
                     Spacer(Modifier.height(16.dp))
                     ThemeOptionLabel(stringResource(uiR.string.theme_mode))
                     FlowRow(

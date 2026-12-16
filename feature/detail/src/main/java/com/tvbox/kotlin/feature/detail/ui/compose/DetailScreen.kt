@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -78,6 +79,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -478,8 +480,8 @@ private fun InfoPanel(
     val downToSeries = Modifier.focusProperties {
         if (seriesTopFocus != null) down = seriesTopFocus
     }
-    // 操作按钮：单行紧凑按钮，宽度 64、高度 34
-    val buttonWidth = 64.dp
+    // 操作按钮高度 34；竖屏固定 64dp 保证单排，横屏随字号档位按内容自适应、最小 64dp 避免裁剪
+    val buttonWidth: Dp? = if (compact) 64.dp else null
     // 按钮区贴住信息区底部（信息文字在上、操作按钮在下）
     Column(
         // 控制信息区高度，给下方集数列表留出更多行（提高布局密度）
@@ -575,7 +577,7 @@ private fun InfoPanel(
             DetailActionButton(
                 text = if (collected) stringResource(uiR.string.det_fav_star) else stringResource(uiR.string.det_fav_unstar),
                 selected = collected,
-                width = 64.dp,
+                width = buttonWidth,
                 onClick = onToggleCollect,
                 modifier = downToSeries,
             )
@@ -600,11 +602,11 @@ private fun InfoPanel(
     }
 }
 
-/** 详情页操作按钮：尺寸 vs_100 × vs_40，样式走全局统一按钮 */
+/** 详情页操作按钮：高度 34；宽度为空时按内容自适应（横屏随字号缩放），竖屏固定 64dp */
 @Composable
 private fun DetailActionButton(
     text: String,
-    width: androidx.compose.ui.unit.Dp,
+    width: Dp?,
     primary: Boolean = false,
     selected: Boolean = false,
     onClick: () -> Unit,
@@ -613,7 +615,7 @@ private fun DetailActionButton(
     PolarisActionButton(
         text = text,
         onClick = onClick,
-        modifier = modifier,
+        modifier = if (width == null) modifier.widthIn(min = 64.dp) else modifier,
         variant = when {
             primary -> PolarisButtonVariant.Primary
             selected -> PolarisButtonVariant.Selected
@@ -621,7 +623,8 @@ private fun DetailActionButton(
         },
         width = width,
         height = 34.dp,
-        contentPadding = PaddingValues(horizontal = 3.dp),
+        // 横屏按内容自适应时恢复标准左右内边距；竖屏固定宽度内保持紧凑内边距以塞进单排
+        contentPadding = PaddingValues(horizontal = if (width == null) 14.dp else 3.dp),
     )
 }
 

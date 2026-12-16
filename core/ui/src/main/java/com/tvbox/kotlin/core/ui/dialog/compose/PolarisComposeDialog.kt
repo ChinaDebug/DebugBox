@@ -83,6 +83,7 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.design.scaffold.applyPolarisSystemBars
 import com.tvbox.kotlin.core.design.theme.PolarisTheme
+import com.tvbox.kotlin.core.design.theme.polarisWeight
 import com.tvbox.kotlin.core.design.window.PORTRAIT_DESIGN_WIDTH_DP
 import com.tvbox.kotlin.core.design.window.ProvideWindowSize
 import com.tvbox.kotlin.core.ui.R as uiR
@@ -117,6 +118,9 @@ open class PolarisComposeDialog(
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 窗口属性必须在 attach 前设置：show() 后再改会让窗口先按默认挖孔策略绘制一帧，
+        // 横屏挖孔边会出现黑色安全区闪现
+        applyCutoutMode()
         val composeView = ComposeView(context).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             // Dialog 的 DecorView 不在 Activity 视图树内，需要手动挂接生命周期宿主
@@ -187,19 +191,9 @@ open class PolarisComposeDialog(
             view.postDelayed({ focusHost() }, 120)
             view.postDelayed({ focusHost() }, 400)
         }
-        // 竖屏：状态栏保持透明可见，内容延伸到状态栏下（与主题设置面板/首页沉浸一致）；
         // 横屏时挖孔位于左右短边，DEFAULT 模式下窗口会整块避开挖孔，
-        // 弹窗内容与透明背景之间露出黑色安全区；ALWAYS 让窗口铺满挖孔边
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            window.attributes = window.attributes.apply {
-                layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                } else {
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                }
-            }
-        }
-        // 横屏：隐藏系统栏保持沉浸。之前横屏不处理会露出黑色状态栏
+        // 竖屏：状态栏保持透明可见，内容延伸到状态栏下（与主题设置面板/首页沉浸一致）；
+        // 横屏：隐藏系统栏保持沉浸，否则会露出黑色状态栏。挖孔属性已在 onCreate 中提前设置
         val portrait = context.resources.configuration.orientation ==
             android.content.res.Configuration.ORIENTATION_PORTRAIT
         val lightIcons = isLightTheme()
@@ -221,6 +215,22 @@ open class PolarisComposeDialog(
             hide()
             // 弹窗窗口刚显示时可能还未获得焦点，系统会丢弃隐藏请求，视觉上表现为横屏仍有黑色状态栏
             window.decorView.post { runCatching(hide) }
+            // Android 9 等系统在窗口 inset 变化后会把状态栏重新显示，再兜底一次
+            window.decorView.postDelayed({ runCatching(hide) }, 100)
+        }
+    }
+
+    /** 让窗口铺满挖孔边：P~Q 用 SHORT_EDGES 覆盖横屏左右短边，R+ 用 ALWAYS 连竖屏顶部一起覆盖 */
+    private fun applyCutoutMode() {
+        val window = window ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            }
         }
     }
 
@@ -467,7 +477,9 @@ fun PolarisDialogOption(
         Text(
             text = text,
             style = MaterialTheme.typography.bodyMedium,
-            fontWeight = if (focused || selected) FontWeight.SemiBold else FontWeight.Normal,
+            fontWeight = polarisWeight(
+                if (focused || selected) FontWeight.SemiBold else FontWeight.Normal
+            ),
             color = contentColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -485,7 +497,7 @@ fun PolarisDialogTitle(
     Text(
         text = text,
         style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = polarisWeight(FontWeight.SemiBold),
         color = MaterialTheme.colorScheme.onSurface,
         textAlign = textAlign,
         modifier = modifier.fillMaxWidth(),

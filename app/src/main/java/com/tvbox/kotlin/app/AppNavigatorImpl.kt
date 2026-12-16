@@ -6,7 +6,6 @@ import android.content.Intent
 import android.os.Build
 import com.tvbox.kotlin.core.ui.AppNavigator
 import com.tvbox.kotlin.feature.detail.ui.DetailActivity
-import com.tvbox.kotlin.feature.drive.ui.DriveActivity
 import com.tvbox.kotlin.feature.home.ui.HomeActivity
 import com.tvbox.kotlin.feature.live.ui.LivePlayActivity
 import com.tvbox.kotlin.feature.play.ui.PlayActivity
@@ -94,9 +93,5 @@ class AppNavigatorImpl @Inject constructor() : AppNavigator {
 
     override fun goSetting(context: Context) {
         context.startActivityNoAnim(Intent(context, SettingActivity::class.java))
-    }
-
-    override fun goDrive(context: Context) {
-        context.startActivityNoAnim(Intent(context, DriveActivity::class.java))
     }
 }

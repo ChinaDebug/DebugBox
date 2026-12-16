@@ -3,6 +3,7 @@ package com.tvbox.kotlin.core.ui.util
 import android.content.res.Resources
 import android.util.TypedValue
 import androidx.annotation.DimenRes
+import com.tvbox.kotlin.core.design.theme.AppTextScale
 import kotlin.math.roundToInt
 
 /**
@@ -39,7 +40,12 @@ object PolarisMetrics {
     fun px(resources: Resources, @DimenRes id: Int): Int =
         (value(resources, id) * scale(resources)).roundToInt()
 
-    /** 设计稿数值换算为像素（浮点，用于字号） */
+    /**
+     * 设计稿字号换算为像素：叠加系统字体缩放与应用内字号档位，
+     * 与 Compose 侧 LocalDensity.fontScale 的处理保持一致（竖屏同样只取半档），
+     * 避免播放器控制层字号不跟随。
+     */
     fun pxFloat(resources: Resources, @DimenRes id: Int): Float =
-        value(resources, id) * scale(resources)
+        value(resources, id) * scale(resources) * resources.configuration.fontScale *
+            AppTextScale.effectiveScale(AppTextScale.isPortrait(resources.configuration))
 }

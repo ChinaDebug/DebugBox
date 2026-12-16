@@ -106,6 +106,9 @@
     <string name="theme_brightness">Brightness</string>
     <string name="theme_style">Palette Style</string>
     <string name="theme_preview">Preview</string>
+    <string name="theme_text_scale">Font Size</string>
+    <string name="theme_text_weight">Font Weight</string>
+    <string name="player_orientation_unsupported">This device does not support portrait</string>
     <string name="theme_apply">Apply</string>
     <string name="theme_reset">Reset</string>
     <string name="mn_about">About</string>

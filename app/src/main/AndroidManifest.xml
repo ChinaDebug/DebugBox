@@ -95,9 +95,6 @@
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation" />
 
         <activity
-            android:name="com.tvbox.kotlin.feature.drive.ui.DriveActivity" />
-
-        <activity
             android:name="com.tvbox.kotlin.feature.search.ui.SearchActivity"
             android:windowSoftInputMode="stateHidden|adjustNothing" />
 

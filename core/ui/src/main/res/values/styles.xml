@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Base application theme. -->
     <style name="AppTheme" parent="Theme.AppCompat.Light.DarkActionBar">
         <!-- Customize your theme here. -->
@@ -19,6 +19,8 @@
         <!-- 竖屏沉浸式状态栏由 edge-to-edge 透出页面背景，不能在系统栏区域刷主题色黑底 -->
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <!-- 弹窗子窗口继承该窗口策略：创建即铺满挖孔边，避免显示一帧后才生效导致黑色安全区闪现 -->
+        <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="p">shortEdges</item>
         <!-- 窗口背景使用默认背景占位，避免页面切换期间新窗口透明导致"旧页面纹丝不动"的卡顿观感；
              进入页面后 BaseBindingActivity.onResume 会用壁纸/默认背景覆盖该占位 -->
         <item name="android:windowBackground">@drawable/app_bg</item>
@@ -110,6 +112,7 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="p">shortEdges</item>
     </style>
     <style name="CustomDialogStyleDim" parent="@android:style/Theme.Dialog">
         <item name="android:windowBackground">@android:color/transparent</item>
@@ -123,6 +126,7 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="p">shortEdges</item>
     </style>
 
     <!-- Compose 弹窗：全屏透明窗口 + 背景变暗，内容完全由 Compose 主题绘制 -->
@@ -139,6 +143,7 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="p">shortEdges</item>
     </style>
 
     <!-- Volume / Brightness Bar -->

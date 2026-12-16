@@ -188,8 +188,19 @@ private fun ApplySystemBars(isTv: Boolean) {
             if (hasFocus) apply()
         }
         view.viewTreeObserver.addOnWindowFocusChangeListener(listener)
+        // Android 9 及以下：系统恢复状态栏时会清掉 FULLSCREEN 标志，立即补回，避免看到状态栏
+        var legacyListener: View.OnSystemUiVisibilityChangeListener? = null
+        if (hide && Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
+            legacyListener = View.OnSystemUiVisibilityChangeListener { visibility ->
+                if (visibility and View.SYSTEM_UI_FLAG_FULLSCREEN == 0) apply()
+            }
+            view.setOnSystemUiVisibilityChangeListener(legacyListener)
+        }
         onDispose {
             runCatching { view.viewTreeObserver.removeOnWindowFocusChangeListener(listener) }
+            if (legacyListener != null) {
+                runCatching { view.setOnSystemUiVisibilityChangeListener(null) }
+            }
         }
     }
 }
@@ -247,8 +258,26 @@ fun applyPolarisSystemBars(window: android.view.Window, hide: Boolean, lightIcon
         WindowCompat.setDecorFitsSystemWindows(window, false)
         controller.hide(WindowInsetsCompat.Type.statusBars())
         controller.hide(WindowInsetsCompat.Type.navigationBars())
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
+            // Android 9 及以下：弹窗关闭、Activity 重新获得焦点时系统会先恢复状态栏，
+            // 仅靠 insets 控制器要等一次 relayout（实测约 300ms）才隐藏，表现为闪一下。
+            // 这里同步补上窗口级全屏标志与 legacy 标志，让隐藏随焦点切换立即生效。
+            window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            @Suppress("DEPRECATION")
+            decor.systemUiVisibility = decor.systemUiVisibility or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        }
     } else {
         // 竖屏沉浸式：保留透明状态栏与底部导航栏，内容由 insets 避让
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
+            // 同一窗口从横屏转回竖屏时清除全屏标志，否则状态栏无法恢复
+            window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        }
         controller.show(WindowInsetsCompat.Type.statusBars())
         controller.show(WindowInsetsCompat.Type.navigationBars())
     }

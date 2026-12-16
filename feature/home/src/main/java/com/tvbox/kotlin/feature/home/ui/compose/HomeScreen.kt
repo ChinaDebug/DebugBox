@@ -114,6 +114,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tvbox.kotlin.core.common.bean.Movie
 import com.tvbox.kotlin.core.common.bean.MovieSort
@@ -147,6 +149,7 @@ import com.tvbox.kotlin.core.ui.AppNavigator
 import com.tvbox.kotlin.core.ui.R as uiR
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisComposeDialog
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogActions
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogBars
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogButton
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogCard
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisGridSelectPanel
@@ -284,6 +287,13 @@ fun HomeScreen(
     LaunchedEffect(selectedId) {
         if (windowSize != PolarisWindowSize.Compact) gridState.scrollToItem(0)
     }
+
+    // 离开「我的」历史推荐或进入内嵌页时退出删除模式，避免横屏切走后返回仍处于删除态
+    LaunchedEffect(selectedId, embeddedPage) {
+        if (selectedId != "my0" || embeddedPage.isNotEmpty()) recommendViewModel.exitDeleteMode()
+    }
+    // 跳转详情/设置/播放等外部界面（宿主 Activity 进入后台）同样退出删除模式
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { recommendViewModel.exitDeleteMode() }
 
     // 横竖屏切换后回到顶部：竖屏首屏应展示 Hero，而不是继承横屏的滚动位置
     LaunchedEffect(windowSize) {
@@ -478,8 +488,9 @@ fun HomeScreen(
         },
         // 竖屏 Hero 贯穿状态栏，顶栏悬浮其上（竖屏沉浸式设计）
         edgeToEdgeTop = windowSize == PolarisWindowSize.Compact,
-        // 横屏主内容自带 20dp 水平留白，避让挖孔时扣除，避免与安全区叠加
-        landscapeSideTrim = if (embeddedPage.isEmpty()) 20.dp else 0.dp,
+        // 与内嵌页保持同一条避让路径：横屏全额避让挖孔，不再按内容留白扣除，
+        // 否则内容留白小于挖孔宽度时首页会压进安全区（内嵌页因不扣除而正常）
+        landscapeSideTrim = 0.dp,
         // 竖屏底栏为液态玻璃胶囊，悬浮在内容之上，内容延伸到屏幕底部
         floatingBottomBar = windowSize == PolarisWindowSize.Compact,
     ) {
@@ -1937,6 +1948,7 @@ private fun SourceDialog(
         onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        PolarisDialogBars()
         // Dialog 是独立窗口，需包一层 ProvideWindowSize 才会继承页面的设计基准
         ProvideWindowSize {
             PolarisGridSelectPanel(
@@ -1969,6 +1981,7 @@ private fun FilterDialog(
         onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        PolarisDialogBars()
         // Dialog 是独立窗口，需包一层 ProvideWindowSize 才会继承页面的设计基准
         ProvideWindowSize {
             Surface(
@@ -2041,6 +2054,7 @@ private fun ApiLineDialog(
         onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        PolarisDialogBars()
         // Dialog 是独立窗口，需包一层 ProvideWindowSize 才会继承页面的设计基准
         ProvideWindowSize {
             PolarisGridSelectPanel(
@@ -2069,6 +2083,8 @@ private fun EmbeddedHistoryContent(
     var confirmClear by remember { mutableStateOf(false) }
     // 离开历史页时退出删除模式，避免切到其它页面再回来仍处于删除态
     DisposableEffect(Unit) { onDispose { viewModel.exitDeleteMode() } }
+    // 跳转详情/设置等外部界面（宿主 Activity 进入后台）同样退出删除模式
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.exitDeleteMode() }
 
     HistoryScreen(
         list = list,
@@ -2119,6 +2135,8 @@ private fun EmbeddedCollectContent(
     var confirmClear by remember { mutableStateOf(false) }
     // 离开收藏页时退出删除模式，与历史页保持一致
     DisposableEffect(Unit) { onDispose { viewModel.exitDeleteMode() } }
+    // 跳转详情/设置等外部界面（宿主 Activity 进入后台）同样退出删除模式
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.exitDeleteMode() }
 
     CollectScreen(
         list = list,

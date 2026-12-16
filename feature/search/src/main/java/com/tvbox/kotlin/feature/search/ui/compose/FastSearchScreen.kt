@@ -72,6 +72,7 @@ import com.tvbox.kotlin.core.design.window.ProvideWindowSize
 import com.tvbox.kotlin.core.spider.ApiConfig
 import com.tvbox.kotlin.core.ui.AppNavigator
 import com.tvbox.kotlin.core.ui.R as uiR
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogBars
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisDialogBorder
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
 import com.tvbox.kotlin.feature.search.ui.SearchProgress
@@ -345,6 +346,7 @@ fun FastSearchScreen(
             onDismissRequest = { showSiteDialog = false },
             properties = DialogProperties(usePlatformDefaultWidth = false),
         ) {
+            PolarisDialogBars()
             // Dialog 是独立窗口，需包一层 ProvideWindowSize 才会继承页面的设计基准
             ProvideWindowSize {
             Surface(

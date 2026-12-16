@@ -39,6 +39,7 @@ import com.tvbox.kotlin.core.common.AppConstants
 import com.tvbox.kotlin.core.common.LOG
 import com.tvbox.kotlin.core.common.bean.VodInfo
 import com.tvbox.kotlin.core.common.util.AppPreferences
+import com.tvbox.kotlin.core.common.util.RotationSupport
 import com.tvbox.kotlin.core.design.theme.PolarisAccent
 import com.tvbox.kotlin.core.design.theme.PolarisTheme
 import com.tvbox.kotlin.core.design.window.ProvideWindowSize
@@ -324,10 +325,13 @@ class DetailActivity : AppCompatActivity() {
         val size = playFragment?.mVideoView?.videoSize
         val portraitVideo = size != null && size.size >= 2 && size[0] > 0 && size[1] > 0 &&
             size[0] < size[1]
-        requestedOrientation = if (portraitVideo) {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        // 电视/固定横屏设备请求竖屏只会得到"横向画面里的竖屏布局"，这类设备保持横屏
+        val canPortrait = portraitVideo && RotationSupport.isRotatable(this)
+        if (canPortrait) {
+            // 部分设备仍会被误判为可旋转，请求后校验实际方向并回退
+            RotationSupport.requestPortraitOrFallback(this)
         } else {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
         playFragment?.vodController?.apply {
             setOrientationButtonForced(true)

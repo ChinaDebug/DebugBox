@@ -1,5 +1,8 @@
 package com.tvbox.kotlin.feature.drive.ui.compose
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.widget.Toast
 import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.activity.compose.BackHandler
@@ -32,8 +35,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -45,11 +46,18 @@ import com.tvbox.kotlin.core.common.bean.DriveFolderFile
 import com.tvbox.kotlin.core.common.util.StorageDriveType
 import com.tvbox.kotlin.core.design.component.PolarisEmpty
 import com.tvbox.kotlin.core.design.icon.PolarisIcons
-import com.tvbox.kotlin.core.design.focus.PolarisPageInitialFocus
 import com.tvbox.kotlin.core.design.focus.polarisFocus
-import com.tvbox.kotlin.core.design.scaffold.PolarisScaffold
 import com.tvbox.kotlin.core.ui.R as uiR
 import com.tvbox.kotlin.feature.drive.ui.DriveViewModel
+import com.tvbox.kotlin.feature.drive.ui.showDriveAddDialog
+import com.tvbox.kotlin.feature.drive.ui.showDriveSortDialog
+
+/** 取宿主 Activity：View 弹窗（类型选择/配置面板）需要 Activity 上下文 */
+private tailrec fun Context.findHostActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findHostActivity()
+    else -> null
+}
 
 /**
  * 网盘页 Compose 入口。
@@ -60,96 +68,82 @@ import com.tvbox.kotlin.feature.drive.ui.DriveViewModel
 @Composable
 fun DriveScreen(
     viewModel: DriveViewModel,
-    onBack: () -> Unit,
     onOpenSort: () -> Unit,
     onOpenAdd: () -> Unit,
     onItemClick: (DriveFolderFile) -> Unit,
-    embedded: Boolean = false,
 ) {
     val context = LocalContext.current
     val items by viewModel.items.collectAsStateWithLifecycle()
     val deleteMode by viewModel.deleteMode.collectAsStateWithLifecycle()
     val currentFolder by viewModel.currentFolder.collectAsStateWithLifecycle()
 
-    BackHandler {
-        when {
-            deleteMode -> viewModel.toggleDeleteMode()
-            viewModel.canGoBack() -> viewModel.goBack()
-            else -> onBack()
-        }
+    // 仅删除模式与子目录浏览时接管返回，根目录的返回交给首页处理
+    BackHandler(enabled = deleteMode || viewModel.canGoBack()) {
+        if (deleteMode) viewModel.toggleDeleteMode() else viewModel.goBack()
     }
 
-    val body: @Composable () -> Unit = {
-        val initialFocus = remember { FocusRequester() }
-        if (!embedded) PolarisPageInitialFocus(initialFocus)
-        Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .width(4.dp)
-                        .height(24.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(MaterialTheme.colorScheme.primary),
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = currentFolder?.name?.takeIf { it.isNotBlank() }
-                        ?: stringResource(uiR.string.act_drive),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (currentFolder != null) {
-                    HeaderIcon(iconRes = uiR.drawable.icon_sort, onClick = onOpenSort)
-                    Spacer(Modifier.width(8.dp))
-                }
-                HeaderIcon(iconRes = uiR.drawable.icon_circle_plus, onClick = onOpenAdd, modifier = Modifier.focusRequester(initialFocus))
+    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .height(24.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(MaterialTheme.colorScheme.primary),
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = currentFolder?.name?.takeIf { it.isNotBlank() }
+                    ?: stringResource(uiR.string.act_drive),
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (currentFolder != null) {
+                HeaderIcon(iconRes = uiR.drawable.icon_sort, onClick = onOpenSort)
                 Spacer(Modifier.width(8.dp))
-                HeaderIcon(
-                    iconRes = uiR.drawable.icon_trash_solid,
-                    tint = if (deleteMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    onClick = {
-                        if (items.isEmpty()) {
-                            PolarisToast.makeText(context, uiR.string.toast_no_drive, Toast.LENGTH_SHORT).show()
-                        } else {
-                            viewModel.toggleDeleteMode()
-                        }
-                    },
-                )
             }
-            Spacer(Modifier.height(10.dp))
-            if (items.isEmpty()) {
-                PolarisEmpty(
-                    title = stringResource(
-                        if (currentFolder == null) uiR.string.toast_no_drive else uiR.string.toast_no_result
-                    ),
-                    modifier = Modifier.weight(1f),
-                    icon = PolarisIcons.Folder,
-                )
-            } else {
-                LazyColumn(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(vertical = 6.dp),
-                ) {
-                    itemsIndexed(items) { _, item ->
-                        DriveRow(
-                            item = item,
-                            deleteMode = deleteMode,
-                            onClick = { onItemClick(item) },
-                            onLongClick = { viewModel.toggleDeleteMode() },
-                        )
+            HeaderIcon(iconRes = uiR.drawable.icon_circle_plus, onClick = onOpenAdd)
+            Spacer(Modifier.width(8.dp))
+            HeaderIcon(
+                iconRes = uiR.drawable.icon_trash_solid,
+                tint = if (deleteMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                onClick = {
+                    if (items.isEmpty()) {
+                        PolarisToast.makeText(context, uiR.string.toast_no_drive, Toast.LENGTH_SHORT).show()
+                    } else {
+                        viewModel.toggleDeleteMode()
                     }
+                },
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        if (items.isEmpty()) {
+            PolarisEmpty(
+                title = stringResource(
+                    if (currentFolder == null) uiR.string.toast_no_drive else uiR.string.toast_no_result
+                ),
+                modifier = Modifier.weight(1f),
+                icon = PolarisIcons.Folder,
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(vertical = 6.dp),
+            ) {
+                itemsIndexed(items) { _, item ->
+                    DriveRow(
+                        item = item,
+                        deleteMode = deleteMode,
+                        onClick = { onItemClick(item) },
+                        onLongClick = { viewModel.toggleDeleteMode() },
+                    )
                 }
             }
         }
-    }
-    if (embedded) {
-        body()
-    } else {
-        PolarisScaffold { body() }
     }
 }
 
@@ -169,9 +163,9 @@ fun DriveScreenEmbedded(
     }
     DriveScreen(
         viewModel = viewModel,
-        onBack = {},
-        onOpenSort = { navigator.goDrive(context) },
-        onOpenAdd = { navigator.goDrive(context) },
+        // 添加与排序在首页内直接弹窗，不再跳到独立网盘页
+        onOpenSort = { context.findHostActivity()?.let { showDriveSortDialog(it, viewModel) } },
+        onOpenAdd = { context.findHostActivity()?.let { showDriveAddDialog(it, viewModel) } },
         onItemClick = { item ->
             if (viewModel.deleteMode.value) {
                 if (item.isDrive()) {
@@ -197,7 +191,6 @@ fun DriveScreenEmbedded(
                 PolarisToast.makeText(context, uiR.string.toast_preview_unsupported, Toast.LENGTH_SHORT).show()
             }
         },
-        embedded = true,
     )
 }
 

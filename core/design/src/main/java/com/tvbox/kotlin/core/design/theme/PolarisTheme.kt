@@ -16,8 +16,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -83,7 +85,7 @@ object PolarisThemeMode {
 /**
  * 主题配置字段：
  * source（系统/自定义）、mode（跟随系统/浅色/深色）、seedArgb（种子色）、
- * style（调色板风格）、pureBlack（纯黑背景）。
+ * style（调色板风格）、pureBlack（纯黑背景）、textScale/textWeight（字号/字重档位）。
  */
 @Immutable
 data class PolarisThemeConfig(
@@ -92,6 +94,8 @@ data class PolarisThemeConfig(
     val seedArgb: Int = 0xFFE50914.toInt(),
     val style: Int = 0,
     val pureBlack: Boolean = true,
+    val textScale: Int = AppTextScale.DEFAULT_SCALE_INDEX,
+    val textWeight: Int = AppTextScale.DEFAULT_WEIGHT_INDEX,
 )
 
 /** 预设种子色 */
@@ -122,12 +126,15 @@ object PolarisThemeStore {
 
     fun read(context: Context): PolarisThemeConfig {
         val prefs = AppPreferences.getShared(context)
+        val (textScale, textWeight) = AppTextScale.readPrefs(context)
         return PolarisThemeConfig(
             source = prefs.getInt(KEY_SOURCE, PolarisThemeSource.DEFAULT),
             mode = prefs.getInt(KEY_MODE, PolarisThemeMode.DARK),
             seedArgb = prefs.getInt(KEY_SEED, 0xFFE50914.toInt()),
             style = prefs.getInt(KEY_STYLE, 0),
             pureBlack = prefs.getBoolean(KEY_PURE_BLACK, true),
+            textScale = textScale,
+            textWeight = textWeight,
         )
     }
 
@@ -138,6 +145,7 @@ object PolarisThemeStore {
         prefs.putSync(KEY_SEED, config.seedArgb)
         prefs.putSync(KEY_STYLE, config.style)
         prefs.putSync(KEY_PURE_BLACK, config.pureBlack)
+        AppTextScale.persist(context, config.textScale, config.textWeight)
     }
 
     fun reset(context: Context) {
@@ -286,6 +294,30 @@ private val PolarisTypography = Typography(
     labelSmall = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium, lineHeight = 14.sp),
 )
 
+/** 按用户字重档位统一提升各文本样式的粗细（常规档保持设计稿层级） */
+private fun Typography.withTextWeight(weightIndex: Int): Typography {
+    if (weightIndex == AppTextScale.DEFAULT_WEIGHT_INDEX) return this
+    fun TextStyle.strengthen(): TextStyle =
+        copy(fontWeight = AppTextScale.weightFor(fontWeight ?: FontWeight.Normal, weightIndex))
+    return Typography(
+        displayLarge = displayLarge.strengthen(),
+        displayMedium = displayMedium.strengthen(),
+        displaySmall = displaySmall.strengthen(),
+        headlineLarge = headlineLarge.strengthen(),
+        headlineMedium = headlineMedium.strengthen(),
+        headlineSmall = headlineSmall.strengthen(),
+        titleLarge = titleLarge.strengthen(),
+        titleMedium = titleMedium.strengthen(),
+        titleSmall = titleSmall.strengthen(),
+        bodyLarge = bodyLarge.strengthen(),
+        bodyMedium = bodyMedium.strengthen(),
+        bodySmall = bodySmall.strengthen(),
+        labelLarge = labelLarge.strengthen(),
+        labelMedium = labelMedium.strengthen(),
+        labelSmall = labelSmall.strengthen(),
+    )
+}
+
 /** 设计系统尺寸常量，页面禁止再写魔法数字 */
 @Immutable
 data class PolarisDimens(
@@ -328,6 +360,11 @@ fun PolarisTheme(
     }
     val storedConfig by PolarisThemeState.config.collectAsState()
     val resolvedConfig = config ?: storedConfig ?: PolarisThemeState.read(context)
+    // 字号/字重档位同步到进程内状态：ProvideWindowSize 与显式字重组件据同一值换算
+    SideEffect { AppTextScale.apply(resolvedConfig.textScale, resolvedConfig.textWeight) }
+    val typography = remember(resolvedConfig.textWeight) {
+        PolarisTypography.withTextWeight(resolvedConfig.textWeight)
+    }
     val dark = isDark(resolvedConfig, isSystemInDarkTheme())
     val scheme = if (resolvedConfig.source == PolarisThemeSource.MONET &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -358,7 +395,7 @@ fun PolarisTheme(
     ) {
         MaterialTheme(
             colorScheme = scheme,
-            typography = PolarisTypography,
+            typography = typography,
             shapes = PolarisShapes,
             content = content,
         )

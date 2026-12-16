@@ -99,6 +99,11 @@ class HomeRecommendViewModel @Inject constructor(
         _state.update { it.copy(deleteMode = !it.deleteMode) }
     }
 
+    /** 退出删除模式：离开历史推荐或切入其它界面时复位，避免返回后仍停留在删除态 */
+    fun exitDeleteMode() {
+        _state.update { if (it.deleteMode) it.copy(deleteMode = false) else it }
+    }
+
     fun deleteHistory(video: Movie.Video) {
         val sourceKey = video.sourceKey ?: return
         val vodId = video.id ?: return

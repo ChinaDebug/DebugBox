@@ -108,6 +108,7 @@ import com.tvbox.kotlin.core.common.util.AppPreferences
 import com.tvbox.kotlin.core.common.util.SubtitleHelper
 import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.design.scaffold.legacyStatusBarHeightPx
+import com.tvbox.kotlin.core.design.theme.AppTextScale
 import com.tvbox.kotlin.core.design.theme.PolarisAccent
 import com.tvbox.kotlin.core.design.theme.PolarisTheme
 import com.tvbox.kotlin.core.design.window.ProvideWindowSize
@@ -2135,8 +2136,10 @@ class PlayerVodControlView @JvmOverloads constructor(
                 }
             }
             // 进度行：左右时长与进度条两端对称留白，进度条两侧等量内缩后仍居中；
-            // 总时长宽度与位置保持不变，已播放时长右对齐贴近进度条左端
-            val timeWidth = if (portraitBottomUi) 48.dp else 58.dp
+            // 总时长宽度与位置保持不变，已播放时长右对齐贴近进度条左端。
+            // 时长区域宽度随字号档位同比放大，避免文字放大后被固定宽度挤成两行
+            val timeScale = AppTextScale.effectiveScale(portraitBottomUi)
+            val timeWidth = (if (portraitBottomUi) 48.dp else 58.dp) * timeScale
             val timeGap = if (portraitBottomUi) 6.dp else 10.dp
             Row(
                 Modifier
@@ -2149,6 +2152,8 @@ class PlayerVodControlView @JvmOverloads constructor(
                     color = Color.White,
                     fontSize = 13.sp,
                     textAlign = TextAlign.End,
+                    maxLines = 1,
+                    softWrap = false,
                     modifier = Modifier.width(timeWidth)
                 )
                 Spacer(Modifier.width(timeGap))
@@ -2166,6 +2171,8 @@ class PlayerVodControlView @JvmOverloads constructor(
                     color = Color.White,
                     fontSize = 13.sp,
                     textAlign = TextAlign.Start,
+                    maxLines = 1,
+                    softWrap = false,
                     modifier = Modifier.width(timeWidth)
                 )
             }

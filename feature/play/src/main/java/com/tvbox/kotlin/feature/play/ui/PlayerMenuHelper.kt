@@ -15,6 +15,7 @@ import androidx.media3.common.text.CueGroup
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import com.tvbox.kotlin.core.common.util.AppPreferences
+import com.tvbox.kotlin.core.common.util.RotationSupport
 import com.tvbox.kotlin.core.player.MyVideoView
 import com.tvbox.kotlin.core.player.TrackInfoBean
 import com.tvbox.kotlin.core.player.subtitle.model.Subtitle
@@ -45,10 +46,19 @@ object PlayerMenuHelper {
                 cfg.screenWidthDp < cfg.screenHeightDp
         }
         val toPortrait = !currentlyPortrait
-        activity.requestedOrientation = if (toPortrait) {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        // 电视/固定横屏设备无法真正竖屏，强行请求会得到"横向画面里的竖屏布局"，直接忽略
+        if (toPortrait && !RotationSupport.isRotatable(activity)) {
+            PolarisToast.makeText(activity, CoreUiR.string.player_orientation_unsupported, Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (toPortrait) {
+            // 仍被误判为可旋转的设备：请求后校验实际方向，未旋转则回退横屏并同步图标
+            RotationSupport.requestPortraitOrFallback(activity) {
+                controller.updateOrientationIcon(false)
+                controller.updateBottomButtonsForOrientation(false)
+            }
         } else {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
         controller.updateOrientationIcon(toPortrait)
         // 切换方向后同步刷新底部按钮显隐（竖屏隐藏播放控制/片头片尾等）

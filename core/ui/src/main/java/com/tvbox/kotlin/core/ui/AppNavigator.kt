@@ -27,8 +27,6 @@ interface AppNavigator {
 
     fun goSetting(context: Context)
 
-    fun goDrive(context: Context)
-
     companion object {
         /** 跳转首页时指定内嵌页面：空串=首页，history/collect/drive/push 等对应内嵌页 */
         const val EXTRA_EMBEDDED_PAGE = "embeddedPage"

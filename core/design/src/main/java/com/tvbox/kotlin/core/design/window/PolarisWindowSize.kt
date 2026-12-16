@@ -6,9 +6,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Density
+import com.tvbox.kotlin.core.design.theme.AppTextScale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -67,8 +69,14 @@ val LocalWindowSize = staticCompositionLocalOf { PolarisWindowSize.Expanded }
  */
 @Composable
 fun ProvideWindowSize(content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    // 字号档位首次从偏好读取，避免首帧按标准档位渲染后再跳变
+    remember { AppTextScale.ensureLoaded(context) }
     val containerSize = LocalWindowInfo.current.containerSize
     val configuration = LocalConfiguration.current
+    // 字号系数独立于布局缩放：只影响 sp 换算，不改变 dp 排布；
+    // 竖屏只取半档增强（单排按钮等固定布局宽度紧），横屏全量生效
+    val textScale = AppTextScale.effectiveScale(AppTextScale.isPortrait(configuration))
     val density = LocalDensity.current
     val hasContainer = containerSize.width > 0 && containerSize.height > 0
     val hasConfig = configuration.screenWidthDp > 0 && configuration.screenHeightDp > 0
@@ -124,8 +132,14 @@ fun ProvideWindowSize(content: @Composable () -> Unit) {
     // 旋转时 Compose 会判定内容调用点变化而重建整棵子树（AndroidView 宿主被重建，
     // 详情页预览 Fragment 仍挂在旧容器上，表现为全屏黑屏、返回后小窗消失）。
     val scaled = abs(zoom - 1f) >= 0.001f
-    val effectiveDensity = remember(density, zoom) {
-        if (scaled) Density(density.density * zoom, density.fontScale) else density
+    val textScaled = abs(textScale - 1f) >= 0.001f
+    val effectiveDensity = remember(density, zoom, textScale) {
+        if (!scaled && !textScaled) {
+            density
+        } else {
+            // fontScale 保留系统字体缩放，再叠加应用内字号档位，实现"字号可独立调整"
+            Density(density.density * zoom, density.fontScale * textScale)
+        }
     }
     val effectiveConfiguration = remember(configuration, zoom) {
         if (!scaled) {

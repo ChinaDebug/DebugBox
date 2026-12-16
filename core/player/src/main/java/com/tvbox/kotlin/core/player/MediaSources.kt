@@ -13,6 +13,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.source.ShuffleOrder
+import com.tvbox.kotlin.core.common.AppConstants
 import com.tvbox.kotlin.core.player.iso.IsoDataSource
 import com.tvbox.kotlin.core.player.iso.IsoExtractorsFactory
 import com.tvbox.kotlin.core.player.iso.IsoPlaylistState
@@ -214,13 +215,18 @@ object MediaSources {
         return okHttpDataSource(headers, clientFor(timeoutSeconds, connect))
     }
 
-    /** User-Agent 单独设置，内部标记头由 [HttpHeaders.toRequestHeaders] 过滤 */
+    /**
+     * User-Agent 单独设置，内部标记头由 [HttpHeaders.toRequestHeaders] 过滤。
+     * 源未提供 UA 时用统一浏览器 UA 兜底：CDN 对 ExoPlayer/okhttp 默认 UA 普遍做防盗链拦截，
+     * 缺失会直接 403 表现为"视频播放出错"。
+     */
     private fun okHttpDataSource(
         headers: Map<String, String>,
         client: okhttp3.OkHttpClient
     ): OkHttpDataSource.Factory {
         val requestHeaders = HttpHeaders.toRequestHeaders(headers)
         val ua = requestHeaders.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value
+            ?: AppConstants.UA_DEFAULT
         val restHeaders = requestHeaders.filterKeys { !it.equals("User-Agent", true) }
         return OkHttpDataSource.Factory(client)
             .setUserAgent(ua)
