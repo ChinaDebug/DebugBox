@@ -54,6 +54,11 @@ class CollectViewModel @Inject constructor(
         _deleteMode.value = !_deleteMode.value
     }
 
+    /** 退出删除模式：离开收藏页时复位，避免切换页面再回来仍停留在删除态 */
+    fun exitDeleteMode() {
+        if (_deleteMode.value) _deleteMode.value = false
+    }
+
     /** 删除单条收藏，并同步刷新列表 */
     fun deleteCollect(id: Int) {
         launchIO {

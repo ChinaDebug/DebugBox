@@ -71,6 +71,12 @@ fun ProvideWindowSize(content: @Composable () -> Unit) {
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
     val hasContainer = containerSize.width > 0 && containerSize.height > 0
+    val hasConfig = configuration.screenWidthDp > 0 && configuration.screenHeightDp > 0
+    // 方向切换瞬间（如播放器退出全屏）窗口容器尺寸仍停在旧方向且不会立即刷新，
+    // 此处与系统配置的方向矛盾时以配置为准，否则整页会继续按横屏排版
+    val directionConflict = hasContainer && hasConfig &&
+        (containerSize.width < containerSize.height) !=
+        (configuration.screenWidthDp < configuration.screenHeightDp)
     val size = remember(
         containerSize,
         configuration.screenWidthDp,
@@ -78,7 +84,7 @@ fun ProvideWindowSize(content: @Composable () -> Unit) {
         density.density,
     ) {
         // 优先使用窗口真实像素：像素尺寸始终代表物理方向，配置宽高可能被密度折算影响
-        val portrait = if (hasContainer) {
+        val portrait = if (hasContainer && !directionConflict) {
             containerSize.width < containerSize.height
         } else {
             configuration.screenWidthDp < configuration.screenHeightDp
@@ -97,7 +103,7 @@ fun ProvideWindowSize(content: @Composable () -> Unit) {
         if (density.density <= 0f) {
             1f
         } else {
-            val widthPx = if (hasContainer) {
+            val widthPx = if (hasContainer && !directionConflict) {
                 containerSize.width.toFloat()
             } else {
                 configuration.screenWidthDp * density.density

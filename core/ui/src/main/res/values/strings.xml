@@ -416,6 +416,7 @@
     <string name="hint_epg_url">3. Enter EPG URL (optional)</string>
     <string name="about_disclaimer">1. This software only provides aggregation and display of online resources. All content is fetched, imported or configured by the user. The software itself does not participate in the creation, upload, storage, downloading, transcoding or distribution of any content.\n\n2. This software is for personal learning, technical research and reference only. Please delete it within 24 hours after download or installation. Do not use this software for any commercial purpose or in any scenario that violates local laws and regulations.\n\n3. Users are solely responsible for their usage behavior and all consequences arising therefrom. Any copyright, privacy, security or other legal disputes caused by the use of this software are unrelated to the developer.</string>
     <string name="about_credits">When repackaging, redistributing or re-releasing, please keep the original source:\nhttps://github.com/CatVodTVOfficial/TVBoxOSC\nhttps://github.com/ChinaDebug/DebugBox</string>
+    <string name="about_tg_feedback">Telegram:\nhttps://t.me/DebugBox</string>
     <string name="danmu_setting">Danmaku Settings</string>
     <string name="danmu_enable">Danmaku Toggle</string>
     <string name="danmu_mode">Danmaku Style</string>

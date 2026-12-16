@@ -91,6 +91,12 @@ class AboutDialog(context: Context) : PolarisComposeDialog(context) {
                 )
                 Spacer(Modifier.height(polarisVs(6)))
                 Text(
+                    text = context.getString(uiR.string.about_tg_feedback),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(polarisVs(6)))
+                Text(
                     text = BuildConfig.BUILD_TIME,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -342,7 +342,9 @@ fun HomeScreen(
                     context,
                     id,
                     video.sourceKey ?: apiConfig.homeSourceBean.key,
-                    Intent().putExtra("pic", video.pic),
+                    Intent()
+                        .putExtra("pic", video.pic)
+                        .putExtra("name", video.name),
                 )
             }
         }
@@ -476,6 +478,8 @@ fun HomeScreen(
         },
         // 竖屏 Hero 贯穿状态栏，顶栏悬浮其上（竖屏沉浸式设计）
         edgeToEdgeTop = windowSize == PolarisWindowSize.Compact,
+        // 横屏主内容自带 20dp 水平留白，避让挖孔时扣除，避免与安全区叠加
+        landscapeSideTrim = if (embeddedPage.isEmpty()) 20.dp else 0.dp,
         // 竖屏底栏为液态玻璃胶囊，悬浮在内容之上，内容延伸到屏幕底部
         floatingBottomBar = windowSize == PolarisWindowSize.Compact,
     ) {
@@ -2063,6 +2067,8 @@ private fun EmbeddedHistoryContent(
     val deleteMode by viewModel.deleteMode.collectAsStateWithLifecycle()
     val checking by viewModel.checking.collectAsStateWithLifecycle()
     var confirmClear by remember { mutableStateOf(false) }
+    // 离开历史页时退出删除模式，避免切到其它页面再回来仍处于删除态
+    DisposableEffect(Unit) { onDispose { viewModel.exitDeleteMode() } }
 
     HistoryScreen(
         list = list,
@@ -2080,7 +2086,9 @@ private fun EmbeddedHistoryContent(
                     context,
                     item.id,
                     item.sourceKey,
-                    Intent().putExtra("pic", item.pic),
+                    Intent()
+                        .putExtra("pic", item.pic)
+                        .putExtra("name", item.name),
                 )
             }
         },
@@ -2109,6 +2117,8 @@ private fun EmbeddedCollectContent(
     val list by viewModel.collectList.collectAsStateWithLifecycle()
     val deleteMode by viewModel.deleteMode.collectAsStateWithLifecycle()
     var confirmClear by remember { mutableStateOf(false) }
+    // 离开收藏页时退出删除模式，与历史页保持一致
+    DisposableEffect(Unit) { onDispose { viewModel.exitDeleteMode() } }
 
     CollectScreen(
         list = list,
@@ -2123,7 +2133,9 @@ private fun EmbeddedCollectContent(
                     context,
                     item.vodId,
                     item.sourceKey,
-                    Intent().putExtra("pic", item.pic),
+                    Intent()
+                        .putExtra("pic", item.pic)
+                        .putExtra("name", item.name),
                 )
             }
         },

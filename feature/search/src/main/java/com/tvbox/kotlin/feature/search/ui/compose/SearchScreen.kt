@@ -186,7 +186,14 @@ fun SearchScreen(
     }
 
     val onDetail: (Movie.Video) -> Unit = { video ->
-        navigator.goDetail(context, video.id, video.sourceKey, Intent().putExtra("pic", video.pic))
+        navigator.goDetail(
+            context,
+            video.id,
+            video.sourceKey,
+            Intent()
+                .putExtra("pic", video.pic)
+                .putExtra("name", video.name),
+        )
     }
 
     val onKeyboardKey: (Int, String) -> Unit = { pos, key ->

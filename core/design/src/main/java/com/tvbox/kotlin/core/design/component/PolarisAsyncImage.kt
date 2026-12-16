@@ -5,6 +5,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -13,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -134,6 +136,112 @@ suspend fun samplePosterSurfaceColor(context: Context, rawUrl: String, dark: Boo
 /** 同步读取已缓存的取色结果：Hero 滑动切换时可立即拿到颜色，避免先闪回主题底色 */
 fun peekPosterSurfaceColor(rawUrl: String?, dark: Boolean): Color? =
     rawUrl?.let { backdropColorCache[it to dark] }
+
+/** 背景亮度采样用的缩略图尺寸：比取色图更大，区域均值才能反映局部明暗 */
+private const val LUMINANCE_SAMPLE_SIZE = 64
+
+/**
+ * 一次解码采样本张海报多个屏幕竖直区间（0..1，按 [ContentScale.Crop] 铺满映射）的平均亮度。
+ * 叠加在海报上的文字按各自所在区间的亮度决定深/浅，比主色或全图均值更贴近实际局部背景。
+ */
+suspend fun samplePosterRegionLuminances(
+    context: Context,
+    rawUrl: String,
+    screenAspect: Float,
+    regions: List<Pair<Float, Float>>,
+): FloatArray? {
+    if (regions.isEmpty()) return null
+    val key = luminanceCacheKey(rawUrl, screenAspect, regions)
+    posterLuminanceCache[key]?.let { return it }
+    return withContext(Dispatchers.IO) {
+        runCatching {
+            val loader = SingletonImageLoader.get(context)
+            val sampleUrl = rawUrl
+                .replace("/l_ratio_poster/", "/s_ratio_poster/")
+                .replace("/m_ratio_poster/", "/s_ratio_poster/")
+            // 独立 memoryCacheKey：与取色用的 24×24 图区分，避免命中过小尺寸导致采样失真
+            val request = buildImageRequest(context, sampleUrl, sampleSize = LUMINANCE_SAMPLE_SIZE)
+                .newBuilder()
+                .memoryCacheKey("poster-luminance:$sampleUrl")
+                .build()
+            val image = (loader.execute(request) as? SuccessResult)?.image ?: return@runCatching null
+            val raw = image.asDrawable(context.resources).toBitmap()
+            val bitmap = raw.copy(android.graphics.Bitmap.Config.ARGB_8888, false) ?: raw
+            val width = bitmap.width
+            val height = bitmap.height
+            if (width <= 0 || height <= 0 || screenAspect <= 0f) return@runCatching null
+            val pixels = IntArray(width * height)
+            bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+            // Crop 铺满：图片比屏幕更宽时按高度铺满裁左右，否则按宽度铺满裁上下
+            val imgAspect = width.toFloat() / height
+            val dispHeight = if (imgAspect >= screenAspect) 1f else screenAspect / imgAspect
+            val offsetY = (dispHeight - 1f) / 2f
+            FloatArray(regions.size) { i ->
+                val (top, bottom) = regions[i]
+                val startRow = (((top * dispHeight) + offsetY) / dispHeight * height).toInt()
+                    .coerceIn(0, height - 1)
+                val endRow = (((bottom * dispHeight) + offsetY) / dispHeight * height).toInt()
+                    .coerceIn(startRow + 1, height)
+                var sum = 0.0
+                var count = 0
+                for (row in startRow until endRow) {
+                    val base = row * width
+                    for (col in 0 until width) {
+                        sum += Color(pixels[base + col]).luminance()
+                        count++
+                    }
+                }
+                (sum / count).toFloat()
+            }
+        }.getOrNull().also { value ->
+            if (value != null) posterLuminanceCache[key] = value
+        }
+    }
+}
+
+/** 同步读取已采样的背景亮度（未采样过返回 null） */
+fun peekPosterRegionLuminances(
+    rawUrl: String?,
+    screenAspect: Float,
+    regions: List<Pair<Float, Float>>,
+): FloatArray? = rawUrl?.let { posterLuminanceCache[luminanceCacheKey(it, screenAspect, regions)] }
+
+private fun luminanceCacheKey(
+    rawUrl: String,
+    screenAspect: Float,
+    regions: List<Pair<Float, Float>>,
+): String = buildString {
+    append(rawUrl).append('|').append((screenAspect * 100).toInt())
+    regions.forEach { append('|').append(it.first).append('-').append(it.second) }
+}
+
+private val posterLuminanceCache = ConcurrentHashMap<String, FloatArray>()
+
+/** 背景亮度采样结果的 Compose 入口：同步命中缓存，未命中时异步采样 */
+@Composable
+fun rememberPosterRegionLuminances(
+    rawUrl: String?,
+    screenAspect: Float,
+    regions: List<Pair<Float, Float>>,
+): List<Float?> {
+    val context = LocalContext.current
+    var value by remember(rawUrl, screenAspect, regions) {
+        mutableStateOf(
+            peekPosterRegionLuminances(rawUrl, screenAspect, regions)?.toList()
+                ?: List<Float?>(regions.size) { null }
+        )
+    }
+    LaunchedEffect(rawUrl, screenAspect, regions) {
+        if (rawUrl.isNullOrBlank()) return@LaunchedEffect
+        val cached = peekPosterRegionLuminances(rawUrl, screenAspect, regions)
+        if (cached != null) {
+            value = cached.toList()
+            return@LaunchedEffect
+        }
+        samplePosterRegionLuminances(context, rawUrl, screenAspect, regions)?.let { value = it.toList() }
+    }
+    return value
+}
 
 /** Hero 背景：primaryContainer 与 surfaceContainer 的混合比例 */
 private const val BACKDROP_TINT_BLEND = 0.35f

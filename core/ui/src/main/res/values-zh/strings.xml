@@ -397,6 +397,7 @@
     <string name="hint_epg_url">3. 请输入直播EPG地址 (optional)</string>
     <string name="about_disclaimer">1. 本软件仅提供网络资源聚合与展示功能，所有内容均由用户自行获取、导入或配置，软件本身不参与任何资源的制作、上传、存储、下载、转码或分发。\n\n2. 软件仅供个人学习、技术研究与交流参考，请于下载或安装后24小时内自行删除。请勿将本软件用于任何商业用途或违反当地法律法规的场景。\n\n3. 使用者应对其使用行为及由此产生的一切后果承担全部责任。因使用本软件而产生的任何版权、隐私、安全或其他法律纠纷，均与开发者无关。</string>
     <string name="about_credits">打包、转载或二次分发时，请保留原始出处：\nhttps://github.com/ChinaDebug/DebugBox</string>
+    <string name="about_tg_feedback">TG反馈：\nhttps://t.me/DebugBox</string>
     <string name="danmu_setting">弹幕设置</string>
     <string name="danmu_enable">弹幕开关</string>
     <string name="danmu_mode">弹幕玩法</string>

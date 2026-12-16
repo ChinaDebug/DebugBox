@@ -276,6 +276,8 @@ fun SettingScreen(
     PolarisPageInitialFocus(apiFocus)
 
     PolarisScaffold(
+        // 横屏设置项自带 14dp 水平留白，避让挖孔时扣除，避免与安全区叠加
+        landscapeSideTrim = 14.dp,
         backdrop = {
             // 竖屏复用首页/历史/收藏的同一份取色沉浸背景（全局快照），不显示横屏默认壁纸
             if (compact) {

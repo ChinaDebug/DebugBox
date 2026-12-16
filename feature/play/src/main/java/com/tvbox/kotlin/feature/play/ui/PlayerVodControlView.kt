@@ -88,6 +88,8 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.painterResource
@@ -108,9 +110,6 @@ import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.design.scaffold.legacyStatusBarHeightPx
 import com.tvbox.kotlin.core.design.theme.PolarisAccent
 import com.tvbox.kotlin.core.design.theme.PolarisTheme
-import com.tvbox.kotlin.core.common.util.DeviceUtils
-import com.tvbox.kotlin.core.design.window.LocalWindowSize
-import com.tvbox.kotlin.core.design.window.PolarisWindowSize
 import com.tvbox.kotlin.core.design.window.ProvideWindowSize
 import com.tvbox.kotlin.core.player.PlayerConstants
 import com.tvbox.kotlin.core.player.subtitle.widget.SimpleSubtitleView
@@ -1452,17 +1451,8 @@ class PlayerVodControlView @JvmOverloads constructor(
         val miniTopVisible = showSpin && !previewModeState && !castModeUi && !barsVisible &&
             playStateUi != PlayerConstants.STATE_PAUSED
         val screenDisplayOn = screenNetSpeed || screenSeekTime || screenSysTime || screenBattery
-        // 移动端横屏挖孔在左右短边：控制栏整体左右留出挖孔区，避免按钮被遮挡；TV 保持全屏
-        val isTv = DeviceUtils.isTvDevice(LocalContext.current)
-        val landscapeSafe = if (isTv || LocalWindowSize.current == PolarisWindowSize.Compact) {
-            Modifier
-        } else {
-            Modifier.windowInsetsPadding(
-                WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)
-            )
-        }
 
-        Box(Modifier.fillMaxSize().then(landscapeSafe)) {
+        Box(Modifier.fillMaxSize()) {
             // 手势层放在最底层：空白区域触摸由它处理，按钮等控件在上层优先消费
             GestureLayer(Modifier.fillMaxSize())
 
@@ -1618,9 +1608,24 @@ class PlayerVodControlView @JvmOverloads constructor(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = vs(CoreUiR.dimen.vs_20), vertical = vs(CoreUiR.dimen.vs_15))
+                    .safeHorizontalPadding(vs(CoreUiR.dimen.vs_20))
+                    .padding(vertical = vs(CoreUiR.dimen.vs_15))
             )
         }
+    }
+
+    /**
+     * 水平安全区留白：取挖孔安全区与设计内边距的较大值，
+     * 避免两者叠加后内容离屏幕边缘过远；无挖孔时等同于普通水平内边距。
+     */
+    @Composable
+    private fun Modifier.safeHorizontalPadding(design: Dp): Modifier {
+        val density = LocalDensity.current
+        val layoutDirection = LocalLayoutDirection.current
+        val cutout = WindowInsets.displayCutout
+        val start = maxOf(with(density) { cutout.getLeft(density, layoutDirection).toDp() }, design)
+        val end = maxOf(with(density) { cutout.getRight(density, layoutDirection).toDp() }, design)
+        return padding(start = start, end = end)
     }
 
     @Composable
@@ -1629,18 +1634,21 @@ class PlayerVodControlView @JvmOverloads constructor(
         Column(
             Modifier
                 .fillMaxWidth()
-                // 旧系统 statusBars insets 为 0，补上状态栏高度避免顶部按钮与状态栏重叠
-                .windowInsetsPadding(
-                    WindowInsets.statusBars.union(
-                        WindowInsets(0, legacyStatusBarHeightPx(), 0, 0)
-                    )
-                )
+                // 渐变背景铺满整宽：挖孔安全区与状态栏区域也要有底色，避免安全区露出一条视频
                 .background(
                     Brush.verticalGradient(
                         listOf(Color(0xCC000000), Color(0x00000000))
                     )
                 )
-                .padding(horizontal = vs(CoreUiR.dimen.vs_20), vertical = vs(CoreUiR.dimen.vs_20))
+                // 顶部避让：状态栏、挖孔与旧系统状态栏高度取并集，竖屏全屏时状态栏 insets 为 0 也能避开挖孔
+                .windowInsetsPadding(
+                    WindowInsets.statusBars
+                        .union(WindowInsets.displayCutout.only(WindowInsetsSides.Top))
+                        .union(WindowInsets(0, legacyStatusBarHeightPx(), 0, 0))
+                )
+                // 内容贴合安全区：挖孔安全区与设计内边距取较大值，不再叠加
+                .safeHorizontalPadding(vs(CoreUiR.dimen.vs_20))
+                .padding(vertical = vs(CoreUiR.dimen.vs_20))
         ) {
             Row(
                 Modifier
@@ -1692,7 +1700,8 @@ class PlayerVodControlView @JvmOverloads constructor(
     private fun MiniTopBar(modifier: Modifier) {
         Row(
             modifier
-                .padding(top = vs(CoreUiR.dimen.vs_20), end = vs(CoreUiR.dimen.vs_20)),
+                .safeHorizontalPadding(vs(CoreUiR.dimen.vs_20))
+                .padding(top = vs(CoreUiR.dimen.vs_20)),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (netSpeedValue.isNotEmpty()) {
@@ -1724,8 +1733,9 @@ class PlayerVodControlView @JvmOverloads constructor(
         Row(
             modifier
                 // 屏显不再使用胶囊底色，直接叠加在画面之上
-                .padding(top = vs(CoreUiR.dimen.vs_8), end = vs(CoreUiR.dimen.vs_35))
-                .padding(horizontal = vs(CoreUiR.dimen.vs_10), vertical = vs(CoreUiR.dimen.vs_5)),
+                .safeHorizontalPadding(vs(CoreUiR.dimen.vs_35))
+                .padding(top = vs(CoreUiR.dimen.vs_8))
+                .padding(vertical = vs(CoreUiR.dimen.vs_5)),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (screenNetSpeed && netSpeedValue.isNotEmpty()) {
@@ -1874,7 +1884,8 @@ class PlayerVodControlView @JvmOverloads constructor(
             playStateUi == PlayerConstants.STATE_BUFFERING
         Row(
             modifier
-                .padding(top = vs(CoreUiR.dimen.vs_80), end = vs(CoreUiR.dimen.vs_35))
+                .safeHorizontalPadding(vs(CoreUiR.dimen.vs_35))
+                .padding(top = vs(CoreUiR.dimen.vs_80))
                 .height(vs(CoreUiR.dimen.vs_70))
                 .background(Color(0x99000000), RoundedCornerShape(10.dp))
                 .padding(
@@ -1911,7 +1922,8 @@ class PlayerVodControlView @JvmOverloads constructor(
     private fun SeekOverlay(modifier: Modifier) {
         Row(
             modifier
-                .padding(top = vs(CoreUiR.dimen.vs_80), end = vs(CoreUiR.dimen.vs_35))
+                .safeHorizontalPadding(vs(CoreUiR.dimen.vs_35))
+                .padding(top = vs(CoreUiR.dimen.vs_80))
                 .height(vs(CoreUiR.dimen.vs_70))
                 .background(Color(0x99000000), RoundedCornerShape(10.dp))
                 .padding(
@@ -1965,7 +1977,7 @@ class PlayerVodControlView @JvmOverloads constructor(
     private fun LockButton(modifier: Modifier) {
         Box(
             modifier
-                .padding(start = vs(CoreUiR.dimen.vs_50))
+                .safeHorizontalPadding(vs(CoreUiR.dimen.vs_50))
                 .size(vs(CoreUiR.dimen.vs_50))
                 .background(Color(0x66000000), CircleShape)
                 // 控制层叠在视频画面上，聚焦描边固定白色，不随 App 明暗主题变成深色
@@ -2082,15 +2094,16 @@ class PlayerVodControlView @JvmOverloads constructor(
         Column(
             Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
+                // 渐变背景铺满整宽并覆盖导航栏与挖孔安全区，避免安全区露出一条视频
                 .background(
                     Brush.verticalGradient(
                         listOf(Color(0x00000000), Color(0xE6000000))
                     )
                 )
+                .navigationBarsPadding()
+                // 内容贴合安全区：挖孔安全区与设计内边距取较大值，不再叠加
+                .safeHorizontalPadding(20.dp)
                 .padding(
-                    start = 20.dp,
-                    end = 20.dp,
                     top = 8.dp,
                     bottom = 10.dp
                 )

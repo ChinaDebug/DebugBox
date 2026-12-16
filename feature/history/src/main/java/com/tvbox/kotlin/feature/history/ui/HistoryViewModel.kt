@@ -128,6 +128,11 @@ class HistoryViewModel @Inject constructor(
         _deleteMode.value = !_deleteMode.value
     }
 
+    /** 退出删除模式：离开历史页时复位，避免切换页面再回来仍停留在删除态 */
+    fun exitDeleteMode() {
+        if (_deleteMode.value) _deleteMode.value = false
+    }
+
     /** 删除单条历史并同步清理进度缓存与更新标记 */
     fun deleteHistory(item: VodInfo, position: Int) {
         launchIO {

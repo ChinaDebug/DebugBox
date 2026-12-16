@@ -122,46 +122,49 @@ private fun HistoryTopBar(
             )
         }
         Spacer(Modifier.weight(1f))
-        // 检测更新：检测中刷新图标持续旋转（同 rotate_refresh 动画）
-        val spin = rememberInfiniteTransition(label = "history_check")
-        val angle by spin.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing)),
-            label = "history_check_angle",
-        )
-        val checkShape = RoundedCornerShape(50)
-        Row(
-            modifier = Modifier
-                .height(34.dp)
-                .focusRequester(initialFocus)
-                .background(
-                    if (checking) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
-                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                    checkShape,
-                )
-                .polarisFocus(shape = checkShape, scale = 1.02f, onClick = { if (!checking) onCheckUpdate() })
-                .clip(checkShape)
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                PolarisIcons.Refresh,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+        // 删除模式下隐藏检测更新，避免与"完成/清空"一起挤占标题行导致清空按钮被压缩
+        if (!deleteMode) {
+            // 检测更新：检测中刷新图标持续旋转（同 rotate_refresh 动画）
+            val spin = rememberInfiniteTransition(label = "history_check")
+            val angle by spin.animateFloat(
+                initialValue = 0f,
+                targetValue = 360f,
+                animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing)),
+                label = "history_check_angle",
+            )
+            val checkShape = RoundedCornerShape(50)
+            Row(
                 modifier = Modifier
-                    .size(15.dp)
-                    .graphicsLayer { rotationZ = if (checking) angle else 0f },
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = if (checking) stringResource(uiR.string.update_checking_start)
-                else stringResource(uiR.string.update_check_btn),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-            )
+                    .height(34.dp)
+                    .focusRequester(initialFocus)
+                    .background(
+                        if (checking) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        checkShape,
+                    )
+                    .polarisFocus(shape = checkShape, scale = 1.02f, onClick = { if (!checking) onCheckUpdate() })
+                    .clip(checkShape)
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    PolarisIcons.Refresh,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .size(15.dp)
+                        .graphicsLayer { rotationZ = if (checking) angle else 0f },
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (checking) stringResource(uiR.string.update_checking_start)
+                    else stringResource(uiR.string.update_check_btn),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
         }
-        Spacer(Modifier.width(8.dp))
         PolarisChip(
             text = if (deleteMode) stringResource(R.string.history_done) else stringResource(R.string.history_delete),
             selected = deleteMode,

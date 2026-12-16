@@ -203,7 +203,9 @@ class DetailActivity : AppCompatActivity() {
         val vodId = intent.getStringExtra(EXTRA_VOD_ID) ?: intent.getStringExtra(EXTRA_LEGACY_ID)
         val sourceKey = intent.getStringExtra(EXTRA_SOURCE_KEY)
         initialPic = intent.getStringExtra(EXTRA_PIC)
-        viewModel.loadDetail(vodId ?: "", sourceKey ?: "", initialPic)
+        // 入口卡片透传的片名作为兜底：详情接口未返回名称时不再显示默认占位
+        val initialName = intent.getStringExtra(EXTRA_NAME)
+        viewModel.loadDetail(vodId ?: "", sourceKey ?: "", initialPic, initialName)
     }
 
     private fun observeEvents() {
@@ -579,6 +581,7 @@ class DetailActivity : AppCompatActivity() {
         private const val EXTRA_SOURCE_KEY = "sourceKey"
         private const val EXTRA_VOD_INFO = "vodInfo"
         private const val EXTRA_PIC = "pic"
+        private const val EXTRA_NAME = "name"
         private const val PIP_CONTROL_REQUEST = 2001
     }
 }

@@ -383,9 +383,7 @@ fun LiveScreen(
             // 底部频道信息条
             AnimatedVisibility(
                 visible = state.channelInfoVisible,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .windowInsetsPadding(horizontalSafe),
+                modifier = Modifier.align(Alignment.BottomCenter),
                 enter = slideInVertically(tween(250)) { it / 2 } + fadeIn(tween(250)),
                 exit = slideOutVertically(tween(250)) { it / 2 } + fadeOut(tween(250)),
             ) {
@@ -1459,6 +1457,10 @@ private fun ChannelInfoBar(
                         )
                     )
                 }
+            )
+            // 挖孔屏横屏：渐变背景铺满到屏幕边缘，仅内容避开左右挖孔
+            .windowInsetsPadding(
+                WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)
             )
             .padding(
                 start = if (portrait) 4.dp else polarisVs(60),

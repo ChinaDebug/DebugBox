@@ -89,6 +89,13 @@ class ApiConfig @Inject constructor(
     /** txt 直播源拉取互斥锁：防止 parseJson 后台协程与 ensureLiveChannelsLoaded 并发拉取/清空同一列表 */
     private val txtLiveMutex = Mutex()
 
+    /** 最近一次拉取失败的直播源地址与时间，短期重复进入直播页不再空等超时 */
+    @Volatile
+    private var liveFetchFailedUrl: String = ""
+
+    @Volatile
+    private var liveFetchFailedAt: Long = 0L
+
     private val parseBeanList = ArrayList<ParseBean>()
     private val adHosts: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val warmedSearchSpiderKeys: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -564,36 +571,34 @@ class ApiConfig @Inject constructor(
                             scope.launch { appPreferences.put(AppConstants.LOGO_URL, logo) }
                         }
                     } else {
-                        // FongMi 直播格式
-                        if (!lives.contains("type")) {
+                        // FongMi 直播格式：type=0 为直播源地址，其余为内嵌 channels 分组。
+                        // 第三方配置常用 type 标记文件格式（txt/m3u）却同样只给出 url，
+                        // 因此只要存在 url 就按直播源地址拉取，避免整个 lives 被静默忽略
+                        val fengMiLives = livesArray.firstOrNull()?.takeIf { it.isJsonObject }?.asJsonObject
+                        val liveSourceUrl = DefaultConfig.safeJsonString(fengMiLives, "url", "")
+                        val hasInlineChannels = fengMiLives?.get("channels")?.let { it.isJsonArray } == true
+                        val isSourceUrl = liveSourceUrl.startsWith("http") || liveSourceUrl.startsWith("clan://")
+                        if (hasInlineChannels) {
                             loadLives(livesArray)
-                        } else {
-                            val fengMiLives = livesArray[0].asJsonObject
-                            // 直播内核恒定 Exo，忽略 FongMi 源自带的 playerType
-                            val type = DefaultConfig.safeJsonString(fengMiLives, "type", "")
-                            if (type == "0") {
-                                val url = DefaultConfig.safeJsonString(fengMiLives, "url", "")
-                                val epg = DefaultConfig.safeJsonString(fengMiLives, "epg", "")
-                                if (epg.isNotEmpty()) {
-                                    putEPGHistory(epg)
-                                    scope.launch {
-                                        appPreferences.put(AppConstants.EPG_URL, if (epgURL.isBlank()) epg else epgURL)
-                                    }
+                        } else if (isSourceUrl) {
+                            val epg = DefaultConfig.safeJsonString(fengMiLives, "epg", "")
+                            if (epg.isNotEmpty()) {
+                                putEPGHistory(epg)
+                                scope.launch {
+                                    appPreferences.put(AppConstants.EPG_URL, if (epgURL.isBlank()) epg else epgURL)
                                 }
-                                val logo = DefaultConfig.safeJsonString(fengMiLives, "logo", "")
-                                if (logo.isNotEmpty()) {
-                                    scope.launch { appPreferences.put(AppConstants.LOGO_URL, logo) }
-                                }
-                                if (url.startsWith("http")) {
-                                    putLiveHistory(url)
-                                    // 当前未配置直播地址时写回偏好，供设置弹窗展示
-                                    if (liveURL.isBlank()) {
-                                        scope.launch { appPreferences.put(AppConstants.LIVE_URL, url) }
-                                        liveURLFinal = url
-                                    } else {
-                                        liveURLFinal = liveURL
-                                    }
-                                }
+                            }
+                            val logo = DefaultConfig.safeJsonString(fengMiLives, "logo", "")
+                            if (logo.isNotEmpty()) {
+                                scope.launch { appPreferences.put(AppConstants.LOGO_URL, logo) }
+                            }
+                            putLiveHistory(liveSourceUrl)
+                            // 当前未配置直播地址时写回偏好，供设置弹窗展示
+                            if (liveURL.isBlank()) {
+                                scope.launch { appPreferences.put(AppConstants.LIVE_URL, liveSourceUrl) }
+                                liveURLFinal = liveSourceUrl
+                            } else {
+                                liveURLFinal = liveURL
                             }
                         }
                     }
@@ -741,7 +746,9 @@ class ApiConfig @Inject constructor(
      * clan:// 本地/局域网直播源先转为 http 再拉取。
      */
     private fun fetchLiveText(url: String): String {
-        val finalUrl = toHttpUrl(url)
+        // 直播源地址允许携带 `$源名` 后缀（与频道 URL 同一语法），请求前剥离，
+        // 否则带后缀的地址会请求失败被误判为源无效
+        val finalUrl = toHttpUrl(url.substringBefore('$').trim())
         if (finalUrl.isEmpty()) return ""
         val bytes = try {
             okHttpHelper.getBytes(finalUrl, mapOf("User-Agent" to USER_AGENT))
@@ -812,7 +819,7 @@ class ApiConfig @Inject constructor(
             // 用户独立配置的直播地址兜底：未配置点播接口（或点播配置不含 lives）时，
             // 只要设置了 LIVE_URL 就直接拉取解析，保证"只添加直播源"也能正常进入直播
             val liveUrl = appPreferences.getString(AppConstants.LIVE_URL, "").trim()
-            if (liveUrl.isNotEmpty()) {
+            if (liveUrl.isNotEmpty() && !shouldSkipFailedLiveFetch(liveUrl)) {
                 try {
                     if (loadLiveFromUrl(liveUrl)) return
                 } catch (e: Throwable) {
@@ -835,16 +842,58 @@ class ApiConfig @Inject constructor(
         txtLiveMutex.withLock {
             val first = liveChannelGroupList.firstOrNull() ?: return@withLock
             if (first.getLiveChannels() != null) return@withLock
+            // 刚失败过的同一地址短期不再重试，避免每次进入直播页都空等拉取超时
+            if (shouldSkipFailedLiveFetch(url)) {
+                dropLivePlaceholder(first)
+                return@withLock
+            }
             val body = fetchLiveText(url)
-            if (body.isEmpty()) return@withLock
+            // 拉取或解析失败时丢弃 URL 占位分组：直播页应提示无频道，
+            // 而不是把源地址当作一个空分组展示（用户会误以为解析异常）
+            if (body.isEmpty()) {
+                dropLivePlaceholder(first)
+                markLiveFetchFailed(url)
+                return@withLock
+            }
             // JSON 直播源（FongMi 格式）优先，否则按 txt/m3u 文本解析
             val groups = parseLiveJsonGroups(body) ?: parseTxtLiveGroups(body)
-            if (groups.isEmpty()) return@withLock
+            if (groups.isEmpty()) {
+                dropLivePlaceholder(first)
+                markLiveFetchFailed(url)
+                return@withLock
+            }
+            clearLiveFetchFailed()
             synchronized(liveChannelGroupList) {
                 liveChannelGroupList.clear()
                 liveChannelGroupList.addAll(groups)
             }
         }
+    }
+
+    /** 移除尚未拉取成功的 URL 占位分组 */
+    private fun dropLivePlaceholder(placeholder: LiveChannelGroup) {
+        synchronized(liveChannelGroupList) {
+            liveChannelGroupList.remove(placeholder)
+        }
+    }
+
+    /** 直播源地址规范化（剥离 `$源名` 后缀），用于失败缓存比对 */
+    private fun normalizeLiveSourceUrl(url: String): String = url.substringBefore('$').trim()
+
+    /** 同一地址在短期内是否已拉取失败，避免重复空等超时 */
+    private fun shouldSkipFailedLiveFetch(url: String): Boolean =
+        liveFetchFailedUrl.isNotEmpty() &&
+            liveFetchFailedUrl == normalizeLiveSourceUrl(url) &&
+            System.currentTimeMillis() - liveFetchFailedAt < LIVE_FETCH_RETRY_INTERVAL_MS
+
+    private fun markLiveFetchFailed(url: String) {
+        liveFetchFailedUrl = normalizeLiveSourceUrl(url)
+        liveFetchFailedAt = System.currentTimeMillis()
+    }
+
+    private fun clearLiveFetchFailed() {
+        liveFetchFailedUrl = ""
+        liveFetchFailedAt = 0L
     }
 
     /**
@@ -854,9 +903,16 @@ class ApiConfig @Inject constructor(
     suspend fun loadLiveFromUrl(url: String): Boolean {
         if (!url.startsWith("http") && !url.startsWith("clan://")) return false
         val body = fetchLiveText(url)
-        if (body.isEmpty()) return false
+        if (body.isEmpty()) {
+            markLiveFetchFailed(url)
+            return false
+        }
         val groups = parseLiveJsonGroups(body) ?: parseTxtLiveGroups(body)
-        if (groups.isEmpty()) return false
+        if (groups.isEmpty()) {
+            markLiveFetchFailed(url)
+            return false
+        }
+        clearLiveFetchFailed()
         synchronized(liveChannelGroupList) {
             liveChannelGroupList.clear()
             liveChannelGroupList.addAll(groups)
@@ -901,8 +957,8 @@ class ApiConfig @Inject constructor(
      * 含 `#EXTINF` 的 m3u/m3u8 格式自动走 [parseM3uLiveGroups] 解析。
      */
     fun parseTxtLiveGroups(content: String): List<LiveChannelGroup> {
-        // m3u/m3u8 直播源（#EXTM3U/#EXTINF 格式）：含 #EXTINF 标记行按 m3u 解析
-        if (content.contains("#EXTINF")) {
+        // m3u/m3u8 直播源（#EXTM3U/#EXTINF 格式）：含 EXTINF 或 EXT M3U 头按 m3u 解析
+        if (content.contains("#EXTINF", ignoreCase = true) || content.contains("#EXTM3U", ignoreCase = true)) {
             return parseM3uLiveGroups(content)
         }
         val groups = ArrayList<LiveChannelGroup>()
@@ -1025,26 +1081,38 @@ class ApiConfig @Inject constructor(
             val line = raw.trim()
             if (line.isEmpty()) continue
             // 老式 m3u 分组行：#EXTGRP:央视（无 group-title 属性的旧 IPTV 源）
-            if (line.startsWith("#EXTGRP:")) {
-                val groupName = line.removePrefix("#EXTGRP:").trim()
+            if (line.startsWith("#EXTGRP:", ignoreCase = true)) {
+                val groupName = line.substring(8).trim()
                 if (groupName.isNotEmpty()) currentGroup = groupOf(groupName)
                 continue
             }
-            if (line.startsWith("#EXTINF")) {
+            if (line.startsWith("#EXTINF", ignoreCase = true)) {
                 flushChannel()
-                val groupTitle = Regex("group-title=\"([^\"]*)\"").find(line)?.groupValues?.get(1)
-                currentGroup = groupTitle?.takeIf { it.isNotBlank() }?.let { groupOf(it) }
-                pendingName = line.substringAfterLast(",", "").trim().ifEmpty { null }
-                pendingTvgLogo = Regex("tvg-logo=\"([^\"]*)\"").find(line)?.groupValues?.get(1)
-                    ?.takeIf { it.isNotBlank() }
+                val groupTitle = m3uAttr(line, "group-title")
+                if (!groupTitle.isNullOrBlank()) currentGroup = groupOf(groupTitle)
+                // 逗号后为频道名；部分源频道名为空，回退 tvg-name
+                pendingName = line.substringAfterLast(",", "").trim()
+                    .ifEmpty { m3uAttr(line, "tvg-name")?.trim().orEmpty() }
+                    .ifEmpty { null }
+                pendingTvgLogo = m3uAttr(line, "tvg-logo")?.takeIf { it.isNotBlank() }
                 continue
             }
-            if (line.startsWith("#")) continue
+            if (line.startsWith("#")) {
+                // 部分源把地址前缀加 # 隐藏，去掉前缀后仍按地址行处理
+                if (pendingName != null && line.startsWith("#http", ignoreCase = true)) {
+                    pendingUrls.add(line.substring(1))
+                }
+                continue
+            }
             if (pendingName != null) pendingUrls.add(line)
         }
         flushChannel()
         return groups
     }
+
+    /** 读取 m3u `#EXTINF` 属性值，兼容单引号与双引号两种写法 */
+    private fun m3uAttr(line: String, key: String): String? =
+        Regex("$key\\s*=\\s*[\"']([^\"']*)[\"']").find(line)?.groupValues?.get(1)
 
     /**
      * 清理 m3u 分组名：兼容 `分组,#genre#` 转 txt 风格后缀，
@@ -1606,6 +1674,9 @@ class ApiConfig @Inject constructor(
 
     companion object {
         private const val TAG = "ApiConfig"
+
+        /** 直播源拉取失败后的重试间隔 */
+        private const val LIVE_FETCH_RETRY_INTERVAL_MS = 60_000L
         // okhttp 类 UA 是源站识别"TVBox 客户端"的特征：服务器对 okhttp UA 返回隐写配置图（findResult 提取 [A-Za-z0-9]{8}\*\* 后的 Base64 得到完整配置）
         private const val USER_AGENT = "okhttp/4.12.0"
         private const val REQUEST_ACCEPT =

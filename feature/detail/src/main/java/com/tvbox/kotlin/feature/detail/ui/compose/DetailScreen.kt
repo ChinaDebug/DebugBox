@@ -17,11 +17,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -59,6 +62,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.input.pointer.pointerInput
@@ -68,6 +72,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,6 +93,7 @@ import com.tvbox.kotlin.core.design.component.PolarisError
 import com.tvbox.kotlin.core.design.component.PolarisImmersiveBackdrop
 import com.tvbox.kotlin.core.design.component.PolarisLoading
 import com.tvbox.kotlin.core.design.component.PolarisWallpaperBackdrop
+import com.tvbox.kotlin.core.design.component.rememberPosterRegionLuminances
 import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.design.icon.PolarisIcons
 import com.tvbox.kotlin.core.design.scaffold.legacyStatusBarHeightPx
@@ -155,18 +161,31 @@ fun DetailScreen(
             val portraitLayout = LocalConfiguration.current.let {
                 it.screenWidthDp < it.screenHeightDp
             }
+            // 横屏系统栏已隐藏，只避让左右挖孔；页面内容本身有 24dp 水平留白，
+            // 先扣除再避让，避免安全区与留白叠加导致内容离屏幕边缘过远
+            val landscapeSideInsets = run {
+                val density = LocalDensity.current
+                val layoutDirection = LocalLayoutDirection.current
+                val trim = with(density) { 24.dp.roundToPx() }
+                val horizontalCutout = WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)
+                WindowInsets(
+                    left = (horizontalCutout.getLeft(density, layoutDirection) - trim).coerceAtLeast(0),
+                    top = 0,
+                    right = (horizontalCutout.getRight(density, layoutDirection) - trim).coerceAtLeast(0),
+                    bottom = 0,
+                )
+            }
             Column(
                 Modifier
                     .fillMaxSize()
                     .windowInsetsPadding(
-                        // 横屏/TV 已隐藏系统栏，再避让会让内容整体下移；
-                        // 仅竖屏保留沉浸式状态栏时需要避让（旧系统 insets 为 0 时补状态栏高度）
-                        if (portraitLayout && !fullScreen) {
-                            WindowInsets.systemBars.union(
-                                WindowInsets(0, legacyStatusBarHeightPx(), 0, 0)
-                            )
+                        // 竖屏避让状态栏与顶部挖孔；横屏只避让左右挖孔，壁纸背景仍铺满
+                        if (portraitLayout) {
+                            WindowInsets.systemBars
+                                .union(WindowInsets.displayCutout.only(WindowInsetsSides.Top))
+                                .union(WindowInsets(0, legacyStatusBarHeightPx(), 0, 0))
                         } else {
-                            WindowInsets(0)
+                            landscapeSideInsets
                         }
                     )
                     // 移除左上角标题后补足与状态栏的呼吸间距
@@ -189,6 +208,7 @@ fun DetailScreen(
                         } else {
                             DetailBody(
                                 info = info,
+                                posterPic = posterPic,
                                 selectedFlag = selectedFlag,
                                 selectedEpisode = selectedEpisode,
                                 collected = collected,
@@ -256,6 +276,7 @@ fun DetailScreen(
 @Composable
 private fun DetailBody(
     info: VodInfo,
+    posterPic: String?,
     selectedFlag: String?,
     selectedEpisode: Int,
     collected: Boolean,
@@ -305,6 +326,16 @@ private fun DetailBody(
                 modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
                 visible = false,
             )
+            // 信息区叠在海报原图上：分别采样片名区与简介区所在海报位置的实际亮度，
+            // 文字各自按所在区间决定深浅（浅色区域用深色字，深色区域用浅色字）
+            val config = LocalConfiguration.current
+            val screenAspect = config.screenWidthDp.toFloat() /
+                config.screenHeightDp.coerceAtLeast(1)
+            val luminances = rememberPosterRegionLuminances(
+                rawUrl = posterPic ?: info.pic,
+                screenAspect = screenAspect,
+                regions = INFO_LUMINANCE_REGIONS,
+            )
             InfoPanel(
                 info = info,
                 collected = collected,
@@ -319,6 +350,8 @@ private fun DetailBody(
                 onCopyUrl = onCopyUrl,
                 playFocusRequester = playFocusRequester,
                 seriesTopFocus = seriesEntry,
+                titleLuminance = luminances.getOrNull(0),
+                bodyLuminance = luminances.getOrNull(1),
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
             )
         } else {
@@ -412,9 +445,35 @@ private fun InfoPanel(
     onCopyUrl: () -> Unit,
     playFocusRequester: FocusRequester? = null,
     seriesTopFocus: FocusRequester? = null,
+    titleLuminance: Float? = null,
+    bodyLuminance: Float? = null,
     modifier: Modifier = Modifier,
 ) {
     val compact = LocalWindowSize.current == PolarisWindowSize.Compact
+    // 竖屏信息区直接叠在海报上：片名与正文分别按各自区间亮度选深/浅文字，
+    // 并配反色阴影，保证杂色海报上的可读性
+    val titleOnDark = titleLuminance?.let { it < 0.5f }
+    val bodyOnDark = bodyLuminance?.let { it < 0.5f }
+    fun textShadow(onDark: Boolean?): Shadow? = when (onDark) {
+        true -> Shadow(Color.Black.copy(alpha = 0.45f), blurRadius = 6f)
+        false -> Shadow(Color.White.copy(alpha = 0.55f), blurRadius = 6f)
+        null -> null
+    }
+    val titleShadow = textShadow(titleOnDark)
+    val bodyShadow = textShadow(bodyOnDark)
+    val titleColor = when (titleOnDark) {
+        true -> Color.White
+        false -> Color(0xFF141414)
+        null -> MaterialTheme.colorScheme.onSurface
+    }
+    val subColor = when (bodyOnDark) {
+        true -> Color.White.copy(alpha = 0.84f)
+        false -> Color(0xFF141414).copy(alpha = 0.78f)
+        null -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val titleStyle = MaterialTheme.typography.headlineMedium.copy(shadow = titleShadow)
+    val bodyStyle = MaterialTheme.typography.bodyMedium.copy(shadow = bodyShadow)
+    val smallStyle = MaterialTheme.typography.bodySmall.copy(shadow = bodyShadow)
     // 所有操作按钮统一向下指向线路/集数分组
     val downToSeries = Modifier.focusProperties {
         if (seriesTopFocus != null) down = seriesTopFocus
@@ -430,8 +489,8 @@ private fun InfoPanel(
         Column {
             Text(
                 text = info.name ?: "",
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+                style = titleStyle,
+                color = titleColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -443,14 +502,14 @@ private fun InfoPanel(
                 info.type?.takeIf { it.isNotBlank() }?.let(::add)
             }.joinToString(" · ")
             if (meta.isNotBlank()) {
-                Text(meta, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(meta, style = bodyStyle, color = subColor)
             }
             val actor = info.actor?.trim().orEmpty()
             if (actor.isNotBlank()) {
                 Text(
                     text = stringResource(uiR.string.det_actor) + ": " + actor,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = smallStyle,
+                    color = subColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -459,8 +518,8 @@ private fun InfoPanel(
             if (director.isNotBlank()) {
                 Text(
                     text = stringResource(uiR.string.det_dir) + ": " + director,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = smallStyle,
+                    color = subColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -469,8 +528,8 @@ private fun InfoPanel(
             if (desc.isNotBlank()) {
                 Text(
                     text = desc,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = bodyStyle,
+                    color = subColor,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                     // 简介正文仅展示，不进入焦点体系；查看完整简介走下方「简介」按钮
@@ -620,6 +679,9 @@ private fun SeriesSection(
     var groupIndex by remember(flag, series.size) {
         mutableIntStateOf((selectedEpisode / groupCount.coerceAtLeast(1)).coerceIn(0, (groupTotal - 1).coerceAtLeast(0)))
     }
+    // 每个分组的首个集数焦点：切换分组后按向下可进入该组集数，
+    // 不能复用"当前播放集"的焦点请求器（切到其它分组时它不在组合中，向下会失效）
+    val groupFirstFocus = remember(flag, groupCount) { HashMap<Int, FocusRequester>() }
     LaunchedEffect(selectedEpisode, groupCount, groupTotal) {
         if (groupTotal > 0) {
             groupIndex = (selectedEpisode / groupCount.coerceAtLeast(1)).coerceIn(0, groupTotal - 1)
@@ -683,11 +745,15 @@ private fun SeriesSection(
                             "${start + 1}-$end"
                         }
                         val isCurrentGroup = index == groupIndex
+                        // 向下目标：该分组包含当前播放集时直达当前播放集，否则进入该分组首个集数
+                        val containsSelected = index == selectedEpisode / groupCount.coerceAtLeast(1)
+                        val groupDownFocus = if (containsSelected) episodeFocusRequester
+                        else groupFirstFocus.getOrPut(index) { FocusRequester() }
                         PolarisChip(
                             text = label,
                             selected = isCurrentGroup,
                             height = 28.dp,
-                            // 当前分组向下直达当前播放集，向上回到当前线路
+                            // 当前分组向下进入集数，向上回到当前线路
                             modifier = Modifier
                                 .then(
                                     if (isCurrentGroup && groupFocusRequester != null) {
@@ -695,8 +761,8 @@ private fun SeriesSection(
                                     } else Modifier
                                 )
                                 .then(
-                                    if (isCurrentGroup && episodeFocusRequester != null) {
-                                        Modifier.focusProperties { down = episodeFocusRequester }
+                                    if (isCurrentGroup && groupDownFocus != null) {
+                                        Modifier.focusProperties { down = groupDownFocus }
                                     } else Modifier
                                 )
                                 .then(
@@ -734,6 +800,10 @@ private fun SeriesSection(
                     // 反向按键：仅第一行集数上跳到当前高亮分组（无分组时回线路），
                     // 其余行保持网格默认的同列上移，避免每按一次上就离开选集区
                     val upTarget = if (index < span) groupFocusRequester ?: flagFocusRequester else null
+                    // 分组首项作为该分组的向下入口
+                    val groupEntryFocus = if (index == 0) {
+                        groupFirstFocus.getOrPut(groupIndex) { FocusRequester() }
+                    } else null
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -743,6 +813,9 @@ private fun SeriesSection(
                                 if (selected && episodeFocusRequester != null) {
                                     Modifier.focusRequester(episodeFocusRequester)
                                 } else Modifier
+                            )
+                            .then(
+                                if (groupEntryFocus != null) Modifier.focusRequester(groupEntryFocus) else Modifier
                             )
                             .then(
                                 if (upTarget != null) Modifier.focusProperties { up = upTarget } else Modifier
@@ -776,6 +849,9 @@ private fun SeriesSection(
         }
     }
 }
+
+/** 竖屏信息区片名与正文在屏幕高度的采样区间（0..1），分别决定各自文字深浅 */
+private val INFO_LUMINANCE_REGIONS = listOf(0.28f to 0.345f, 0.35f to 0.48f)
 
 /** 竖屏内容区左右内边距 */
 private const val COMPACT_SIDE_PADDING = 16f

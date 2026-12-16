@@ -30,7 +30,10 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -58,6 +61,8 @@ fun PolarisScaffold(
     backdrop: (@Composable androidx.compose.foundation.layout.BoxScope.() -> Unit)? = null,
     // 顶栏悬浮在内容之上且内容延伸至状态栏：用于竖屏沉浸式 Hero 背景
     edgeToEdgeTop: Boolean = false,
+    // 横屏内容区自身的水平留白：避让挖孔时会先扣除这部分，避免安全区与页面留白叠加
+    landscapeSideTrim: Dp = 0.dp,
     content: @Composable () -> Unit,
 ) {
     ApplySystemBars(isTv)
@@ -70,13 +75,29 @@ fun PolarisScaffold(
     // 移动端需要为挖孔预留空间：横屏挖孔在左右短边，竖屏在顶部状态栏附近；
     // TV 无挖孔，保持原有全屏设计不做任何避让
     val cutoutInsets = if (isTv) WindowInsets(0) else WindowInsets.displayCutout
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    // 横屏系统栏已隐藏，只避让左右挖孔；内容区自身已有水平留白，
+    // 先扣除这部分再避让，避免安全区与留白叠加导致内容离屏幕边缘过远
+    val landscapeSideInsets = if (isTv) {
+        WindowInsets(0)
+    } else {
+        val trim = with(density) { landscapeSideTrim.roundToPx() }
+        val horizontalCutout = cutoutInsets.only(WindowInsetsSides.Horizontal)
+        WindowInsets(
+            left = (horizontalCutout.getLeft(density, layoutDirection) - trim).coerceAtLeast(0),
+            top = 0,
+            right = (horizontalCutout.getRight(density, layoutDirection) - trim).coerceAtLeast(0),
+            bottom = 0,
+        )
+    }
     val statusBarsInsets = if (hideSystemBars) {
-        if (isTv) WindowInsets(0) else cutoutInsets.only(WindowInsetsSides.Horizontal)
+        landscapeSideInsets
     } else {
         WindowInsets.statusBars.union(cutoutInsets).union(statusBarFallback)
     }
     val systemBarsInsets = if (hideSystemBars) {
-        if (isTv) WindowInsets(0) else cutoutInsets.only(WindowInsetsSides.Horizontal)
+        landscapeSideInsets
     } else {
         WindowInsets.systemBars.union(cutoutInsets).union(statusBarFallback)
     }

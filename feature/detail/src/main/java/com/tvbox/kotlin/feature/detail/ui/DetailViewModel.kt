@@ -118,7 +118,7 @@ class DetailViewModel @Inject constructor(
     private var lastPic: String? = null
 
     /** 加载详情数据 */
-    fun loadDetail(id: String, key: String, pic: String? = null) {
+    fun loadDetail(id: String, key: String, pic: String? = null, name: String? = null) {
         if (id.isBlank()) {
             _loadState.value = LoadState.EMPTY
             return
@@ -156,7 +156,9 @@ class DetailViewModel @Inject constructor(
                 if (!pic.isNullOrBlank()) {
                     video.pic = pic
                 }
-                if (video.name.isNullOrBlank()) video.name = "片名"
+                if (video.name.isNullOrBlank()) {
+                    video.name = name?.takeIf { it.isNotBlank() } ?: "片名"
+                }
 
                 val info = VodInfo().apply {
                     setVideo(video)
