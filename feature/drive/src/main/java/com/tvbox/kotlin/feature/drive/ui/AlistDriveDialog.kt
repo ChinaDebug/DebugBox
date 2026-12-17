@@ -12,9 +12,9 @@ import org.json.JSONObject
 /**
  * Alist 网页网盘配置弹窗（Compose 版）。
  *
- * 字段：空间名称 / Alist 地址 / 初始路径 / 密码。
+ * 字段：空间名称 / Alist 地址 / 初始路径 / 用户名 / 密码。
  * 确认后回调 [onConfirm]，参数为 (name, type, configJson)，configJson 为
- * {"url":"...","initPath":"...","password":"..."}。
+ * {"url":"...","initPath":"...","username":"...","password":"..."}。
  */
 class AlistDriveDialog(context: Context) : PolarisComposeDialog(context) {
 
@@ -23,6 +23,8 @@ class AlistDriveDialog(context: Context) : PolarisComposeDialog(context) {
     private val nameState = mutableStateOf("")
     private val urlState = mutableStateOf("")
     private val initPathState = mutableStateOf("")
+    // Alist 登录默认管理员账号，私用部署无需修改
+    private val usernameState = mutableStateOf("admin")
     private val passwordState = mutableStateOf("")
 
     fun onConfirm(listener: (name: String, type: StorageDriveType.TYPE, configJson: String) -> Unit): AlistDriveDialog {
@@ -40,6 +42,8 @@ class AlistDriveDialog(context: Context) : PolarisComposeDialog(context) {
                         context.getString(uiR.string.drive_alist_addr_hint),
                     context.getString(uiR.string.drive_init_path) to
                         context.getString(uiR.string.drive_init_path),
+                    context.getString(uiR.string.drive_username) to
+                        context.getString(uiR.string.drive_username),
                     context.getString(uiR.string.drive_password) to
                         context.getString(uiR.string.drive_password),
                 ),
@@ -47,6 +51,7 @@ class AlistDriveDialog(context: Context) : PolarisComposeDialog(context) {
                     nameState.value,
                     urlState.value,
                     initPathState.value,
+                    usernameState.value,
                     passwordState.value,
                 ),
                 onValueChange = { index, value ->
@@ -54,7 +59,8 @@ class AlistDriveDialog(context: Context) : PolarisComposeDialog(context) {
                         0 -> nameState.value = value
                         1 -> urlState.value = value
                         2 -> initPathState.value = value
-                        3 -> passwordState.value = value
+                        3 -> usernameState.value = value
+                        4 -> passwordState.value = value
                     }
                 },
                 onConfirm = { submit(close) },
@@ -85,6 +91,7 @@ class AlistDriveDialog(context: Context) : PolarisComposeDialog(context) {
         val config = JSONObject()
         config.put("url", url)
         config.put("initPath", normalizeInitPath(initPathState.value.trim()))
+        config.put("username", usernameState.value.trim().ifEmpty { "admin" })
         config.put("password", passwordState.value.trim())
         onConfirm?.invoke(name, StorageDriveType.TYPE.ALISTWEB, config.toString())
         close()

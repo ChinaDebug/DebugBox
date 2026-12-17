@@ -1,6 +1,7 @@
 package com.tvbox.kotlin.feature.collect.ui.compose
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,6 +46,7 @@ import com.tvbox.kotlin.feature.collect.R
 fun CollectScreen(
     list: List<VodCollect>,
     deleteMode: Boolean,
+    sourceNameOf: (String?) -> String,
     onToggleDelete: () -> Unit,
     onClear: () -> Unit,
     onClick: (VodCollect) -> Unit,
@@ -51,7 +54,14 @@ fun CollectScreen(
     val initialFocus = remember { FocusRequester() }
     // 横屏补 20dp 与首页内容区一致，竖屏首页内容本身无额外缩进
     val sidePadding = if (LocalWindowSize.current == PolarisWindowSize.Compact) 0.dp else 20.dp
-    Column(Modifier.fillMaxSize()) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            // 删除模式下点击空白区域退出，卡片与按钮已消费点击不会误触发
+            .pointerInput(deleteMode) {
+                detectTapGestures { if (deleteMode) onToggleDelete() }
+            },
+    ) {
         CollectTopBar(
             deleteMode = deleteMode,
             onToggleDelete = onToggleDelete,
@@ -61,6 +71,7 @@ fun CollectScreen(
         CollectGrid(
             list,
             deleteMode,
+            sourceNameOf,
             onToggleDelete,
             onClick,
             Modifier.weight(1f).padding(horizontal = sidePadding),
@@ -118,6 +129,7 @@ private fun CollectTopBar(
 private fun CollectGrid(
     list: List<VodCollect>,
     deleteMode: Boolean,
+    sourceNameOf: (String?) -> String,
     onToggleDelete: () -> Unit,
     onClick: (VodCollect) -> Unit,
     modifier: Modifier,
@@ -139,11 +151,13 @@ private fun CollectGrid(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                items(list) { item ->
+                // 稳定 key：删除某项后焦点按 key 恢复到相邻卡片，避免按索引错位
+                items(list, key = { it.id }) { item ->
                     Box(Modifier.padding(horizontal = PosterGridItemPadding)) {
                         PosterCard(
                             title = item.name ?: "",
                             imageUrl = item.pic,
+                            cornerTag = sourceNameOf(item.sourceKey).ifBlank { null },
                             badge = if (deleteMode) stringResource(R.string.collect_delete) else null,
                             onClick = { onClick(item) },
                             onLongClick = { if (!deleteMode) onToggleDelete() },

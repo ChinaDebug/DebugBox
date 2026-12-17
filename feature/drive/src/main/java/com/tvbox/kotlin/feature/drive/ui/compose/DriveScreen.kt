@@ -181,11 +181,13 @@ fun DriveScreenEmbedded(
             } else if (item.isDrive() || !item.isFile) {
                 viewModel.browseFolder(item)
             } else if (StorageDriveType.isVideoType(item.fileType)) {
-                val url = item.fileUrl
-                if (url.isNullOrEmpty()) {
-                    PolarisToast.makeText(context, uiR.string.toast_file_addr_failed, Toast.LENGTH_SHORT).show()
-                } else {
-                    navigator.goPlay(context, url, item.name, extras = drivePlayExtras(item))
+                // Alist 需按文件路径换取直链，统一走异步解析
+                viewModel.resolvePlayUrl(item) { url ->
+                    if (url.isNullOrEmpty()) {
+                        PolarisToast.makeText(context, uiR.string.toast_file_addr_failed, Toast.LENGTH_SHORT).show()
+                    } else {
+                        navigator.goPlay(context, url, item.name, extras = drivePlayExtras(item))
+                    }
                 }
             } else {
                 PolarisToast.makeText(context, uiR.string.toast_preview_unsupported, Toast.LENGTH_SHORT).show()

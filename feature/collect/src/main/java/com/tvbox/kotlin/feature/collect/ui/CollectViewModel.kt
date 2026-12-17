@@ -7,6 +7,7 @@ import com.tvbox.kotlin.core.common.event.RefreshEvent
 import com.tvbox.kotlin.core.data.entity.VodCollect
 import com.tvbox.kotlin.core.data.repo.RoomDataManger
 import com.tvbox.kotlin.core.ui.BaseViewModel
+import com.tvbox.kotlin.core.ui.SourceInfoProvider
 import com.tvbox.kotlin.core.ui.R as uiR
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -25,6 +26,7 @@ import javax.inject.Inject
 class CollectViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val roomDataManger: RoomDataManger,
+    private val sourceInfoProvider: SourceInfoProvider,
     savedStateHandle: SavedStateHandle
 ) : BaseViewModel() {
 
@@ -48,6 +50,10 @@ class CollectViewModel @Inject constructor(
             _collectList.value = list.sortedByDescending { it.updateTime }
         }
     }
+
+    /** 查询收藏来源站点名，用于卡片左上角来源标签 */
+    fun sourceNameOf(sourceKey: String?): String =
+        sourceInfoProvider.getSourceName(sourceKey)
 
     /** 切换删除模式 */
     fun toggleDeleteMode() {

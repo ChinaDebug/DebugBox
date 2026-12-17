@@ -10,6 +10,7 @@ import com.tvbox.kotlin.core.data.VideoUpdateListener
 import com.tvbox.kotlin.core.data.repo.CacheManager
 import com.tvbox.kotlin.core.data.repo.RoomDataManger
 import com.tvbox.kotlin.core.ui.BaseViewModel
+import com.tvbox.kotlin.core.ui.SourceInfoProvider
 import com.tvbox.kotlin.core.ui.R as uiR
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -33,6 +34,7 @@ class HistoryViewModel @Inject constructor(
     private val roomDataManger: RoomDataManger,
     private val cacheManager: CacheManager,
     private val videoUpdateChecker: VideoUpdateChecker,
+    private val sourceInfoProvider: SourceInfoProvider,
     savedStateHandle: SavedStateHandle
 ) : BaseViewModel() {
 
@@ -101,6 +103,10 @@ class HistoryViewModel @Inject constructor(
     /** 查询单条影片是否有更新（徽章显示） */
     fun hasVideoUpdate(item: VodInfo): Boolean =
         videoUpdateChecker.hasVideoUpdate(item.sourceKey, item.id)
+
+    /** 查询历史记录来源站点名，用于卡片左上角来源标签 */
+    fun sourceNameOf(sourceKey: String?): String =
+        sourceInfoProvider.getSourceName(sourceKey)
 
     /** 手动触发一次更新检测 */
     fun checkUpdate() {

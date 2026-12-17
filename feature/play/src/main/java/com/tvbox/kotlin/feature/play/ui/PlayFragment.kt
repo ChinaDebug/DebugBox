@@ -182,7 +182,7 @@ class PlayFragment : Fragment() {
     /** 播放宿主实现：屏蔽 Fragment/Activity 差异 */
     private val host = object : PlayHost {
         override val context: Context get() = requireContext()
-        override val activity: Activity? get() = requireActivity()
+        override val activity: Activity? get() = this@PlayFragment.activity
         override val videoView: MyVideoView get() = mVideoView
         override val controller: PlayerVodControlView get() = mController
         override val viewModel: PlayViewModel get() = this@PlayFragment.viewModel
@@ -771,8 +771,11 @@ class PlayFragment : Fragment() {
             // 延迟确认（PiP 异步生效）：已进入 PiP（画面由系统保留）则保持播放；预览窗未进 PiP（无该能力）则暂停，
             // 避免误表现为"只有音频无画面"
             view?.postDelayed({
-                val inPip = requireActivity().isInPictureInPictureMode
-                if (isAdded && mVideoView.isPlaying && !inPip) {
+                // 延迟执行时 Fragment 可能已 detach（退出播放/旋转），此时取 activity 会抛异常
+                val act = activity
+                if (!isAdded || act == null) return@postDelayed
+                val inPip = act.isInPictureInPictureMode
+                if (mVideoView.isPlaying && !inPip) {
                     mVideoView.pause()
                 }
             }, 500L)

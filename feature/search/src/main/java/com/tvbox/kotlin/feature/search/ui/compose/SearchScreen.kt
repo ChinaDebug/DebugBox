@@ -6,6 +6,7 @@ import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,6 +44,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,8 +53,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
@@ -67,6 +68,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
@@ -109,6 +111,7 @@ import com.tvbox.kotlin.feature.search.ui.SearchProgress
 import com.tvbox.kotlin.feature.search.ui.SearchState
 import com.tvbox.kotlin.feature.search.ui.SearchViewModel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * 搜索页 Compose 入口。
@@ -130,6 +133,9 @@ fun SearchScreen(
     val context = LocalContext.current
     val windowSize = LocalWindowSize.current
     val compact = windowSize == PolarisWindowSize.Compact
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val scope = rememberCoroutineScope()
 
     val searchState by viewModel.searchState.collectAsStateWithLifecycle()
     val results by viewModel.searchResults.collectAsStateWithLifecycle()
@@ -158,7 +164,14 @@ fun SearchScreen(
         }
     }
 
+    // 收起系统输入法并释放输入框焦点：发起搜索时不应与输入法并存
+    fun dismissInput() {
+        focusManager.clearFocus()
+        keyboardController?.hide()
+    }
+
     fun executeSearch(raw: String) {
+        dismissInput()
         val word = raw.trim()
         if (word.isEmpty()) {
             PolarisToast.makeText(context, uiR.string.search_input, Toast.LENGTH_SHORT).show()
@@ -184,8 +197,14 @@ fun SearchScreen(
         // 热门词带 emoji 前缀，取最后一段作为关键字
         val word = raw.split("\uFEFF").lastOrNull()?.trim().orEmpty()
         if (word.isNotEmpty()) {
-            input = TextFieldValue(word, TextRange(word.length))
-            executeSearch(word)
+            // 点击后提示区会被隐藏，被点条目随之移出组合；TV 端直接移除持有焦点的节点
+            // 会导致焦点状态异常并退出，先强制清焦点、等一帧释放后再回写并发起搜索
+            focusManager.clearFocus(force = true)
+            scope.launch {
+                withFrameNanos { }
+                input = TextFieldValue(word, TextRange(word.length))
+                executeSearch(word)
+            }
         }
     }
 
@@ -201,6 +220,8 @@ fun SearchScreen(
     }
 
     val onKeyboardKey: (Int, String) -> Unit = { pos, key ->
+        // 点按内置键盘说明即将输入，系统输入法与内置键盘不同时参与，先收起系统输入法
+        keyboardController?.hide()
         when (pos) {
             // 远程搜索：拉起本地服务并展示二维码/地址
             0 -> {
@@ -302,7 +323,13 @@ fun SearchScreen(
         if (compact) {
             // 横向不再整体内缩：结果网格与首页共用同一套列宽规格，卡片尺寸才能完全一致；
             // 输入框与操作按钮各自补 16dp 横向留白，保持原有视觉边距
-            Column(Modifier.fillMaxSize().padding(vertical = 8.dp)) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(vertical = 8.dp)
+                    // 点击输入框以外的空白区域时释放焦点并收起输入法
+                    .pointerInput(Unit) { detectTapGestures { dismissInput() } },
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(horizontal = 16.dp),
@@ -311,7 +338,11 @@ fun SearchScreen(
                         input = input,
                         onInputChange = { input = it },
                         onSearch = { executeSearch(input.text) },
-                        onFilter = { showSourceDialog = true },
+                        onFilter = {
+                            // 打开站点筛选弹窗时输入意图已中断，收起输入法
+                            dismissInput()
+                            showSourceDialog = true
+                        },
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -350,7 +381,13 @@ fun SearchScreen(
                 )
             }
         } else {
-            Row(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp)) {
+            Row(
+                Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
+                    // 点击输入框以外的空白区域时释放焦点并收起输入法
+                    .pointerInput(Unit) { detectTapGestures { dismissInput() } },
+            ) {
                 // 左列固定宽度随屏幕等比换算：键盘与输入区在高分辨率电视上不再缩小
                 Column(Modifier.width(polarisVs(340)).fillMaxHeight()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -365,7 +402,11 @@ fun SearchScreen(
                         input = input,
                         onInputChange = { input = it },
                         onSearch = { executeSearch(input.text) },
-                        onFilter = { showSourceDialog = true },
+                        onFilter = {
+                            // 打开站点筛选弹窗时输入意图已中断，收起输入法
+                            dismissInput()
+                            showSourceDialog = true
+                        },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(10.dp))
@@ -517,16 +558,9 @@ private fun SearchInputRow(
     onFilter: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val shape = RoundedCornerShape(10.dp)
-
-    LaunchedEffect(Unit) {
-        // 首帧焦点可能尚未 attach，稍作延迟后请求
-        delay(120)
-        runCatching { focusRequester.requestFocus() }
-    }
 
     val compact = LocalWindowSize.current == PolarisWindowSize.Compact
     val fieldHeight = if (compact) 40.dp else 46.dp
@@ -546,7 +580,6 @@ private fun SearchInputRow(
                 .height(fieldHeight)
                 .background(MaterialTheme.colorScheme.surfaceVariant, shape)
                 .padding(horizontal = 12.dp)
-                .focusRequester(focusRequester)
                 .onFocusChanged { if (!it.isFocused) keyboard?.hide() }
                 .onPreviewKeyEvent { event -> handleInputKey(event, input, onSearch, focusManager) },
             decorationBox = { inner ->

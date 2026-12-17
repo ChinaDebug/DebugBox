@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -54,6 +55,7 @@ val PosterGridContentPadding: PaddingValues = PaddingValues(top = 16.dp, bottom 
  *
  * @param aspectRatio 214:280 竖版海报比例
  * @param badge 右上角角标（更新/删除），使用红色底突出提示
+ * @param cornerTag 左上角来源标签（站点名），为空时不显示
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -63,6 +65,7 @@ fun PosterCard(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     badge: String? = null,
+    cornerTag: String? = null,
     aspectRatio: Float = 214f / 280f,
     focusRequester: FocusRequester? = null,
     onFocusChanged: ((Boolean) -> Unit)? = null,
@@ -121,6 +124,22 @@ fun PosterCard(
                     .padding(3.dp)
                     .clip(RoundedCornerShape(9.dp)),
             )
+            // 左上角来源标签（站点名），限制宽度避免长站名挤压右上角角标
+            if (!cornerTag.isNullOrBlank()) {
+                Text(
+                    text = cornerTag,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = titleTextColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .widthIn(max = 110.dp)
+                        .background(titleBarColor, RoundedCornerShape(5.dp))
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                )
+            }
             // 右上角更新/删除角标用红底，替代普通半透明角标
             if (!badge.isNullOrBlank()) {
                 Text(

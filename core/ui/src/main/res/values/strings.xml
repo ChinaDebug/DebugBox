@@ -267,8 +267,7 @@
     <string name="picture_reset_default">Restore Default</string>
     <string name="quality_status_off">Off</string>
     <string name="quality_enable_first">Enable enhancement first</string>
-    <string name="quality_high_res_desc">This video is 4K or higher; picture enhancement is disabled to keep playback smooth</string>
-    <string name="quality_picture_desc">Presets only adjust color and sharpness with minimal cost. Anime4K super-resolution needs hardware decoding: it helps low-resolution videos but costs GPU time and can drop frames on high-bitrate sources. Picture processing is disabled for 4K and above.</string>
+    <string name="quality_picture_desc">Presets only adjust color and sharpness with minimal cost. Anime4K super-resolution needs hardware decoding: it helps low-resolution videos but costs GPU time and can drop frames on high-bitrate sources.</string>
     <string name="quality_status_building">Compiling shaders…</string>
     <string name="quality_status_effective">Active · %1$d shaders</string>
     <string name="quality_status_waiting">Built, waiting for frame refresh</string>
@@ -460,6 +459,8 @@
     <string name="drive_addr_hint">Address</string>
     <string name="drive_username_webdav">Username (WebDAV)</string>
     <string name="drive_password_webdav">Password (WebDAV)</string>
+    <string name="drive_err_auth">Drive authentication failed, check username and password</string>
+    <string name="drive_err_request">Drive request failed, check address, network or certificate</string>
 
     // Subtitle / Player UI //
     <string name="subtitle_font_color">Font Color</string>

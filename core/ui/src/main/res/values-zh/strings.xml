@@ -266,8 +266,7 @@
     <string name="picture_reset_default">恢复默认</string>
     <string name="quality_status_off">未开启</string>
     <string name="quality_enable_first">请先开启画质增强</string>
-    <string name="quality_high_res_desc">当前视频为 4K 及以上分辨率，为保证播放流畅，画面增强与调节已自动关闭</string>
-    <string name="quality_picture_desc">画面预设只调整色彩与锐度，开销很低，可随时切换比对。Anime4K 超分需硬解，对低分辨率片源提升明显，但会额外占用 GPU，高码率片源可能掉帧；4K 及以上片源将自动关闭画面处理。</string>
+    <string name="quality_picture_desc">画面预设只调整色彩与锐度，开销很低，可随时切换比对。Anime4K 超分需硬解，对低分辨率片源提升明显，但会额外占用 GPU，高码率片源可能掉帧。</string>
     <string name="quality_status_building">着色器编译中…</string>
     <string name="quality_status_effective">已生效 · %1$d 个着色器</string>
     <string name="quality_status_waiting">已构建，等待画面刷新</string>
@@ -441,6 +440,8 @@
     <string name="drive_addr_hint">地址</string>
     <string name="drive_username_webdav">用户名（WebDAV）</string>
     <string name="drive_password_webdav">密码（WebDAV）</string>
+    <string name="drive_err_auth">网盘认证失败，请检查用户名和密码</string>
+    <string name="drive_err_request">网盘请求失败，请检查地址、网络或证书</string>
 
     // 字幕/播放界面 //
     <string name="subtitle_font_color">字体颜色</string>

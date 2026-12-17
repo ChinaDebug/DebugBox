@@ -116,7 +116,6 @@ class PlayerSettingsPanelDialog(
     private var deblur by mutableStateOf(Anime4kSettings.isDeblurPref(context))
     private var tier by mutableStateOf(Anime4kTier.current(context))
     private var softDecode by mutableStateOf(false)
-    private var highResSuppressed by mutableStateOf(false)
     private var statusText by mutableStateOf(context.getString(uiR.string.quality_status_off))
 
     // ---------------- 屏显状态 ----------------
@@ -399,11 +398,10 @@ class PlayerSettingsPanelDialog(
 
     @Composable
     private fun PicturePage() {
-        // 软解或高分辨率自动关闭时，整个画面页不可用
-        val dim = if (softDecode || highResSuppressed) SOFT_DECODE_ALPHA else 1f
+        // 软解时整个画面页不可用
+        val dim = if (softDecode) SOFT_DECODE_ALPHA else 1f
         // 档位与去模糊属于 Anime4K 增强链，增强关闭时同样置灰
-        val enhanceDim =
-            if (anime4kEnabled && !softDecode && !highResSuppressed) 1f else SOFT_DECODE_ALPHA
+        val enhanceDim = if (anime4kEnabled && !softDecode) 1f else SOFT_DECODE_ALPHA
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(polarisVs(8)),
@@ -537,12 +535,8 @@ class PlayerSettingsPanelDialog(
         }
     }
 
-    /** 画面处理不可用的两种原因：软解不经过效果链、2K 以上被自动关闭 */
+    /** 软解不经过效果链，画面处理不可用 */
     private fun blockedByPicture(): Boolean {
-        if (highResSuppressed) {
-            PolarisToast.makeText(context, uiR.string.quality_high_res_desc, Toast.LENGTH_SHORT).show()
-            return true
-        }
         if (!softDecode) return false
         PolarisToast.makeText(context, uiR.string.quality_soft_decode_tip, Toast.LENGTH_SHORT).show()
         return true
@@ -555,13 +549,10 @@ class PlayerSettingsPanelDialog(
     private fun updateEffectStatus() {
         val soft = Anime4kStatus.isSoftVideoRenderer(host.videoView.exoPlayer)
         softDecode = soft
-        highResSuppressed = host.videoView.isEffectsSuppressedByResolution
         decodeCurrentText = context.getString(
             if (soft) uiR.string.media_decode_current_soft else uiR.string.media_decode_current_hard
         )
         statusText = when {
-            highResSuppressed ->
-                context.getString(uiR.string.quality_high_res_desc)
             !Anime4kSettings.isEnabledPref(context) ->
                 context.getString(uiR.string.quality_status_off)
             // FFmpeg 软解直接写 Surface，不经过视频效果链，增强不可能生效

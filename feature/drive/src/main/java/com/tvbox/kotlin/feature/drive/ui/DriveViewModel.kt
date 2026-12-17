@@ -9,12 +9,15 @@ import com.tvbox.kotlin.core.data.entity.StorageDrive
 import com.tvbox.kotlin.core.data.repo.RoomDataManger
 import com.tvbox.kotlin.core.ui.BaseViewModel
 import com.tvbox.kotlin.core.ui.DriveBrowser
+import com.tvbox.kotlin.core.ui.DriveListResult
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
 import java.text.Collator
 import java.util.Locale
 import javax.inject.Inject
@@ -208,11 +211,36 @@ class DriveViewModel @Inject constructor(
         _deleteMode.value = !_deleteMode.value
     }
 
-    /** 通过 DriveBrowser 加载文件列表 */
+    /** 通过 DriveBrowser 加载文件列表，读取失败时提示原因 */
     private fun loadFiles(drive: DriveFolderFile, path: DriveFolderFile?) {
         launchIO {
-            val files = runCatching { driveBrowser.listFiles(drive, path) }.getOrDefault(emptyList())
-            updateItems(files)
+            val result = runCatching { driveBrowser.listFiles(drive, path) }
+                .getOrDefault(DriveListResult())
+            result.error?.let { toast(it) }
+            updateItems(result.files)
+        }
+    }
+
+    /**
+     * 解析文件的可播放地址。
+     *
+     * Alist 目录列表不含直链，需要按文件路径单独换取，因此在点击播放时异步解析；
+     * 回调切回主线程，供界面直接发起播放。
+     */
+    fun resolvePlayUrl(file: DriveFolderFile, onResult: (String?) -> Unit) {
+        val root = resolveDrive(file)
+        if (root == null) {
+            onResult(file.fileUrl)
+            return
+        }
+        // WebDAV/本地列表已带完整地址，直接播放；仅 Alist 需要异步换取直链
+        if (root.getDriveType() != StorageDriveType.TYPE.ALISTWEB && !file.fileUrl.isNullOrEmpty()) {
+            onResult(file.fileUrl)
+            return
+        }
+        launchIO {
+            val url = runCatching { driveBrowser.resolveFileUrl(root, file) }.getOrNull()
+            withContext(Dispatchers.Main) { onResult(url ?: file.fileUrl) }
         }
     }
 }

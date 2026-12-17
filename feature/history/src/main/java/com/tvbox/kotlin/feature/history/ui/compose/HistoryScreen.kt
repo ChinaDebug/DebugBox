@@ -6,6 +6,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
@@ -33,6 +34,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -57,6 +59,7 @@ fun HistoryScreen(
     deleteMode: Boolean,
     checking: Boolean,
     hasUpdate: (VodInfo) -> Boolean,
+    sourceNameOf: (String?) -> String,
     onToggleDelete: () -> Unit,
     onClear: () -> Unit,
     onCheckUpdate: () -> Unit,
@@ -65,7 +68,14 @@ fun HistoryScreen(
     val initialFocus = remember { FocusRequester() }
     // 横屏补 20dp 与首页内容区一致，竖屏首页内容本身无额外缩进
     val sidePadding = if (LocalWindowSize.current == PolarisWindowSize.Compact) 0.dp else 20.dp
-    Column(Modifier.fillMaxSize()) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            // 删除模式下点击空白区域退出，卡片与按钮已消费点击不会误触发
+            .pointerInput(deleteMode) {
+                detectTapGestures { if (deleteMode) onToggleDelete() }
+            },
+    ) {
         HistoryTopBar(
             deleteMode = deleteMode,
             checking = checking,
@@ -78,6 +88,7 @@ fun HistoryScreen(
             list,
             deleteMode,
             hasUpdate,
+            sourceNameOf,
             onToggleDelete,
             onClick,
             Modifier.weight(1f).padding(horizontal = sidePadding),
@@ -180,6 +191,7 @@ private fun HistoryGrid(
     list: List<VodInfo>,
     deleteMode: Boolean,
     hasUpdate: (VodInfo) -> Boolean,
+    sourceNameOf: (String?) -> String,
     onToggleDelete: () -> Unit,
     onClick: (VodInfo) -> Unit,
     modifier: Modifier,
@@ -201,12 +213,15 @@ private fun HistoryGrid(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                items(list) { item ->
+                // 稳定 key：删除某项后焦点按 key 恢复到相邻卡片，避免按索引错位；
+                // 历史记录无自增主键，用站点+片 id+片名+海报组合保证唯一
+                items(list, key = { "${it.sourceKey}:${it.id}:${it.name}:${it.pic}" }) { item ->
                     Box(Modifier.padding(horizontal = PosterGridItemPadding)) {
                         PosterCard(
                             title = item.name ?: "",
                             imageUrl = item.pic,
                             subtitle = item.note,
+                            cornerTag = sourceNameOf(item.sourceKey).ifBlank { null },
                             badge = when {
                                 deleteMode -> stringResource(R.string.history_delete)
                                 hasUpdate(item) -> stringResource(uiR.string.update_badge_text)

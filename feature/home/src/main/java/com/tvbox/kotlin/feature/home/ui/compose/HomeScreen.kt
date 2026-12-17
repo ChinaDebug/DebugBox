@@ -2094,6 +2094,7 @@ private fun EmbeddedHistoryContent(
         deleteMode = deleteMode,
         checking = checking,
         hasUpdate = viewModel::hasVideoUpdate,
+        sourceNameOf = viewModel::sourceNameOf,
         onToggleDelete = { viewModel.toggleDeleteMode() },
         onClear = { confirmClear = true },
         onCheckUpdate = { viewModel.checkUpdate() },
@@ -2144,6 +2145,7 @@ private fun EmbeddedCollectContent(
     CollectScreen(
         list = list,
         deleteMode = deleteMode,
+        sourceNameOf = viewModel::sourceNameOf,
         onToggleDelete = { viewModel.toggleDeleteMode() },
         onClear = { confirmClear = true },
         onClick = { item ->

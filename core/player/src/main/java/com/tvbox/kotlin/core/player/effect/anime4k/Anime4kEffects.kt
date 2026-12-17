@@ -36,8 +36,6 @@ object Anime4kEffects {
      * 下发效果链，因为效果程序在 configure 阶段按档位编译。
      */
     fun applyTo(videoView: MyVideoView) {
-        // 4K 及以上已被强制零拷贝：此处若继续建链会把高分辨率重新拉回 GL，直接忽略
-        if (videoView.isEffectsSuppressedByResolution) return
         Anime4kSettings.load(videoView.context)
         val tier = activeTier(videoView.context)
         val player = videoView.exoPlayer

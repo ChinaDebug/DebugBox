@@ -65,10 +65,6 @@ class MyVideoView @JvmOverloads constructor(
     var audioOnly = false
         private set
 
-    /** 片源分辨率过高（2K 以上）导致画面处理被自动关闭，宿主据此提示并置灰调节入口 */
-    var isEffectsSuppressedByResolution = false
-        private set
-
     /** 纯音频模式变化回调（检测到/手动切换时触发） */
     var onAudioModeChanged: ((Boolean) -> Unit)? = null
 
@@ -249,7 +245,9 @@ class MyVideoView @JvmOverloads constructor(
                 .setBackBuffer(0, false)
                 .build()
         } else {
-            builder.setBufferDurationsMs(15_000, 50_000, 1_500, 3_000)
+            // 点播预读目标提高到 50 秒：网盘限速/带宽波动时靠预读缓冲吸收抖动，
+            // 15 秒目标在 4K 高码率下频繁被耗尽，是反复进入缓冲的主因
+            builder.setBufferDurationsMs(50_000, 50_000, 2_500, 5_000)
                 .setBackBuffer(30_000, false)
                 .build()
         }
@@ -370,7 +368,6 @@ class MyVideoView @JvmOverloads constructor(
             if (videoSize.width > 0 && videoSize.height > 0 && audioOnly) {
                 setAudioMode(false)
             }
-            suppressEffectsForHighResolution(videoSize.width, videoSize.height)
             // 以兜底后的有效尺寸通知宿主，避免解码器上报 0x0 时标签为空
             val effective = this@MyVideoView.videoSize
             onVideoSizeChangedListener?.invoke(effective?.getOrNull(0) ?: 0, effective?.getOrNull(1) ?: 0)
@@ -455,17 +452,6 @@ class MyVideoView @JvmOverloads constructor(
     }
 
     /** 装配媒体源并开始准备（内部流程） */
-    /**
-     * 4K 以上片源自动关闭画面处理：效果链在此切换回零拷贝直出，
-     * 优先保证高码率播放的流畅度；切源时由 [startPlayLogic] 重置。
-     */
-    private fun suppressEffectsForHighResolution(width: Int, height: Int) {
-        if (isEffectsSuppressedByResolution || videoEffects.isEmpty()) return
-        if (minOf(width, height) < HIGH_RES_EFFECT_MAX_SHORT_SIDE) return
-        isEffectsSuppressedByResolution = true
-        runCatching { exoPlayer?.setVideoEffects(emptyList()) }
-    }
-
     private fun startPlayLogic() {
         val url = currentUrl ?: return
         val player = ensurePlayer()
@@ -473,7 +459,6 @@ class MyVideoView @JvmOverloads constructor(
         setPlayState(PlayerConstants.STATE_PREPARING)
         player.setMediaSource(MediaSources.create(context, url, headers, overrideExtension))
         // 效果链须在 prepare 前装配（空列表用于清除上一集残留效果）
-        isEffectsSuppressedByResolution = false
         player.setVideoEffects(videoEffects)
         player.prepare()
         player.play()
@@ -820,9 +805,6 @@ class MyVideoView @JvmOverloads constructor(
         private const val PROGRESS_REFRESH_INTERVAL = 300L
         private const val DANMU_SEEK_REPAUSE_DELAY = 80L
         private const val AUDIO_MODE_CHECK_DELAY_MS = 500L
-
-        /** 画面处理的短边上限：4K 及以上片源（短边 > 2160）不再执行效果，切回零拷贝直出 */
-        private const val HIGH_RES_EFFECT_MAX_SHORT_SIDE = 2160
 
         /** 纯音频扩展名：命中即按纯音频模式播放 */
         private val AUDIO_EXTS = setOf(
