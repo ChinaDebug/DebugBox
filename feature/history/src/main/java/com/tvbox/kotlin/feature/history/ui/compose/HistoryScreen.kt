@@ -191,7 +191,8 @@ private fun HistoryGrid(
             // 与首页网格保持同一断点列数与间距，卡片尺寸完全一致
             val span = when (LocalWindowSize.current) {
                 PolarisWindowSize.Compact -> 3
-                else -> 6
+                PolarisWindowSize.Medium -> 5
+                PolarisWindowSize.Expanded -> 6
             }
             LazyVerticalGrid(
                 columns = GridCells.Fixed(span),

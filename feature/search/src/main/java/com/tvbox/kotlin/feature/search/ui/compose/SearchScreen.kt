@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -31,6 +32,8 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -66,6 +69,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -143,7 +147,7 @@ fun SearchScreen(
     var tipsVisible by remember { mutableStateOf(true) }
 
     // 发起搜索后立即收起热词列；输入为空或搜索异常时恢复
-    val showHotColumn = windowSize == PolarisWindowSize.Expanded && tipsVisible
+    val showHotColumn = windowSize != PolarisWindowSize.Compact && tipsVisible
 
     val listMode = viewModel.getSearchViewType() == 0
     val sourceNames = remember {
@@ -374,7 +378,24 @@ fun SearchScreen(
                         },
                     )
                     Spacer(Modifier.height(14.dp))
-                    SearchKeyboardPanel(onKey = onKeyboardKey)
+                    // 键盘按剩余高度自适应：手机横屏可用高度仅约 450dp，固定键帽会让 7 行超出被裁；
+                    // 压缩到下限仍放不下时键盘区自身可滚动，保证末行可达
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                        val keyGap = polarisVs(6)
+                        val fitHeight = (maxHeight - keyGap * (KEY_ROWS - 1)) / KEY_ROWS
+                        val keyHeight = fitHeight.coerceIn(polarisVs(30), polarisVs(54))
+                        Column(
+                            Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            SearchKeyboardPanel(
+                                onKey = onKeyboardKey,
+                                keyHeight = keyHeight,
+                                gap = keyGap,
+                            )
+                        }
+                    }
                 }
                 Spacer(Modifier.width(16.dp))
                 if (showHotColumn) {
@@ -431,28 +452,31 @@ fun SearchScreen(
 /**
  * 内置搜索键盘：改为 Compose 原生键帽，
  * 与全局主题（玻璃底 + 白色焦点描边）保持一致，避免 View 控件配色割裂。
+ * 键帽高度由调用方按可用空间折算，保证不同画布高度下都能完整显示。
  */
 @Composable
-private fun SearchKeyboardPanel(onKey: (Int, String) -> Unit) {
+private fun SearchKeyboardPanel(
+    onKey: (Int, String) -> Unit,
+    keyHeight: Dp,
+    gap: Dp,
+) {
     val remoteText = stringResource(uiR.string.act_search_rem)
     val deleteText = stringResource(uiR.string.act_search_del)
     val letters = remember { ('A'..'Z').map(Char::toString) + ('0'..'9').map(Char::toString) }
-    val compact = LocalWindowSize.current == PolarisWindowSize.Compact
-    val gap = if (compact) 4.dp else polarisVs(6)
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(gap),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.fillMaxWidth()) {
-            KeyboardKey(remoteText, compact, Modifier.weight(1f)) { onKey(0, remoteText) }
-            KeyboardKey(deleteText, compact, Modifier.weight(1f)) { onKey(1, deleteText) }
+            KeyboardKey(remoteText, keyHeight, Modifier.weight(1f)) { onKey(0, remoteText) }
+            KeyboardKey(deleteText, keyHeight, Modifier.weight(1f)) { onKey(1, deleteText) }
         }
-        letters.chunked(6).forEach { rowKeys ->
+        letters.chunked(KEY_COLUMNS).forEach { rowKeys ->
             Row(horizontalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.fillMaxWidth()) {
                 rowKeys.forEach { key ->
-                    KeyboardKey(key, compact, Modifier.weight(1f)) { onKey(letters.indexOf(key) + 2, key) }
+                    KeyboardKey(key, keyHeight, Modifier.weight(1f)) { onKey(letters.indexOf(key) + 2, key) }
                 }
-                repeat(6 - rowKeys.size) { Spacer(Modifier.weight(1f)) }
+                repeat(KEY_COLUMNS - rowKeys.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
@@ -461,15 +485,14 @@ private fun SearchKeyboardPanel(onKey: (Int, String) -> Unit) {
 @Composable
 private fun KeyboardKey(
     text: String,
-    compact: Boolean,
+    height: Dp,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(8.dp)
     Box(
         modifier = modifier
-            // 横屏按屏幕比例放大，避免高分辨率电视上键帽过小难以聚焦
-            .height(if (compact) 34.dp else polarisVs(54))
+            .height(height)
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), shape)
             .polarisFocus(shape = shape, scale = 1.02f, onClick = onClick)
             .clip(shape),
@@ -940,3 +963,8 @@ private fun SearchListRow(
 }
 
 private const val STATUS_HIDE_DELAY_MS = 2_000L
+
+/** 键盘列数与总行数：REM/DEL 一行 + 36 个字母数字按列排布，两者需与实际排版保持同源 */
+private const val KEY_COLUMNS = 6
+private const val KEY_ROWS = 1 + (36 + KEY_COLUMNS - 1) / KEY_COLUMNS
+

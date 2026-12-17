@@ -84,8 +84,12 @@ import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.design.scaffold.applyPolarisSystemBars
 import com.tvbox.kotlin.core.design.theme.PolarisTheme
 import com.tvbox.kotlin.core.design.theme.polarisWeight
+import com.tvbox.kotlin.core.design.window.DRAFT_PORTRAIT_WIDTH_DP
+import com.tvbox.kotlin.core.design.window.LocalWindowSize
 import com.tvbox.kotlin.core.design.window.PORTRAIT_DESIGN_WIDTH_DP
+import com.tvbox.kotlin.core.design.window.PolarisWindowSize
 import com.tvbox.kotlin.core.design.window.ProvideWindowSize
+import com.tvbox.kotlin.core.design.window.landscapeDesignWidth
 import com.tvbox.kotlin.core.ui.R as uiR
 import kotlinx.coroutines.delay
 import kotlin.math.sqrt
@@ -358,25 +362,23 @@ fun PolarisDialogInitialFocus(focusRequester: FocusRequester) {
 
 /**
  * vs_xxx 虚拟毫米单位换算：
- * 横屏以 1280×720mm 为设计基准；竖屏由 [com.tvbox.kotlin.core.design.window.ProvideWindowSize]
- * 统一按竖屏设计基准折算密度，mm 值直接取 dp，与页面内的固定 dp 尺寸保持同一缩放倍率。
- *
- * 横屏按宽高几何平均缩放：16:9 屏幕结果与旧公式完全一致，
- * 4:3 / 21:9 等非 16:9 设备上纵向尺寸不再偏大或偏小，避免内容溢出与整体偏移。
- * 例：横屏 853×480dp（16:9）时 vs_440 ≈ 293dp；4:3 设备纵向占用比例与设计稿一致。
+ * 横屏按当前档位画布（手机 1024、平板/电视 1280）与 720 设计高取几何平均，
+ * 16:9 屏结果与旧公式一致，4:3 / 21:9 等非 16:9 设备上纵向尺寸不再偏大或偏小；
+ * 竖屏由 [com.tvbox.kotlin.core.design.window.ProvideWindowSize] 折算密度，
+ * mm 值按 420/720 换回 420dp 画布，与页面内固定 dp 尺寸保持同一缩放倍率。
  */
 @Composable
 fun polarisVs(valueMm: Int): Dp {
     val configuration = LocalConfiguration.current
     val width = configuration.screenWidthDp.toFloat()
     val height = configuration.screenHeightDp.toFloat()
-    return if (width >= height && width > 0 && height > 0) {
-        val scale = sqrt((width / 1280f) * (height / 720f))
-        (valueMm * scale).dp
+    val band = LocalWindowSize.current
+    return if (band == PolarisWindowSize.Compact || width <= 0f || height <= 0f) {
+        (valueMm * PORTRAIT_DESIGN_WIDTH_DP / DRAFT_PORTRAIT_WIDTH_DP).dp
     } else {
-        // 竖屏：mm 值来自 720 宽设计稿，而竖屏画布只有 420dp，必须按 420/720 等比折算，
-        // 直接把 mm 当 dp 用会让弹窗内边距、按钮高度比页面元素大约 71%
-        (valueMm * PORTRAIT_DESIGN_WIDTH_DP / 720f).dp
+        val designWidth = band.landscapeDesignWidth()
+        val scale = sqrt((width / designWidth) * (height / (designWidth * 9f / 16f)))
+        (valueMm * scale).dp
     }
 }
 

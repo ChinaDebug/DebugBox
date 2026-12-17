@@ -4,29 +4,43 @@ import android.content.res.Resources
 import android.util.TypedValue
 import androidx.annotation.DimenRes
 import com.tvbox.kotlin.core.design.theme.AppTextScale
+import com.tvbox.kotlin.core.design.window.DRAFT_LANDSCAPE_HEIGHT_DP
+import com.tvbox.kotlin.core.design.window.DRAFT_PORTRAIT_WIDTH_DP
+import com.tvbox.kotlin.core.design.window.PolarisDesignSpec
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /**
  * View 层设计基准换算。
  *
- * 设计稿数值统一保存在 vs_xx / ts_xx 资源里，换算时按窗口宽度映射到 1280（横屏）/ 720（竖屏）
- * 设计宽输出像素；不使用 mm 物理单位，因此不依赖 xdpi/ydpi（厂商上报值普遍不准确，
+ * 设计稿数值统一保存在 vs_xx / ts_xx 资源里，换算时映射到当前档位的画布输出像素；
+ * 不使用 mm 物理单位，因此不依赖 xdpi/ydpi（厂商上报值普遍不准确，
  * 未校准的窗口会按真实物理 PPI 渲染而整体放大）。
  *
- * 与 Compose 侧 polarisVs / ProvideWindowSize 使用同一套设计基准数值。
+ * 与 Compose 侧 polarisVs / ProvideWindowSize 使用同一套设计基准与折算公式。
  */
 object PolarisMetrics {
 
-    /** 设计稿宽度：横屏 1280、竖屏 720 */
-    fun designWidth(resources: Resources): Float {
-        val dm = resources.displayMetrics
-        return if (dm.widthPixels >= dm.heightPixels) 1280f else 720f
-    }
-
-    /** 1 个设计单位对应的像素数 */
+    /**
+     * 1 个设计单位对应的像素数。
+     *
+     * 横屏按当前档位画布宽与设计稿高取几何平均，与 polarisVs 完全一致，
+     * 4:3 / 21:9 等非 16:9 设备不会纵向偏大；竖屏按 720 宽设计稿折算。
+     *
+     * 取值基于 [android.util.DisplayMetrics]，即整屏尺寸；分屏/多窗口下播放器可能按整屏而非窗口换算，
+     * View 层拿不到可靠的窗口尺寸，此处保持整屏口径，与播放器全屏使用的实际场景一致。
+     */
     fun scale(resources: Resources): Float {
         val dm = resources.displayMetrics
-        return dm.widthPixels / designWidth(resources)
+        if (dm.widthPixels <= 0 || dm.heightPixels <= 0) return 1f
+        return if (dm.widthPixels >= dm.heightPixels) {
+            sqrt(
+                dm.widthPixels / PolarisDesignSpec.landscapeDesignWidth() *
+                    dm.heightPixels / DRAFT_LANDSCAPE_HEIGHT_DP
+            )
+        } else {
+            dm.widthPixels / DRAFT_PORTRAIT_WIDTH_DP
+        }
     }
 
     /** 读取 vs_xx / ts_xx 中的设计稿数值 */

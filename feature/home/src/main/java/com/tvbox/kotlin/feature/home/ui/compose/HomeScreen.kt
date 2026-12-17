@@ -761,11 +761,12 @@ private fun HomeCompactContent(
     onRetryRecommend: () -> Unit,
     onHeroColor: (Color) -> Unit,
 ) {
-    // 列数与收藏/历史/详情统一：竖屏 3 列、横屏 6 列；
-    // 统一基准下平板横屏与电视横屏共用 1280dp 画布，不再按设备类型单独区分列数
+    // 列数与收藏/历史/详情统一：竖屏 3 列、手机横屏 5 列、平板/电视横屏 6 列；
+    // 手机横屏画布收窄到 1024dp 后列数同步减一，保证卡片物理尺寸不被压小
     val span = when (LocalWindowSize.current) {
         PolarisWindowSize.Compact -> 3
-        else -> 6
+        PolarisWindowSize.Medium -> 5
+        PolarisWindowSize.Expanded -> 6
     }
     // 推荐标题需在 Composable 上下文中解析，LazyGridScope DSL 内不能直接调用 stringResource
     val recommendTitle = when (recommendState.mode) {
@@ -1693,7 +1694,8 @@ private fun RecommendGrid(
     val windowSize = LocalWindowSize.current
     val span = when (windowSize) {
         PolarisWindowSize.Compact -> 3
-        else -> 6
+        PolarisWindowSize.Medium -> 5
+        PolarisWindowSize.Expanded -> 6
     }
     val itemRequesters = remember { mutableMapOf<Int, FocusRequester>() }
     val scope = rememberCoroutineScope()
@@ -1828,7 +1830,8 @@ private fun CategoryGrid(
     val windowSize = LocalWindowSize.current
     val span = when (windowSize) {
         PolarisWindowSize.Compact -> 3
-        else -> 6
+        PolarisWindowSize.Medium -> 5
+        PolarisWindowSize.Expanded -> 6
     }
     LaunchedEffect(gridState, state.items.size, state.ended) {
         snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }

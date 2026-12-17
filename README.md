@@ -3,7 +3,7 @@
 基于 Kotlin 的 Android TV / 平板 / 手机影视聚合客户端，采用多模块 MVVM + Jetpack Compose 架构，支持订阅配置、爬虫（Jar/JS/Py）、直播与回看、弹幕、投屏、网盘与 ISO 原盘播放。
 
 - 源码包名：`com.tvbox.kotlin`
-- 应用 ID：`com.tvbox.kotlin.debug`（开发构建沿用 debug 后缀）
+- 应用 ID：`com.tvbox.kotlin.debug`（所有构建变体一致，覆盖安装须保持同一包名与签名）
 - 最低版本：Android 7.0（API 24），targetSdk 36，compileSdk 37
 - 内置播放内核：Media3 ExoPlayer（业务层直控），外置支持 MX / Reex / Kodi
 
@@ -36,17 +36,19 @@
 - 换源/换集自动加载源弹幕，加载幂等并带代际取消。
 
 ### 界面
-- Compose 设计系统（`core/design`），明暗模式、种子色与 HSL 动态配色，主题即时生效。
-- 壁纸背景、壁纸模糊、玻璃质感弹窗，横竖屏分别适配。
-- 遥控器全场景焦点管理，支持 TV 遥控与触摸双交互。
-- 尺寸采用「标准 dp + 设计基准」：Compose 侧 `ProvideWindowSize`（横屏 1280dp、竖屏 420dp 设计宽），View 侧 `PolarisMetrics` 换算，不依赖 mm/xdpi 等物理单位。
+- Compose 设计系统（`core/design`）：明暗模式、种子色与 HSL 动态配色，主题即时生效。
+- 壁纸背景与模糊、玻璃质感弹窗，横竖屏分别适配。
+- 遥控器全场景焦点管理，TV 遥控与触摸双交互。
+- 尺寸基准：设计稿按 1280×720（横屏）与 720×1280（竖屏）标注，运行时折算到当前画布——竖屏 420dp、手机横屏 1024dp、平板与电视横屏 1280dp；View 层经 `PolarisMetrics` 使用同一公式换算，不依赖 mm/xdpi。
+- 海报网格列数：竖屏 3 列、手机横屏 5 列、平板与电视 6 列（搜索类页面横屏统一 5 列）。
 - 兼容 4:3、16:9、21:9 等屏幕比例。
 
 ### 三端适配
-- **TV**：横屏 1280dp 设计宽，遥控方向键 + 确认键全场景焦点（自研 `polarisFocus`，同时支持触摸），隐藏系统状态栏/导航栏，无挖孔屏预留。
-- **平板**：横屏按 1280dp、竖屏按 420dp 折算密度，断点覆盖 Compact/Medium/Expanded；挖孔屏仅左右短边预留避让。
-- **手机**：竖屏 420dp 设计宽并避让底部导航栏，横屏切换为 TV 式布局并隐藏状态栏；播放器支持 PiP、横竖屏切换与长按倍速。
-- Android 16（targetSdk 36）大屏默认忽略方向锁定，Manifest 已声明 `android.window.PROPERTY_COMPAT_ALLOW_ORIENTATION_OVERRIDE`。
+- **TV**：1280dp 画布、6 列海报；遥控方向键 + 确认键全场景焦点（自研 `polarisFocus`，同时支持触摸），隐藏系统状态栏/导航栏，不做挖孔预留。
+- **平板**：横屏 1280dp、竖屏 420dp；横屏使用侧边导航，竖屏使用底部导航；挖孔屏仅左右短边预留避让。
+- **手机**：竖屏 420dp 画布 3 列并避让底部导航栏；横屏切换为 1024dp 画布 5 列的紧凑布局并隐藏状态栏；播放器支持 PiP、横竖屏切换与长按倍速。
+- 断点判定：竖屏为 Compact；横屏按输入方式与窗口最短边（dp）区分，电视（电视 uiMode / Leanback / 无触摸）与最短边 ≥600dp 为 Expanded，其余手机横屏为 Medium。
+- Android 16（targetSdk 36）大屏默认忽略方向锁定，Manifest 声明 `android.window.PROPERTY_COMPAT_ALLOW_ORIENTATION_OVERRIDE`，保证播放器与直播的横竖屏切换生效。
 
 ### 网络与存储
 - 浏览器 UA 优先，401/403/406 时回退 okhttp UA。
@@ -55,7 +57,7 @@
 
 ## 技术栈
 
-Kotlin、Coroutines、Hilt、OkHttp、XStream、Room 3、Jetpack Compose Material3、Media3 ExoPlayer、Coil 3、QuickJS（JS 爬虫）、Pyramid（Python 爬虫）、Sardine（WebDAV）、cling（DLNA）、FFmpeg（NDK r27+ 自编译 JNI）、DanmakuFlameMaster（弹幕渲染）、zxing（二维码）。UI 已全量 Compose，仅播放宿主（`MyVideoView`、`DanmakuView`、`SimpleSubtitleView`、播放/直播控制层 View 容器）保留平台 View。
+Kotlin、Coroutines、Hilt、OkHttp、XStream、Room 3、Jetpack Compose Material3、Media3 ExoPlayer、Coil 3、QuickJS（JS 爬虫）、Pyramid（Python 爬虫）、Sardine（WebDAV）、cling（DLNA）、FFmpeg（NDK r27+ 自编译 JNI）、DanmakuFlameMaster（弹幕渲染）、zxing（二维码）。UI 采用 Compose，仅播放宿主（`MyVideoView`、`DanmakuView`、`SimpleSubtitleView`、播放/直播控制层 View 容器）保留平台 View。
 
 
 ## 项目结构

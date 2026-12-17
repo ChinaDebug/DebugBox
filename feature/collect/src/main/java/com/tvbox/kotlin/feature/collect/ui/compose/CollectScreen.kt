@@ -129,7 +129,8 @@ private fun CollectGrid(
             // 与首页/历史保持同一断点列数，卡片尺寸一致
             val span = when (LocalWindowSize.current) {
                 PolarisWindowSize.Compact -> 3
-                else -> 6
+                PolarisWindowSize.Medium -> 5
+                PolarisWindowSize.Expanded -> 6
             }
             LazyVerticalGrid(
                 columns = GridCells.Fixed(span),
