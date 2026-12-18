@@ -18,10 +18,14 @@ import androidx.media3.common.C
 import androidx.media3.common.Effect
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import com.tvbox.kotlin.core.player.effect.anime4k.Anime4kEffects
+import com.tvbox.kotlin.core.player.effect.anime4k.Anime4kSettings
+import com.tvbox.kotlin.core.player.effect.anime4k.Anime4kStatus
 import com.tvbox.kotlin.core.player.effect.anime4k.EffectCanvas
 import master.flame.danmaku.ui.widget.DanmakuView
 
@@ -89,6 +93,12 @@ class MyVideoView @JvmOverloads constructor(
      * Media3 在 prepare 时构建效果管线，须在每次开始播放前设置，播放中变更不生效。
      */
     var videoEffects: List<Effect> = emptyList()
+
+    /** 当前媒体视频轨是否为 10bit HDR（轨道变化时更新） */
+    private var tenBitHdrTracks = false
+
+    /** 效果链是否因 10bit HDR 被主动摘除：仅在已摘链时放行开关才需要重新装配 */
+    private var effectsSuppressedByHdr = false
 
     private var currentUrl: String? = null
     private var overrideExtension: String? = null
@@ -248,7 +258,9 @@ class MyVideoView @JvmOverloads constructor(
             // 点播预读目标提高到 50 秒：网盘限速/带宽波动时靠预读缓冲吸收抖动，
             // 15 秒目标在 4K 高码率下频繁被耗尽，是反复进入缓冲的主因
             builder.setBufferDurationsMs(50_000, 50_000, 2_500, 5_000)
-                .setBackBuffer(30_000, false)
+                // 回退缓冲只服务回拖：4K 高码率下 30 秒回退数据可达数百 MB，
+                // 内存受限设备吃紧后 GC 抖动，表现为画面掉帧
+                .setBackBuffer(5_000, false)
                 .build()
         }
     }
@@ -364,6 +376,18 @@ class MyVideoView @JvmOverloads constructor(
             }
         }
 
+        override fun onTracksChanged(tracks: Tracks) {
+            tenBitHdrTracks = isTenBitHdrTracks(tracks)
+            // 10bit HDR 经 GL 处理时中间纹理为 16F，4K 下显存带宽翻倍，弱 GPU 直接掉帧；
+            // 8bit HDR 带宽可接受，保留效果链；摘链后重建内核恢复解码器零拷贝直出。
+            // 用户在画面页显式放行时保留效果链，GPU 负载由用户自行承担
+            if (videoEffects.isEmpty() || !tenBitHdrTracks || Anime4kSettings.hdrAllowed()) return
+            videoEffects = emptyList()
+            effectsSuppressedByHdr = true
+            Anime4kStatus.onHdrSource()
+            this@MyVideoView.post { rebuildForHdrSource() }
+        }
+
         override fun onVideoSizeChanged(videoSize: VideoSize) {
             if (videoSize.width > 0 && videoSize.height > 0 && audioOnly) {
                 setAudioMode(false)
@@ -405,6 +429,10 @@ class MyVideoView @JvmOverloads constructor(
         preparedNotified = false
         speedMeter.reset()
         setAudioMode(isAudioFileUrl(url))
+        // 新片源重新判定 HDR，避免沿用上一部片源的摘链状态
+        tenBitHdrTracks = false
+        effectsSuppressedByHdr = false
+        Anime4kStatus.resetHdrSource()
         // 丢弃空值请求头（空头会被部分 CDN 拒绝）
         val filtered = headers
             ?.filter { !it.value.isNullOrBlank() }
@@ -458,10 +486,80 @@ class MyVideoView @JvmOverloads constructor(
         preparedNotified = false
         setPlayState(PlayerConstants.STATE_PREPARING)
         player.setMediaSource(MediaSources.create(context, url, headers, overrideExtension))
-        // 效果链须在 prepare 前装配（空列表用于清除上一集残留效果）
-        player.setVideoEffects(videoEffects)
+        // 空列表不装配效果链，避免创建 GL 管线，保持解码器零拷贝直出
+        if (videoEffects.isNotEmpty()) player.setVideoEffects(videoEffects)
         player.prepare()
         player.play()
+    }
+
+    /**
+     * 视频轨是否为 10bit HDR（PQ/HLG），仅这一类需要跳过 GL 效果链。
+     * 位深取自 codecs 串：HEVC Main10/Main 4:4:4 10 为 profile 2/6，AV1 与 VP9 另有独立位深段；
+     * 无法解析时按 8bit 处理，避免误伤可正常播放的片源。
+     */
+    private fun isTenBitHdrTracks(tracks: Tracks): Boolean {
+        for (group in tracks.groups) {
+            if (group.type != C.TRACK_TYPE_VIDEO) continue
+            for (i in 0 until group.length) {
+                if (!group.isTrackSupported(i)) continue
+                val format = group.getTrackFormat(i)
+                val transfer = format.colorInfo?.colorTransfer
+                if (transfer != C.COLOR_TRANSFER_ST2084 && transfer != C.COLOR_TRANSFER_HLG) continue
+                val codecs = format.codecs ?: continue
+                val tenBit = when {
+                    codecs.startsWith("hvc1", true) || codecs.startsWith("hev1", true) -> {
+                        val profile = codecs.split('.').getOrNull(1)?.firstOrNull()
+                        profile == '2' || profile == '6'
+                    }
+                    codecs.startsWith("av01", true) ->
+                        (codecs.split('.').getOrNull(3)?.toIntOrNull() ?: 8) >= 10
+                    codecs.startsWith("vp09", true) ->
+                        (codecs.split('.').getOrNull(2)?.toIntOrNull() ?: 8) >= 10
+                    else -> false
+                }
+                if (tenBit) return true
+            }
+        }
+        return false
+    }
+
+    /**
+     * 应用「10bit HDR 画面增强」放行开关：摘链结果与当前偏好不一致时重建内核。
+     * 已创建的 GL 管线无法在运行中切换直出，反之亦然，只能重建。
+     */
+    fun syncHdrEffectSetting() {
+        if (!tenBitHdrTracks) return
+        val allow = Anime4kSettings.hdrAllowed()
+        // 已与偏好一致（未摘链且放行，或已摘链且未放行）时无需重建
+        if (allow == !effectsSuppressedByHdr) return
+        if (allow) {
+            effectsSuppressedByHdr = false
+            Anime4kStatus.resetHdrSource()
+            videoEffects = Anime4kEffects.build(context)
+        } else {
+            effectsSuppressedByHdr = true
+            videoEffects = emptyList()
+            Anime4kStatus.onHdrSource()
+        }
+        post { rebuildForHdrSource() }
+    }
+
+    /**
+     * 摘链后重建内核：已创建的 GL 管线无法在运行中退回直出，
+     * 只能重建内核实例，并恢复到原播放位置与播放状态。
+     */
+    private fun rebuildForHdrSource() {
+        val player = exoPlayer ?: return
+        val position = player.currentPosition
+        val wasPlaying = player.playWhenReady
+        player.removeListener(playerListener)
+        player.release()
+        exoPlayer = null
+        startPlayLogic()
+        exoPlayer?.let {
+            if (position > 0) it.seekTo(position)
+            if (!wasPlaying) it.pause()
+        }
     }
 
     fun pause() {

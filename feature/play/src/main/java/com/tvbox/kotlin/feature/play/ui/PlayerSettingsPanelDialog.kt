@@ -5,10 +5,12 @@ import android.view.ViewTreeObserver
 import android.widget.Toast
 import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -16,9 +18,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -44,6 +46,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.tvbox.kotlin.core.common.util.AppPreferences
 import com.tvbox.kotlin.core.design.component.PolarisThinSlider
@@ -72,6 +75,9 @@ private const val STATUS_REFRESH_INTERVAL_MS = 500L
 
 /** 软解导致画面调节不可用时的置灰透明度 */
 private const val SOFT_DECODE_ALPHA = 0.4f
+
+/** 画面预设网格列数：自定义项与预设同网格排布，避免出现尺寸不一致的独立按钮 */
+private const val PRESET_COLUMNS = 7
 
 /**
  * 播放器右侧设置面板（Compose 版）：左侧分类、右侧功能项，收纳原底栏的字幕/弹幕/画质/音轨/视轨/屏显/缩放/解码器/片头片尾与投屏入口。
@@ -116,6 +122,8 @@ class PlayerSettingsPanelDialog(
     private var deblur by mutableStateOf(Anime4kSettings.isDeblurPref(context))
     private var tier by mutableStateOf(Anime4kTier.current(context))
     private var softDecode by mutableStateOf(false)
+    private var hdrSource by mutableStateOf(false)
+    private var hdrAllow by mutableStateOf(Anime4kSettings.isHdrAllowPref(context))
     private var statusText by mutableStateOf(context.getString(uiR.string.quality_status_off))
 
     // ---------------- 屏显状态 ----------------
@@ -398,102 +406,125 @@ class PlayerSettingsPanelDialog(
 
     @Composable
     private fun PicturePage() {
-        // 软解时整个画面页不可用
-        val dim = if (softDecode) SOFT_DECODE_ALPHA else 1f
+        // 软解与 HDR 片源均不经过效果链，画面页整体不可用
+        val unavailable = softDecode || hdrSource
+        val dim = if (unavailable) SOFT_DECODE_ALPHA else 1f
         // 档位与去模糊属于 Anime4K 增强链，增强关闭时同样置灰
-        val enhanceDim = if (anime4kEnabled && !softDecode) 1f else SOFT_DECODE_ALPHA
+        val enhanceDim = if (anime4kEnabled && !unavailable) 1f else SOFT_DECODE_ALPHA
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(polarisVs(8)),
         ) {
-            item { SectionLabel(stringResource(uiR.string.player_preset)) }
-            items(PicturePreset.entries.filter { it != PicturePreset.Custom }.chunked(7)) { row ->
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(polarisVs(40)),
-                    horizontalArrangement = Arrangement.spacedBy(polarisVs(5)),
-                ) {
-                    row.forEach { preset ->
-                        OptionButton(
-                            text = preset.label,
-                            selected = currentPreset == preset,
-                            modifier = Modifier.weight(1f).fillMaxHeight().alpha(dim),
-                            onClick = {
-                                if (blockedByPicture()) return@OptionButton
-                                Anime4kSettings.applyPreset(context, preset)
-                                currentPreset = preset
-                                // 参数逐帧读取，播放中下一帧生效；暂停时靠微 seek 重绘一帧
-                                Anime4kEffects.applyTo(host.videoView)
-                            },
-                        )
+            item {
+                GroupCard(stringResource(uiR.string.player_preset)) {
+                    // 自定义与预设同网格排布：单独成行会出现宽度、高度都不一致的按钮
+                    val presets = PicturePreset.entries.filter { it != PicturePreset.Custom } +
+                        PicturePreset.Custom
+                    presets.chunked(PRESET_COLUMNS).forEach { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().height(polarisVs(40)),
+                            horizontalArrangement = Arrangement.spacedBy(polarisVs(5)),
+                        ) {
+                            row.forEach { preset ->
+                                OptionButton(
+                                    text = preset.label,
+                                    selected = currentPreset == preset,
+                                    modifier = Modifier.weight(1f).fillMaxHeight().alpha(dim),
+                                    onClick = {
+                                        if (blockedByPicture()) return@OptionButton
+                                        if (preset == PicturePreset.Custom) {
+                                            PictureCustomDialog(host) {
+                                                currentPreset = PicturePreset.Custom
+                                            }.show()
+                                            return@OptionButton
+                                        }
+                                        Anime4kSettings.applyPreset(context, preset)
+                                        currentPreset = preset
+                                        // 参数逐帧读取，播放中下一帧生效；暂停时靠微 seek 重绘一帧
+                                        Anime4kEffects.applyTo(host.videoView)
+                                    },
+                                )
+                            }
+                            // 末行不足一列时补位，保证格子宽度与上一行一致
+                            repeat(PRESET_COLUMNS - row.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
                     }
                 }
             }
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(polarisVs(40)),
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    OptionButton(
-                        text = PicturePreset.Custom.label,
-                        selected = currentPreset == PicturePreset.Custom,
-                        modifier = Modifier.width(polarisVs(200)).fillMaxHeight().alpha(dim),
+                GroupCard(stringResource(uiR.string.quality_group_enhance)) {
+                    SettingRow(
+                        label = stringResource(uiR.string.quality_enable),
+                        value = stringResource(
+                            if (anime4kEnabled) uiR.string.state_on else uiR.string.state_off
+                        ),
+                        rowHeight = polarisVs(38),
+                        modifier = Modifier.alpha(dim),
                         onClick = {
-                            if (blockedByPicture()) return@OptionButton
-                            PictureCustomDialog(host) {
-                                currentPreset = PicturePreset.Custom
-                            }.show()
+                            if (blockedByPicture()) return@SettingRow
+                            anime4kEnabled = !Anime4kSettings.isEnabledPref(context)
+                            Anime4kSettings.setEnabled(context, anime4kEnabled)
+                            // 开关改变 pass 结构，必须重建效果链
+                            Anime4kEffects.applyTo(host.videoView)
+                            updateEffectStatus()
                         },
                     )
-                }
-            }
-            item {
-                SettingRow(
-                    label = stringResource(uiR.string.quality_enable),
-                    value = stringResource(
-                        if (anime4kEnabled) uiR.string.state_on else uiR.string.state_off
-                    ),
-                    modifier = Modifier.alpha(dim),
-                    onClick = {
-                        if (blockedByPicture()) return@SettingRow
-                        anime4kEnabled = !Anime4kSettings.isEnabledPref(context)
-                        Anime4kSettings.setEnabled(context, anime4kEnabled)
-                        // 开关改变 pass 结构，必须重建效果链
-                        Anime4kEffects.applyTo(host.videoView)
-                        updateEffectStatus()
-                    },
-                )
-            }
-            item {
-                Text(
-                    text = statusText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            item { SectionLabel(stringResource(uiR.string.player_tier)) }
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(polarisVs(45)),
-                    horizontalArrangement = Arrangement.spacedBy(polarisVs(4)),
-                ) {
-                    Anime4kTier.entries.forEach { item ->
-                        OptionButton(
-                            text = item.label,
-                            selected = tier == item,
-                            modifier = Modifier.weight(1f).fillMaxHeight().alpha(enhanceDim),
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    // 档位与去模糊属于增强链的细分设置，收进增强分组内部
+                    GroupCard(stringResource(uiR.string.player_tier), nested = true) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().height(polarisVs(32)),
+                            horizontalArrangement = Arrangement.spacedBy(polarisVs(4)),
+                        ) {
+                            Anime4kTier.entries.forEach { item ->
+                                OptionButton(
+                                    text = item.label,
+                                    selected = tier == item,
+                                    modifier = Modifier.weight(1f).fillMaxHeight().alpha(enhanceDim),
+                                    onClick = {
+                                        if (blockedByPicture()) return@OptionButton
+                                        if (!anime4kEnabled) {
+                                            PolarisToast.makeText(
+                                                context,
+                                                uiR.string.quality_enable_first,
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                            return@OptionButton
+                                        }
+                                        Anime4kTier.set(context, item)
+                                        Anime4kEffects.applyTo(host.videoView)
+                                        tier = item
+                                        updateEffectStatus()
+                                    },
+                                )
+                            }
+                        }
+                        SettingRow(
+                            label = stringResource(uiR.string.quality_deblur),
+                            value = stringResource(
+                                if (deblur) uiR.string.state_on else uiR.string.state_off
+                            ),
+                            rowHeight = polarisVs(38),
+                            modifier = Modifier.alpha(enhanceDim),
                             onClick = {
-                                if (blockedByPicture()) return@OptionButton
+                                if (blockedByPicture()) return@SettingRow
                                 if (!anime4kEnabled) {
                                     PolarisToast.makeText(
                                         context,
                                         uiR.string.quality_enable_first,
                                         Toast.LENGTH_SHORT,
                                     ).show()
-                                    return@OptionButton
+                                    return@SettingRow
                                 }
-                                Anime4kTier.set(context, item)
+                                deblur = !Anime4kSettings.isDeblurPref(context)
+                                Anime4kSettings.setDeblur(context, deblur)
                                 Anime4kEffects.applyTo(host.videoView)
-                                tier = item
                                 updateEffectStatus()
                             },
                         )
@@ -501,45 +532,46 @@ class PlayerSettingsPanelDialog(
                 }
             }
             item {
-                SettingRow(
-                    label = stringResource(uiR.string.quality_deblur),
-                    value = stringResource(
-                        if (deblur) uiR.string.state_on else uiR.string.state_off
-                    ),
-                    modifier = Modifier.alpha(enhanceDim),
-                    onClick = {
-                        if (blockedByPicture()) return@SettingRow
-                        if (!anime4kEnabled) {
-                            PolarisToast.makeText(
-                                context,
-                                uiR.string.quality_enable_first,
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                            return@SettingRow
-                        }
-                        deblur = !Anime4kSettings.isDeblurPref(context)
-                        Anime4kSettings.setDeblur(context, deblur)
-                        Anime4kEffects.applyTo(host.videoView)
-                        updateEffectStatus()
-                    },
-                )
+                GroupCard(stringResource(uiR.string.quality_group_hdr)) {
+                    CheckRow(
+                        label = stringResource(uiR.string.quality_hdr_allow),
+                        checked = hdrAllow,
+                        onClick = {
+                            hdrAllow = !Anime4kSettings.isHdrAllowPref(context)
+                            Anime4kSettings.setHdrAllow(context, hdrAllow)
+                            // 直出与 GL 管线无法在运行中互换，切换后重建内核恢复播放位置
+                            host.videoView.syncHdrEffectSetting()
+                            updateEffectStatus()
+                        },
+                    )
+                    Text(
+                        text = stringResource(uiR.string.quality_hdr_allow_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             item {
                 Text(
                     text = stringResource(uiR.string.quality_picture_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = polarisVs(10)),
                 )
             }
         }
     }
 
-    /** 软解不经过效果链，画面处理不可用 */
+    /** 软解与 HDR 片源均不经过效果链，画面处理不可用 */
     private fun blockedByPicture(): Boolean {
-        if (!softDecode) return false
-        PolarisToast.makeText(context, uiR.string.quality_soft_decode_tip, Toast.LENGTH_SHORT).show()
-        return true
+        if (softDecode) {
+            PolarisToast.makeText(context, uiR.string.quality_soft_decode_tip, Toast.LENGTH_SHORT).show()
+            return true
+        }
+        if (hdrSource) {
+            PolarisToast.makeText(context, uiR.string.quality_hdr_source_tip, Toast.LENGTH_SHORT).show()
+            return true
+        }
+        return false
     }
 
     /**
@@ -549,6 +581,7 @@ class PlayerSettingsPanelDialog(
     private fun updateEffectStatus() {
         val soft = Anime4kStatus.isSoftVideoRenderer(host.videoView.exoPlayer)
         softDecode = soft
+        hdrSource = Anime4kStatus.isHdrSource()
         decodeCurrentText = context.getString(
             if (soft) uiR.string.media_decode_current_soft else uiR.string.media_decode_current_hard
         )
@@ -573,6 +606,7 @@ class PlayerSettingsPanelDialog(
         // 外部可能修改了增强设置（如设置页），同步界面状态
         anime4kEnabled = Anime4kSettings.isEnabledPref(context)
         deblur = Anime4kSettings.isDeblurPref(context)
+        hdrAllow = Anime4kSettings.isHdrAllowPref(context)
         tier = Anime4kTier.current(context)
         currentPreset = Anime4kSettings.currentPreset(context)
     }
@@ -707,26 +741,123 @@ class PlayerSettingsPanelDialog(
         )
     }
 
-    /** 功能行：左标签 + 右侧值，尺寸 vs_50 */
+    /** 交互控件底色：聚焦优先，其次选中态，常态为玻璃底 */
+    @Composable
+    private fun rowBackground(focused: Boolean, selected: Boolean = false): Color = when {
+        focused -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+        selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+    }
+
+    /**
+     * 功能分组：线框包裹，标题位于框内左上角，同类控件在视觉上自成一块。
+     * [nested] 用于分组内部的子分区（如增强档位），线框与留白更轻，避免与外层分组同层次。
+     */
+    @Composable
+    private fun GroupCard(
+        title: String,
+        nested: Boolean = false,
+        content: @Composable ColumnScope.() -> Unit,
+    ) {
+        val shape = RoundedCornerShape(if (nested) 10.dp else 12.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(
+                    1.dp,
+                    MaterialTheme.colorScheme.outline.copy(alpha = if (nested) 0.22f else 0.35f),
+                    shape,
+                )
+                .clip(shape)
+                .padding(
+                    horizontal = polarisVs(if (nested) 10 else 12),
+                    vertical = polarisVs(if (nested) 8 else 10),
+                ),
+            verticalArrangement = Arrangement.spacedBy(polarisVs(if (nested) 6 else 8)),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            content()
+        }
+    }
+
+    /** 勾选行：左侧方框显示勾选态，用于开关语义弱于“允许/禁止”的可选项 */
+    @Composable
+    private fun CheckRow(
+        label: String,
+        checked: Boolean,
+        modifier: Modifier = Modifier,
+        onClick: () -> Unit,
+    ) {
+        val shape = RoundedCornerShape(10.dp)
+        val boxShape = RoundedCornerShape(4.dp)
+        var focused by remember { mutableStateOf(false) }
+        val background = rowBackground(focused)
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(polarisVs(38))
+                .clip(shape)
+                .background(background, shape)
+                .onFocusChanged { focused = it.isFocused }
+                .polarisFocus(shape = shape, scale = 1f, onClick = onClick)
+                .padding(horizontal = polarisVs(20)),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(polarisVs(20))
+                    .clip(boxShape)
+                    .background(
+                        if (checked) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                        boxShape,
+                    )
+                    .border(
+                        1.dp,
+                        if (checked) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        boxShape,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (checked) {
+                    Text(
+                        text = "✓",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                }
+            }
+            Spacer(Modifier.width(polarisVs(12)))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
+
+    /** 功能行：左标签 + 右侧值，默认行高 vs_50，可由调用方按分组密度覆盖 */
     @Composable
     private fun SettingRow(
         label: String,
         value: String = "",
         modifier: Modifier = Modifier,
+        rowHeight: Dp? = null,
         onClick: () -> Unit,
     ) {
         val shape = RoundedCornerShape(10.dp)
         var focused by remember { mutableStateOf(false) }
         // 常态只有玻璃底，聚焦时叠加主题色底 + 单层白描边
-        val background = if (focused) {
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-        } else {
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-        }
+        val background = rowBackground(focused)
         Box(
             modifier = modifier
                 .fillMaxWidth()
-                .height(polarisVs(50))
+                .height(rowHeight ?: polarisVs(50))
                 .clip(shape)
                 .background(background, shape)
                 .onFocusChanged { focused = it.isFocused }
@@ -766,11 +897,7 @@ class PlayerSettingsPanelDialog(
         val shape = RoundedCornerShape(8.dp)
         var focused by remember { mutableStateOf(false) }
         // 选中态只换背景，聚焦时主题色更浓 + 单层白描边，避免红框与白框叠加
-        val background = when {
-            focused -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-            selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
-            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-        }
+        val background = rowBackground(focused, selected)
         Box(
             modifier = modifier
                 .clip(shape)

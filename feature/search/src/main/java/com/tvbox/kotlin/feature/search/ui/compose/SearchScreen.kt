@@ -149,11 +149,14 @@ fun SearchScreen(
     var returnFromFast by remember { mutableStateOf(false) }
     var statusVisible by remember { mutableStateOf(false) }
     // 猜你想搜/历史提示区是否显示：发起搜索时立即隐藏（不等结果返回），
-    // 输入清空或搜索异常时再恢复
+    // 输入清空、修改关键字或搜索异常时再恢复
     var tipsVisible by remember { mutableStateOf(true) }
+    // 最近一次发起搜索的关键字：输入与之不同即为正在改写关键词，需重新展示联想提示
+    var searchedWord by remember { mutableStateOf("") }
+    val editing = input.text.trim() != searchedWord
 
-    // 发起搜索后立即收起热词列；输入为空或搜索异常时恢复
-    val showHotColumn = windowSize != PolarisWindowSize.Compact && tipsVisible
+    // 发起搜索后立即收起热词列；输入为空、改写关键词或搜索异常时恢复
+    val showHotColumn = windowSize != PolarisWindowSize.Compact && (tipsVisible || editing)
 
     val listMode = viewModel.getSearchViewType() == 0
     val sourceNames = remember {
@@ -189,6 +192,7 @@ fun SearchScreen(
         } else {
             // 发起搜索立即收起中间的猜你想搜/历史提示区，避免搜索结果出现前仍占位
             tipsVisible = false
+            searchedWord = word
             viewModel.search(word, fast = false)
         }
     }
@@ -254,12 +258,13 @@ fun SearchScreen(
         }
     }
 
-    // 输入变化驱动联想；清空输入恢复热门词与提示区
+    // 输入变化驱动联想；清空输入或改写已搜索的关键字时恢复提示区
     LaunchedEffect(input.text) {
         if (input.text.isBlank()) {
             tipsVisible = true
             viewModel.restoreHotWords()
         } else {
+            if (input.text.trim() != searchedWord) tipsVisible = true
             viewModel.loadRec(input.text.trim())
         }
     }
@@ -370,6 +375,7 @@ fun SearchScreen(
                     statusVisible = statusVisible,
                     queryEmpty = input.text.isBlank(),
                     tipsVisible = tipsVisible,
+                    editing = editing,
                     listMode = listMode,
                     compact = true,
                     sourceNameOf = { key -> if (key == null) "" else sourceNames[key].orEmpty() },
@@ -464,6 +470,7 @@ fun SearchScreen(
                     statusVisible = statusVisible,
                     queryEmpty = input.text.isBlank(),
                     tipsVisible = tipsVisible,
+                    editing = editing,
                     listMode = listMode,
                     compact = false,
                     sourceNameOf = { key -> if (key == null) "" else sourceNames[key].orEmpty() },
@@ -756,6 +763,7 @@ private fun ResultPanel(
     statusVisible: Boolean,
     queryEmpty: Boolean,
     tipsVisible: Boolean,
+    editing: Boolean,
     listMode: Boolean,
     compact: Boolean,
     sourceNameOf: (String?) -> String,
@@ -767,8 +775,9 @@ private fun ResultPanel(
 ) {
     Column(modifier) {
         SearchStatusBar(progress, statusVisible)
-        // 输入为空或搜索尚未发起时展示历史/热门词；发起搜索后立即隐藏提示区
-        val showTips = tipsVisible && (queryEmpty || (results.isEmpty() && state is SearchState.Idle))
+        // 改写已搜索的关键字时总是展示联想提示；其余情况仅在尚未发起搜索或输入为空时展示
+        val showTips = editing || (tipsVisible &&
+            (queryEmpty || (results.isEmpty() && state is SearchState.Idle)))
         if (showTips) {
             HistoryTips(
                 history = history,

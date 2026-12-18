@@ -27,6 +27,8 @@ object Anime4kKeys {
     const val ENABLED = "anime4k_enabled"
     const val TIER = "anime4k_tier"
     const val DEBLUR = "anime4k_deblur"
+    /** 10bit HDR 是否允许走 GL 效果链：默认关闭，由用户按 GPU 性能自行放行 */
+    const val HDR_ALLOW = "anime4k_hdr_allow"
     const val SHARPEN = "anime4k_sharpen"
     const val SATURATION = "picture_saturation"
     const val CONTRAST = "picture_contrast"
@@ -91,6 +93,9 @@ object Anime4kSettings {
     private var deblurCached = false
 
     @Volatile
+    private var hdrAllowCached = false
+
+    @Volatile
     private var sharpenCached = DEFAULT_SHARPEN
 
     @Volatile
@@ -119,6 +124,7 @@ object Anime4kSettings {
         val prefs = AppPreferences.getShared(context)
         enabledCached = prefs.getBoolean(Anime4kKeys.ENABLED, false)
         deblurCached = prefs.getBoolean(Anime4kKeys.DEBLUR, false)
+        hdrAllowCached = prefs.getBoolean(Anime4kKeys.HDR_ALLOW, false)
         sharpenCached = prefs.getFloat(Anime4kKeys.SHARPEN, DEFAULT_SHARPEN).coerceIn(0f, 0.8f)
         saturationCached = prefs.getFloat(Anime4kKeys.SATURATION, DEFAULT_SATURATION)
         contrastCached = prefs.getFloat(Anime4kKeys.CONTRAST, DEFAULT_CONTRAST)
@@ -238,6 +244,17 @@ object Anime4kSettings {
         deblurCached = enabled
         AppPreferences.getShared(context).putSync(Anime4kKeys.DEBLUR, enabled)
     }
+
+    /** 10bit HDR 是否允许走效果链（GL 线程判定用缓存值） */
+    fun hdrAllowed(): Boolean = hdrAllowCached
+
+    fun isHdrAllowPref(context: Context): Boolean =
+        AppPreferences.getShared(context).getBoolean(Anime4kKeys.HDR_ALLOW, false)
+
+    fun setHdrAllow(context: Context, allow: Boolean) {
+        hdrAllowCached = allow
+        AppPreferences.getShared(context).putSync(Anime4kKeys.HDR_ALLOW, allow)
+    }
 }
 
 /** 构建结果状态：着色器编译失败后本次进程内降级为直通，避免反复重试卡顿 */
@@ -255,6 +272,22 @@ object Anime4kStatus {
     var lastDrawAt = 0L
 
     fun unavailable(): Boolean = failed
+
+    /** 当前片源为 10bit HDR，效果链已摘除以避免 16F 中间纹理带宽过载 */
+    @Volatile
+    private var hdrSource = false
+
+    fun onHdrSource() {
+        hdrSource = true
+        lastPassCount = 0
+        lastDrawAt = 0L
+    }
+
+    fun isHdrSource(): Boolean = hdrSource
+
+    fun resetHdrSource() {
+        hdrSource = false
+    }
 
     fun onBuildSucceeded(passCount: Int) {
         failed = false
