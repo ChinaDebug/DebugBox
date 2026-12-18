@@ -223,6 +223,7 @@ class PlaySubtitleDialog(
                     Spacer(Modifier.height(polarisVs(5)))
                     PolarisDialogButton(
                         text = stringResource(CoreUiR.string.subtitle_restore),
+                        height = polarisVs(36),
                         modifier = Modifier.width(polarisVs(160)),
                     ) { resetSettings() }
                 }
@@ -296,7 +297,7 @@ class PlaySubtitleDialog(
         modifier: Modifier = Modifier,
         onClick: () -> Unit,
     ) {
-        PolarisDialogButton(text = text, modifier = modifier.height(polarisVs(45)), onClick = onClick)
+        PolarisDialogButton(text = text, height = polarisVs(36), modifier = modifier, onClick = onClick)
     }
 
     @androidx.compose.runtime.Composable
@@ -318,15 +319,25 @@ class PlaySubtitleDialog(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.width(polarisVs(110)),
             )
-            StepButton("-", onMinus)
-            Text(
-                text = value,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.width(polarisVs(80)),
-            )
-            StepButton("+", onPlus)
+            Spacer(Modifier.weight(1f))
+            // - / 值 / + 固定宽度居中，与弹幕设置保持一致
+            Row(
+                modifier = Modifier.width(polarisVs(190)),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                StepButton("-", onMinus)
+                Spacer(Modifier.width(polarisVs(6)))
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.width(polarisVs(64)),
+                )
+                Spacer(Modifier.width(polarisVs(6)))
+                StepButton("+", onPlus)
+            }
         }
     }
 
@@ -334,7 +345,8 @@ class PlaySubtitleDialog(
     private fun StepButton(text: String, onClick: () -> Unit) {
         PolarisDialogButton(
             text = text,
-            modifier = Modifier.width(polarisVs(40)).height(polarisVs(40)),
+            height = polarisVs(36),
+            modifier = Modifier.width(polarisVs(40)),
             onClick = onClick,
         )
     }

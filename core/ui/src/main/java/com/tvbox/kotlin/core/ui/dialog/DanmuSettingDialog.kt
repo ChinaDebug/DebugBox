@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -284,6 +285,7 @@ class DanmuSettingDialog(
                         Spacer(Modifier.height(polarisVs(10)))
                         PolarisDialogButton(
                             text = stringResource(uiR.string.danmu_use_source),
+                            height = polarisVs(40),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             close()
@@ -294,6 +296,7 @@ class DanmuSettingDialog(
                         Spacer(Modifier.height(polarisVs(10)))
                         PolarisDialogButton(
                             text = stringResource(uiR.string.danmu_search_online),
+                            height = polarisVs(40),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             close()
@@ -366,12 +369,14 @@ class DanmuSettingDialog(
         }
         Box(
             modifier = modifier
-                .heightIn(min = polarisVs(46))
+                // 单字选项（快/慢）也要保持固定交互宽度，避免按钮随文字缩成小方块
+                .heightIn(min = polarisVs(36))
+                .widthIn(min = polarisVs(56))
                 .clip(shape)
                 .background(background, shape)
                 .onFocusChanged { focused = it.isFocused }
                 .polarisFocus(shape = shape, scale = 1.02f, focusRing = 2.dp, onClick = onClick)
-                .padding(horizontal = polarisVs(8)),
+                .padding(horizontal = polarisVs(12)),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -401,23 +406,34 @@ class DanmuSettingDialog(
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Spacer(Modifier.weight(1f))
-            PolarisDialogButton(
-                text = "-",
-                modifier = Modifier.width(polarisVs(40)).height(polarisVs(40)),
-                onClick = onMinus,
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.width(polarisVs(80)),
-            )
-            PolarisDialogButton(
-                text = "+",
-                modifier = Modifier.width(polarisVs(40)).height(polarisVs(40)),
-                onClick = onPlus,
-            )
+            // - / 值 / + 固定宽度居中，间距统一且不过大
+            Row(
+                modifier = Modifier.width(polarisVs(190)),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PolarisDialogButton(
+                    text = "-",
+                    height = polarisVs(36),
+                    modifier = Modifier.width(polarisVs(40)),
+                    onClick = onMinus,
+                )
+                Spacer(Modifier.width(polarisVs(6)))
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.width(polarisVs(64)),
+                )
+                Spacer(Modifier.width(polarisVs(6)))
+                PolarisDialogButton(
+                    text = "+",
+                    height = polarisVs(36),
+                    modifier = Modifier.width(polarisVs(40)),
+                    onClick = onPlus,
+                )
+            }
         }
     }
 }

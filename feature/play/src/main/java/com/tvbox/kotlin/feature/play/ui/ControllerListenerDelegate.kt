@@ -10,10 +10,9 @@ import com.tvbox.kotlin.core.ui.R as uiR
  * 控制栏监听器公共实现，屏蔽 PlayFragment/PlayActivity 的宿主差异。
  *
  * 参数化差异点：
- * - [onPauseBarShow]：Activity 在暂停分支额外 mController.showPauseBar()，Fragment 为 null；
- * - [onSpeedLongPress]/[onSpeedLongPressRelease]：Activity 的长按临时快进逻辑，Fragment 为 null；
  * - [playSuccessListener]：Fragment 在播放成功/错误/完成时通知详情页，Activity 为 null；
- * - [onSelectEpisodeAction]：Activity 显示选集弹窗，Fragment 弹提示。
+ * - [onEpisodeChanged]：Fragment 切集后通知详情页同步集数，Activity 为 null；
+ * - [onSelectEpisodeAction]：两端均打开右侧选集面板，宿主各自提供。
  */
 class ControllerListenerDelegate(
     private val host: PlayHost,
@@ -23,20 +22,8 @@ class ControllerListenerDelegate(
     private val session: PlaySession
 ) : PlayerVodControlView.VodControlListener {
 
-    /** Activity: { mController.showPauseBar() }；Fragment: null */
+    /** Activity: 暂停时主动显示右上角暂停条，绕过内核状态回调时序；Fragment 由迷你顶栏负责 */
     var onPauseBarShow: (() -> Unit)? = null
-
-    /** Activity: 长按倍速临时最大档位快进；Fragment: null */
-    var onSpeedLongPress: (() -> Boolean)? = null
-
-    /** Activity: 长按松手恢复原速；Fragment: null */
-    var onSpeedLongPressRelease: (() -> Unit)? = null
-
-    /** Activity: 画面右侧长按固定 2 倍速；Fragment: null */
-    var onScreenLongPressSpeed: (() -> Boolean)? = null
-
-    /** Activity: 画面右侧长按松手恢复原速；Fragment: null */
-    var onScreenLongPressSpeedRelease: (() -> Unit)? = null
 
     /** Fragment: 播放成功状态回调（播放/错误/完成时通知宿主详情页）；Activity: null */
     var playSuccessListener: ((Boolean) -> Unit)? = null
@@ -44,7 +31,11 @@ class ControllerListenerDelegate(
     /** Fragment: 切集回调（上一集/下一集/自动连播成功后通知详情页同步集数选中状态）；Activity: null */
     var onEpisodeChanged: ((flag: String, episodeIndex: Int) -> Unit)? = null
 
-    /** Activity: showEpisodeDialog；Fragment: Toast 提示 */
+    /** 两端：画面右侧长按固定 2 倍速，松手恢复原速 */
+    var onScreenLongPressSpeed: (() -> Boolean)? = null
+    var onScreenLongPressSpeedRelease: (() -> Unit)? = null
+
+    /** 两端：打开右侧选集面板 */
     var onSelectEpisodeAction: (() -> Unit)? = null
 
     override fun onPlayPause() {
@@ -58,7 +49,7 @@ class ControllerListenerDelegate(
             if (position > 0 && url.isNotEmpty()) {
                 host.viewModel.saveProgress(url, position)
             }
-            // Activity 主动显示右上角暂停条（绕过部分内核状态回调时序导致不显示的问题）
+            // 控制器自带的暂停条依赖状态回调时序，部分内核不触发，这里主动补一次
             onPauseBarShow?.invoke()
         } else {
             host.videoView.start()
@@ -119,14 +110,6 @@ class ControllerListenerDelegate(
         } else {
             openSettingsPanel(0)
         }
-    }
-
-    override fun onSpeedLongPress(): Boolean {
-        return onSpeedLongPress?.invoke() ?: false
-    }
-
-    override fun onSpeedLongPressRelease() {
-        onSpeedLongPressRelease?.invoke()
     }
 
     override fun onScreenLongPressSpeed(): Boolean {

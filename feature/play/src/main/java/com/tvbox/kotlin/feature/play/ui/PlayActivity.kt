@@ -159,11 +159,6 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
     /** 用户手动暂停标志：手动暂停后切后台不自动恢复播放；后台自动暂停/音频焦点丢失暂停则回前台自动恢复 */
     private var userPaused = false
 
-    /** 倍速长按临时快进前的原速 */
-    private var speedBeforeLongPress = 1.0f
-    /** 是否处于倍速长按临时快进中 */
-    private var isLongPressSpeeding = false
-
     /** 画面右侧长按 2 倍速前的原速 */
     private var screenSpeedBeforeLongPress = 1.0f
     /** 是否处于画面右侧长按 2 倍速中 */
@@ -266,31 +261,13 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
         controllerDelegate = ControllerListenerDelegate(
             host, danmuController, subtitleController, menuController, session
         ).apply {
-            // 保留差异：暂停时主动显示右上角暂停条（绕过部分内核状态回调时序导致不显示的问题）
+            // 暂停时主动显示右上角暂停条（绕过部分内核状态回调时序导致不显示的问题）
             onPauseBarShow = { mController.showPauseBar() }
-            // 保留差异：长按倍速临时以最大档位快进（不修改配置），松手恢复原速
-            onSpeedLongPress = {
-                if (!mVideoView.isPlaying) {
-                    false
-                } else {
-                    speedBeforeLongPress = viewModel.speed.value
-                    isLongPressSpeeding = true
-                    viewModel.switchSpeed(PlayViewModel.SPEED_OPTIONS.last())
-                    true
-                }
-            }
-            onSpeedLongPressRelease = {
-                if (isLongPressSpeeding) {
-                    isLongPressSpeeding = false
-                    val restore = if (speedBeforeLongPress > 0) speedBeforeLongPress else 1.0f
-                    viewModel.switchSpeed(restore)
-                }
-            }
-            // 保留差异：选集弹窗
+            // 选集弹窗
             onSelectEpisodeAction = { showEpisodeDialog() }
             // 画面右侧长按：恒定 2 倍速播放，松手恢复原速
             onScreenLongPressSpeed = {
-                if (isLongPressSpeeding) {
+                if (isScreenLongPressSpeeding) {
                     false
                 } else {
                     screenSpeedBeforeLongPress = viewModel.speed.value

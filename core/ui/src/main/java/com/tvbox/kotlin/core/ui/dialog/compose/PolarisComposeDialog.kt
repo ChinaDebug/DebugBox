@@ -382,13 +382,14 @@ fun polarisVs(valueMm: Int): Dp {
     }
 }
 
-/** 弹窗主操作按钮：primary 使用主题主色，否则为次级面板色 */
+/** 弹窗主操作按钮：primary 使用主题主色，否则为次级面板色；height 为空时取统一弹窗高度 vs_50 */
 @Composable
 fun PolarisDialogButton(
     text: String,
     modifier: Modifier = Modifier,
     primary: Boolean = false,
     enabled: Boolean = true,
+    height: Dp? = null,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(12.dp)
@@ -404,8 +405,8 @@ fun PolarisDialogButton(
     }
     Box(
         modifier = modifier
-            // 按钮高度 vs_50，宽度至少 vs_50，避免短文案按钮被拉成长条
-            .height(polarisVs(50))
+            // 按钮高度默认 vs_50，侧栏等紧凑场景可显式收紧，宽度至少 vs_50，避免短文案按钮被拉成长条
+            .height(height ?: polarisVs(50))
             .widthIn(min = polarisVs(50))
             .clip(shape)
             .background(background, shape)

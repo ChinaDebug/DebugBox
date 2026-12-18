@@ -1,5 +1,6 @@
 package com.tvbox.kotlin.core.player
 
+import android.app.ActivityManager
 import android.content.Context
 import android.net.Uri
 import android.os.Handler
@@ -243,26 +244,41 @@ class MyVideoView @JvmOverloads constructor(
 
     /**
      * 缓冲策略：
-     * - 点播：缩短起播与重缓冲等待，保留 30 秒回退缓冲，回拖后无需重新下载；
-     * - 直播：压低缓冲目标（5~20 秒）保证实时性，避免默认 50 秒缓冲导致的延迟与内存压力。
-     * 默认策略起播需缓冲 2.5 秒、重缓冲需 5 秒，是弱网下长时间停顿的主因。
+     * - 点播：预读目标 50 秒吸收带宽抖动，同时用字节上限约束真实内存占用；
+     *   回退缓冲需覆盖单步快退步长并保留关键帧，回拖后可直接解码；
+     * - 直播：压低缓冲目标（5~20 秒）保证实时性，不保留回退缓冲。
      */
     private fun buildLoadControl(live: Boolean): DefaultLoadControl {
         val builder = DefaultLoadControl.Builder()
             .setPrioritizeTimeOverSizeThresholds(true)
-        return if (live) {
-            builder.setBufferDurationsMs(5_000, 20_000, 1_000, 3_000)
+        if (live) {
+            return builder.setBufferDurationsMs(5_000, 20_000, 1_000, 3_000)
                 .setBackBuffer(0, false)
                 .build()
-        } else {
-            // 点播预读目标提高到 50 秒：网盘限速/带宽波动时靠预读缓冲吸收抖动，
-            // 15 秒目标在 4K 高码率下频繁被耗尽，是反复进入缓冲的主因
-            builder.setBufferDurationsMs(50_000, 50_000, 2_500, 5_000)
-                // 回退缓冲只服务回拖：4K 高码率下 30 秒回退数据可达数百 MB，
-                // 内存受限设备吃紧后 GC 抖动，表现为画面掉帧
-                .setBackBuffer(5_000, false)
-                .build()
         }
+        // 时间优先下字节上限只在预读时长填满后才生效，低配设备必须同步缩短预读目标，
+        // 否则 160MB 上限挡不住 50 秒 4K 高码率数据
+        val lowRam = isLowRamDevice()
+        val bufferTargetMs = if (lowRam) 30_000 else 50_000
+        val targetBufferBytes = (if (lowRam) 160 else 256) * 1024 * 1024
+        // 回退缓冲须大于 10 秒单步快退并保留关键帧，回拖后可立即解码
+        return builder.setBufferDurationsMs(bufferTargetMs, bufferTargetMs, 2_500, 5_000)
+            .setTargetBufferBytes(targetBufferBytes)
+            .setBackBuffer(15_000, true)
+            .build()
+    }
+
+    /**
+     * 低内存设备判定：系统低内存标记或物理内存不足 1.5GB。
+     * 电视内存分布以 2GB 与 4GB 为主，仅 1GB 设备算低配；
+     * 2GB 设备可用内存约 1.8GB，必须走普通档，否则预读与回退缓冲会一起缩水。
+     */
+    private fun isLowRamDevice(): Boolean {
+        val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return false
+        if (manager.isLowRamDevice) return true
+        val info = ActivityManager.MemoryInfo()
+        manager.getMemoryInfo(info)
+        return info.totalMem in 1L..(1536L * 1024 * 1024)
     }
 
     private fun buildRenderView() {

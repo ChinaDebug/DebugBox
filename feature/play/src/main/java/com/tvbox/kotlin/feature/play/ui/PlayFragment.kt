@@ -153,6 +153,47 @@ class PlayFragment : Fragment() {
         }
     }
 
+    /** 弹出右侧选集面板：选集后切换播放并同步详情页集数选中状态 */
+    private fun showEpisodePanel() {
+        if (!isAdded) return
+        val info = viewModel.vodInfo.value
+        if (info == null || info.isSeriesEmpty()) {
+            PolarisToast.makeText(requireContext(), "无剧集信息", Toast.LENGTH_SHORT).show()
+            return
+        }
+        // 连点入口时先关掉已打开的面板，避免叠加多个窗口
+        episodePanel?.dismiss()
+        // 克隆避免面板内倒序/切线路修改原数据；clone 实现异常时退回原对象只读使用
+        val snapshot = info.clone() as? VodInfo ?: info
+        val panel = PlayEpisodeDialog(
+            requireContext(),
+            snapshot,
+            info.playFlag ?: "",
+            info.playEpisodeIndex
+        )
+            .onEpisodeSelected { flag, episodeIndex ->
+                // 先保存当前集进度：此刻集索引仍指向旧集，进度键对应正确
+                saveCurrentProgress()
+                val url = viewModel.selectEpisodeInFlag(flag, episodeIndex)
+                if (!url.isNullOrEmpty()) {
+                    session.loadAndPlay(url)
+                    episodeChangedListener?.invoke(flag, episodeIndex)
+                } else {
+                    context?.let {
+                        PolarisToast.makeText(
+                            it,
+                            it.getString(uiR.string.play_err_no_video_addr),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
+            .onReverse { viewModel.reverseSeries() }
+        panel.setOnDismissListener { episodePanel = null }
+        episodePanel = panel
+        panel.show()
+    }
+
     /** 播放成功状态回调（播放/错误/完成时通知宿主详情页） */
     var playSuccessListener: ((Boolean) -> Unit)? = null
 
@@ -223,6 +264,8 @@ class PlayFragment : Fragment() {
     private var screenSpeedBeforeLongPress = 1.0f
     /** 画面右侧长按倍速是否生效中，避免重复触发 */
     private var isScreenLongPressSpeeding = false
+    /** 选集面板：视图销毁时需要主动关闭，避免窗口悬挂在已销毁的 Fragment 上 */
+    private var episodePanel: PlayEpisodeDialog? = null
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -317,10 +360,8 @@ class PlayFragment : Fragment() {
             onEpisodeChanged = { flag, index ->
                 this@PlayFragment.episodeChangedListener?.invoke(flag, index)
             }
-            // 保留差异：预览小窗无选集弹窗，提示使用详情页选集
-            onSelectEpisodeAction = {
-                PolarisToast.makeText(requireContext(), "请使用详情页选集", Toast.LENGTH_SHORT).show()
-            }
+            // 控制栏快捷选集：详情页预览小窗与全屏预览共用右侧选集面板
+            onSelectEpisodeAction = { showEpisodePanel() }
             // 画面右侧长按恒定 2 倍速，松手恢复（详情页全屏预览走的是本 Fragment，必须同样实现）
             onScreenLongPressSpeed = {
                 if (isScreenLongPressSpeeding) {
@@ -580,6 +621,10 @@ class PlayFragment : Fragment() {
     fun setFullscreenMode(full: Boolean) {
         if (fullscreenMode == full) return
         fullscreenMode = full
+        // 视图尚未初始化时不触碰控制器，initPlayer 会按当前模式自行应用预览态
+        if (_binding == null) return
+        // 全屏预览恢复迷你顶栏（片名/网速/缓冲），与独立播放页一致；小窗预览保持画面干净
+        mController.setPreviewMode(!full)
         applyAudioPanelStyle()
     }
 
@@ -813,6 +858,8 @@ class PlayFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        episodePanel?.dismiss()
+        episodePanel = null
         mainHandler.removeCallbacksAndMessages(null)
         mController.clearListener()
         unregisterNotificationControlReceiver()

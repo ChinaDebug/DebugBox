@@ -84,16 +84,19 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -216,8 +219,6 @@ class PlayerVodControlView @JvmOverloads constructor(
         fun onPlayNext()
         fun onPlayPrevious()
         fun onSpeedClick()
-        fun onSpeedLongPress(): Boolean
-        fun onSpeedLongPressRelease()
         fun onScreenLongPressSpeed(): Boolean
         fun onScreenLongPressSpeedRelease()
         fun onPlayerClick()
@@ -377,8 +378,6 @@ class PlayerVodControlView @JvmOverloads constructor(
     private var simSlideLastTickAt = 0L
     private var slideDir = 1
 
-    /** 倍速长按进入快进标记，松手时消费点击事件避免弹出菜单 */
-    private var speedLongPressActive = false
     /** 画面右侧长按倍速是否已激活 */
     private var screenLongPressActive = false
 
@@ -642,7 +641,7 @@ class PlayerVodControlView @JvmOverloads constructor(
             val remainingMs = (duration - position).toLong()
             val endTime = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
                 .format(Date(System.currentTimeMillis() + remainingMs))
-            seekTimeText = stringForTime(position.toLong()) + " | " + stringForTime(duration.toLong())
+            seekTimeText = stringForTime(position.toLong()) + " / " + stringForTime(duration.toLong())
             pauseProgressText = stringForTime(position.toLong()) + " / " + stringForTime(duration.toLong())
             val percent = if (duration > 0) position * 100 / duration else 0
             // 长按快进期间进度条跟随预览位置，避免被真实播放进度回写造成跳变
@@ -1446,11 +1445,7 @@ class PlayerVodControlView @JvmOverloads constructor(
 
     @Composable
     private fun PlayerControlContent() {
-        val showSpin = stalling ||
-            playStateUi == PlayerConstants.STATE_BUFFERING ||
-            playStateUi == PlayerConstants.STATE_PREPARING
-        val miniTopVisible = showSpin && !previewModeState && !castModeUi && !barsVisible &&
-            playStateUi != PlayerConstants.STATE_PAUSED
+        val miniTopVisible = isMiniTopVisible()
         val screenDisplayOn = screenNetSpeed || screenSeekTime || screenSysTime || screenBattery
 
         Box(Modifier.fillMaxSize()) {
@@ -1466,11 +1461,19 @@ class PlayerVodControlView @JvmOverloads constructor(
                 TopBar()
             }
 
-            // 屏显/迷你顶栏位于顶部栏之上，避免被标题渐变背景遮挡
-            if (miniTopVisible) {
-                MiniTopBar(Modifier.align(Alignment.TopEnd))
-            } else if (screenDisplayOn) {
-                ScreenDisplayPill(Modifier.align(Alignment.TopEnd))
+            // 屏显/迷你顶栏位于顶部栏之上，避免被标题渐变背景遮挡；
+            // 缓冲时在屏显下方追加转圈与实时网速，网速只在其中一处出现
+            Column(
+                modifier = Modifier.align(Alignment.TopEnd),
+                horizontalAlignment = Alignment.End,
+            ) {
+                if (screenDisplayOn) ScreenDisplayPill(Modifier)
+                if (miniTopVisible) {
+                    MiniTopBar(
+                        Modifier,
+                        if (screenDisplayOn) vs(CoreUiR.dimen.vs_5) else vs(CoreUiR.dimen.vs_20)
+                    )
+                }
             }
 
             if (pauseBarVisible) {
@@ -1697,12 +1700,24 @@ class PlayerVodControlView @JvmOverloads constructor(
         }
     }
 
+    /** 缓冲/准备中且控制栏隐藏时显示迷你顶栏（网速 + 转圈），预览窗与投屏模式不显示 */
+    private fun isMiniTopVisible(): Boolean {
+        val spinning = stalling ||
+            playStateUi == PlayerConstants.STATE_BUFFERING ||
+            playStateUi == PlayerConstants.STATE_PREPARING
+        return spinning && !previewModeState && !castModeUi && !barsVisible &&
+            playStateUi != PlayerConstants.STATE_PAUSED
+    }
+
+    /**
+     * 迷你顶栏：缓冲/准备时显示实时网速与转圈，位于屏显下方，不与屏显争位。
+     */
     @Composable
-    private fun MiniTopBar(modifier: Modifier) {
+    private fun MiniTopBar(modifier: Modifier, topPadding: Dp) {
         Row(
             modifier
                 .safeHorizontalPadding(vs(CoreUiR.dimen.vs_20))
-                .padding(top = vs(CoreUiR.dimen.vs_20)),
+                .padding(top = topPadding),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (netSpeedValue.isNotEmpty()) {
@@ -1729,53 +1744,80 @@ class PlayerVodControlView @JvmOverloads constructor(
         }
     }
 
+    /**
+     * 屏显：网速与播放进度为主信息（纯白加粗），系统时间为辅助信息（次级色、小字号、时钟图标），
+     * 分组之间用细竖线分隔，避免多个时间格式连读成一串数字。
+     */
     @Composable
     private fun ScreenDisplayPill(modifier: Modifier) {
+        val primaryStyle = TextStyle(
+            color = Color.White,
+            fontSize = ts(CoreUiR.dimen.ts_18),
+            fontWeight = FontWeight.Bold,
+            shadow = Shadow(Color(0xAA000000), Offset(0f, 2f), 4f)
+        )
+        val secondaryStyle = TextStyle(
+            color = Color(0xB3FFFFFF),
+            fontSize = ts(CoreUiR.dimen.ts_16),
+            fontWeight = FontWeight.Normal,
+            shadow = Shadow(Color(0xAA000000), Offset(0f, 2f), 4f)
+        )
         Row(
             modifier
-                // 屏显不再使用胶囊底色，直接叠加在画面之上
+                // 屏显不使用胶囊底色，直接叠加在画面之上
                 .safeHorizontalPadding(vs(CoreUiR.dimen.vs_35))
                 .padding(top = vs(CoreUiR.dimen.vs_8))
                 .padding(vertical = vs(CoreUiR.dimen.vs_5)),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (screenNetSpeed && netSpeedValue.isNotEmpty()) {
-                Text(
-                    netSpeedValue,
-                    color = Color(0xCCFFFFFF),
-                    fontSize = ts(CoreUiR.dimen.ts_22),
-                    fontWeight = FontWeight.Bold
-                )
+            var hasGroup = false
+            // 迷你顶栏接管网速时避免同屏重复
+            if (screenNetSpeed && !isMiniTopVisible() && netSpeedValue.isNotEmpty()) {
+                Text(netSpeedValue, style = primaryStyle)
                 Text(
                     netSpeedUnit,
-                    color = Color(0xCCFFFFFF),
-                    fontSize = ts(CoreUiR.dimen.ts_22),
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(end = vs(CoreUiR.dimen.vs_10))
+                    style = primaryStyle,
+                    modifier = Modifier.padding(start = vs(CoreUiR.dimen.vs_5))
                 )
+                hasGroup = true
             }
             if (screenSeekTime) {
-                Text(
-                    seekTimeText,
-                    color = Color(0xCCFFFFFF),
-                    fontSize = ts(CoreUiR.dimen.ts_22),
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(end = vs(CoreUiR.dimen.vs_10))
-                )
+                if (hasGroup) ScreenDisplayDivider()
+                Text(seekTimeText, style = primaryStyle)
+                hasGroup = true
             }
             if (screenSysTime) {
+                if (hasGroup) ScreenDisplayDivider()
+                Icon(
+                    painter = painterResource(CoreUiR.drawable.v_clock),
+                    contentDescription = null,
+                    tint = Color(0xB3FFFFFF),
+                    modifier = Modifier.size(vs(CoreUiR.dimen.vs_20))
+                )
                 Text(
                     sysTimeText,
-                    color = Color(0xCCFFFFFF),
-                    fontSize = ts(CoreUiR.dimen.ts_22),
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(end = vs(CoreUiR.dimen.vs_10))
+                    style = secondaryStyle,
+                    modifier = Modifier.padding(start = vs(CoreUiR.dimen.vs_6))
                 )
+                hasGroup = true
             }
             if (screenBattery) {
+                if (hasGroup) ScreenDisplayDivider()
                 BatteryIndicator()
             }
         }
+    }
+
+    /** 屏显分组竖线：分隔网速、进度、系统时间与电量 */
+    @Composable
+    private fun ScreenDisplayDivider() {
+        Box(
+            Modifier
+                .padding(horizontal = vs(CoreUiR.dimen.vs_10))
+                .width(1.dp)
+                .height(vs(CoreUiR.dimen.vs_14))
+                .background(Color(0x40FFFFFF))
+        )
     }
 
     /**
@@ -1793,9 +1835,7 @@ class PlayerVodControlView @JvmOverloads constructor(
             }
         }
         Canvas(
-            Modifier
-                .padding(start = vs(CoreUiR.dimen.vs_10))
-                .size(26.dp, 13.dp)
+            Modifier.size(26.dp, 13.dp)
         ) {
             val w = size.width
             val h = size.height
@@ -2092,6 +2132,7 @@ class PlayerVodControlView @JvmOverloads constructor(
 
     @Composable
     private fun BottomBar() {
+        val focusManager = LocalFocusManager.current
         Column(
             Modifier
                 .fillMaxWidth()
@@ -2235,6 +2276,24 @@ class PlayerVodControlView @JvmOverloads constructor(
                             if (!lockedUi) {
                                 listener?.onPlayNext()
                                 hideBottom()
+                            }
+                        }
+                    )
+                    Spacer(Modifier.width(4.dp))
+                }
+
+                // 快捷选集：弹出右侧选集面板，无需回到详情页切集
+                if (!castModeUi) {
+                    ControlIconButton(
+                        iconRes = CoreUiR.drawable.v_episodes,
+                        size = vs(CoreUiR.dimen.vs_40),
+                        iconSize = vs(CoreUiR.dimen.vs_25),
+                        onClick = {
+                            if (!lockedUi) {
+                                // 控制栏随即隐藏，先释放焦点避免持焦节点被移除后遥控落点异常
+                                focusManager.clearFocus(force = true)
+                                hideBottom()
+                                listener?.onSelectEpisode()
                             }
                         }
                     )
@@ -2439,7 +2498,7 @@ class PlayerVodControlView @JvmOverloads constructor(
         }
     }
 
-    /** 倍速按钮：点击打开菜单，长按临时最大档位快进（松手恢复） */
+    /** 倍速按钮：点击打开倍速菜单 */
     @Composable
     private fun SpeedButton() {
         var focused by remember { mutableStateOf(false) }
@@ -2454,24 +2513,8 @@ class PlayerVodControlView @JvmOverloads constructor(
                         shape = CircleShape,
                         accent = Color.White,
                         onClick = { if (!lockedUi) listener?.onSpeedClick() },
-                        onLongClick = {
-                            if (!lockedUi) {
-                                speedLongPressActive = listener?.onSpeedLongPress() == true
-                            }
-                        },
                         onFocusChanged = { focused = it },
-                    )
-                    .pointerInput(Unit) {
-                        // 长按松手恢复原速（combinedClickable 只回调长按，不回调松手）
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false)
-                            waitForUpOrCancellation()
-                            if (speedLongPressActive) {
-                                speedLongPressActive = false
-                                listener?.onSpeedLongPressRelease()
-                            }
-                        }
-                    },
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(

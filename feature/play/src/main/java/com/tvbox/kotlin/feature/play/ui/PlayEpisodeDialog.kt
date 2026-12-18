@@ -3,15 +3,15 @@ package com.tvbox.kotlin.feature.play.ui
 import android.content.Context
 import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
@@ -38,27 +39,31 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tvbox.kotlin.core.common.bean.VodInfo
+import com.tvbox.kotlin.core.design.component.PolarisChip
+import com.tvbox.kotlin.core.design.component.polarisGlass
 import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.ui.R as CoreUiR
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisComposeDialog
-import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogButton
-import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogCard
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogInitialFocus
+import com.tvbox.kotlin.core.ui.dialog.compose.polarisGlassSurfaceColor
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
 import java.util.Collections
 
 /**
- * 选集弹窗（Compose 版）：
- * - 顶部横排线路，点击切换剧集列表；
- * - 下方 6 列剧集网格，当前播放集高亮；
- * - 倒序按钮反转剧集顺序；点击剧集回调 (flag, episodeIndex)。
- * 尺寸同 dialog_play_episode（vs_1200 x vs_700）。
+ * 选集面板（Compose 版）：从控制栏快捷入口唤出，贴在播放画面右侧，不带片名标题。
+ * - 线路与排序标签沿用详情页分组区排版，切线路只刷新列表不换源；
+ * - 面板高度按集数行数自适应，超过屏幕 78% 后由网格内部滚动；
+ * - 4 列剧集网格，当前播放集高亮并作为初始焦点；点击回调 (flag, episodeIndex)。
  */
 class PlayEpisodeDialog(
     context: Context,
@@ -75,6 +80,8 @@ class PlayEpisodeDialog(
     private val displaySeries = mutableStateListOf<VodInfo.VodSeries>()
     private val indexMapping = mutableStateListOf<Int>()
     private var selectedEpisodeIndex by mutableIntStateOf(currentEpisodeIndex)
+    /** 当前是否倒序展示，切线路后仍保持 */
+    private var sortReversed by mutableStateOf(false)
 
     private val flags: List<VodInfo.VodSeriesFlag> = vodInfo.seriesFlags ?: emptyList()
 
@@ -105,82 +112,176 @@ class PlayEpisodeDialog(
             }
             val gridState = rememberLazyGridState()
             val selectedRequester = remember { FocusRequester() }
-            LaunchedEffect(displayFlag, selectedEpisodeIndex) {
-                if (displaySeries.isNotEmpty()) {
-                    runCatching { gridState.scrollToItem(selectedEpisodeIndex) }
-                    withFrameNanos { }
-                    runCatching { selectedRequester.requestFocus() }
+            // 列数按最长集名自适应，保证集名完整显示，规则与详情页集数区一致
+            val textMeasurer = rememberTextMeasurer()
+            val itemTextStyle = MaterialTheme.typography.bodySmall
+            val density = LocalDensity.current
+            val longestNameWidth = remember(displayFlag) {
+                var maxPx = 0
+                displaySeries.forEach { item ->
+                    val name = item.name
+                    if (!name.isNullOrEmpty()) {
+                        val width = textMeasurer.measure(name, itemTextStyle, maxLines = 1).size.width
+                        if (width > maxPx) maxPx = width
+                    }
                 }
+                with(density) { maxPx.toDp().value }
             }
-            // 竖屏屏幕窄，6 列会把长集名压成省略号，减少到 4 列
-            val configuration = LocalConfiguration.current
-            val spanCount = if (configuration.screenWidthDp < configuration.screenHeightDp) {
-                PORTRAIT_SPAN_COUNT
+            val panelWidth = polarisVs(480)
+            val horizontalPadding = polarisVs(12)
+            val columns = adaptiveEpisodeSpan(
+                neededCellWidth = longestNameWidth + EPISODE_TEXT_PADDING,
+                availableWidth = panelWidth.value - horizontalPadding.value * 2,
+                spacing = CELL_GAP.value,
+                max = MAX_EPISODE_COLUMNS,
+            )
+            val groupEntryRequester = remember { FocusRequester() }
+            val groupCount = remember(displaySeries.size) { calculateGroupCount(displaySeries.size) }
+            val groupTotal = if (displaySeries.isEmpty()) {
+                0
             } else {
-                GRID_SPAN_COUNT
+                (displaySeries.size + groupCount - 1) / groupCount
             }
-            PolarisDialogCard(maxWidth = polarisVs(1200), contentPadding = polarisVs(30)) {
-                Column(Modifier.fillMaxWidth().height(polarisVs(620))) {
-                    // 标题栏：标题居中，倒序固定在右侧
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = vodInfo.name ?: "选集",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = accent,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = polarisVs(170)),
+            var groupIndex by remember {
+                // 初始直接定位到当前播放集所在分组，避免首帧先落在第 1 组再跳转
+                mutableIntStateOf(
+                    (selectedEpisodeIndex / groupCount.coerceAtLeast(1))
+                        .coerceIn(0, (groupTotal - 1).coerceAtLeast(0))
+                )
+            }
+            val selectedGroup = selectedEpisodeIndex / groupCount.coerceAtLeast(1)
+            // 分组跟随当前播放集：切线路、正倒序或外部换集后自动落到对应分组
+            LaunchedEffect(displayFlag, selectedEpisodeIndex, groupTotal) {
+                if (groupTotal <= 0) return@LaunchedEffect
+                val target = selectedGroup.coerceIn(0, groupTotal - 1)
+                if (target != groupIndex) groupIndex = target
+            }
+            val groupStart = (groupIndex * groupCount).coerceAtMost(displaySeries.size)
+            val groupEnd = (groupStart + groupCount).coerceAtMost(displaySeries.size)
+            val groupItems = displaySeries.subList(groupStart, groupEnd).toList()
+            LaunchedEffect(displayFlag, selectedEpisodeIndex, groupIndex) {
+                if (groupItems.isEmpty()) return@LaunchedEffect
+                val localIndex = (selectedEpisodeIndex - groupStart).coerceIn(0, groupItems.lastIndex)
+                runCatching { gridState.scrollToItem(localIndex) }
+                withFrameNanos { }
+                runCatching { selectedRequester.requestFocus() }
+            }
+            // 浏览非当前集所在分组时，焦点落到该分组首项，避免遥控焦点丢失
+            LaunchedEffect(groupIndex) {
+                if (groupTotal <= 0 || groupIndex == selectedGroup) return@LaunchedEffect
+                withFrameNanos { }
+                runCatching { groupEntryRequester.requestFocus() }
+            }
+            // 窗口获取焦点后遥控才进入 Compose，此前请求的焦点会被根节点复位
+            PolarisDialogInitialFocus(selectedRequester)
+            // 面板高度按当前分组行数计算，超过屏幕 78% 后由网格内部滚动
+            val verticalPadding = polarisVs(12)
+            val rowCount = ((groupItems.size + columns - 1) / columns).coerceAtLeast(1)
+            val contentHeight = verticalPadding * 2 + CHIP_HEIGHT * 2 + CHIP_GAP * 2 +
+                CELL_HEIGHT * rowCount + CELL_GAP * (rowCount - 1)
+            val maxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.78f
+            val panelHeight = contentHeight.coerceAtMost(maxHeight)
+            val shape = RoundedCornerShape(polarisVs(20))
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .padding(
+                        top = polarisVs(20),
+                        bottom = polarisVs(20),
+                        end = polarisVs(20),
+                    ),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .height(panelHeight)
+                        .width(panelWidth)
+                        // 玻璃底：面板半透明，播放画面保持可见
+                        .polarisGlass(
+                            shape = shape,
+                            alpha = 0.05f,
+                            borderAlpha = 0.55f,
+                            tint = polarisGlassSurfaceColor(),
                         )
-                        Row(
-                            modifier = Modifier.align(Alignment.CenterEnd),
-                            verticalAlignment = Alignment.CenterVertically,
+                        // 吞掉面板内的点击，避免穿透遮罩误关闭
+                        .pointerInput(Unit) { detectTapGestures { } },
+                    shape = shape,
+                    color = Color.Transparent,
+                ) {
+                    Column(Modifier.padding(horizontal = horizontalPadding, vertical = verticalPadding)) {
+                        // 线路：横排，切线路只刷新列表不换源
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(CHIP_GAP),
                         ) {
-                            PolarisDialogButton(
-                                text = stringResource(CoreUiR.string.det_sort_reverse),
-                                modifier = Modifier.width(polarisVs(150)),
-                            ) { handleReverse() }
+                            items(flags) { flag ->
+                                val name = flag.name ?: ""
+                                PolarisChip(
+                                    text = name,
+                                    selected = name == displayFlag,
+                                    height = CHIP_HEIGHT,
+                                    onClick = { switchFlag(name) },
+                                )
+                            }
                         }
-                    }
-                    Spacer(Modifier.height(polarisVs(10)))
-                    // 线路横排
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(polarisVs(10)),
-                    ) {
-                        items(flags) { flag ->
-                            val name = flag.name ?: ""
-                            FlagChip(
-                                text = name,
-                                selected = name == displayFlag,
-                                accent = accent,
-                            ) { switchFlag(name) }
+                        Spacer(Modifier.height(CHIP_GAP))
+                        // 排序开关在左、集数分组区间在后，与详情页分组区一致
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            PolarisChip(
+                                text = stringResource(
+                                    if (sortReversed) CoreUiR.string.det_sort_reverse
+                                    else CoreUiR.string.det_sort_normal
+                                ),
+                                selected = sortReversed,
+                                height = CHIP_HEIGHT,
+                                modifier = Modifier.width(SORT_CHIP_WIDTH),
+                                onClick = { handleReverse() },
+                            )
+                            if (groupTotal > 1) {
+                                Spacer(Modifier.width(CHIP_GAP))
+                                LazyRow(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalArrangement = Arrangement.spacedBy(CHIP_GAP),
+                                ) {
+                                    items((0 until groupTotal).toList()) { index ->
+                                        val start = index * groupCount
+                                        val end = (start + groupCount).coerceAtMost(displaySeries.size)
+                                        PolarisChip(
+                                            text = if (sortReversed) {
+                                                "${displaySeries.size - start}-${displaySeries.size - end + 1}"
+                                            } else {
+                                                "${start + 1}-$end"
+                                            },
+                                            selected = index == groupIndex,
+                                            height = CHIP_HEIGHT,
+                                            onClick = { groupIndex = index },
+                                        )
+                                    }
+                                }
+                            }
                         }
-                    }
-                    Spacer(Modifier.height(polarisVs(10)))
-                    // 剧集网格：竖屏窄屏减少列数，避免「第xx集」这类集名被省略
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(spanCount),
-                        state = gridState,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(polarisVs(10)),
-                        verticalArrangement = Arrangement.spacedBy(polarisVs(10)),
-                    ) {
-                        itemsIndexed(displaySeries) { index, series ->
-                            EpisodeCell(
-                                text = series.name ?: "",
-                                selected = index == selectedEpisodeIndex,
-                                accent = accent,
-                                focusRequester = if (index == selectedEpisodeIndex) {
-                                    selectedRequester
-                                } else null,
-                            ) { handleEpisodeClick(index, close) }
+                        Spacer(Modifier.height(CHIP_GAP))
+                        // 侧栏较窄，固定 4 列，保证「第xx集」这类集名不被省略
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(columns),
+                            state = gridState,
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(CELL_GAP),
+                            verticalArrangement = Arrangement.spacedBy(CELL_GAP),
+                        ) {
+                            itemsIndexed(groupItems) { index, series ->
+                                val absolute = groupStart + index
+                                EpisodeCell(
+                                    text = series.name ?: "",
+                                    selected = absolute == selectedEpisodeIndex,
+                                    accent = accent,
+                                    focusRequester = when {
+                                        absolute == selectedEpisodeIndex -> selectedRequester
+                                        index == 0 && groupIndex != selectedGroup -> groupEntryRequester
+                                        else -> null
+                                    },
+                                ) { handleEpisodeClick(absolute, close) }
+                            }
                         }
                     }
                 }
@@ -194,21 +295,27 @@ class PlayEpisodeDialog(
         refreshSeries(flag)
     }
 
-    /** 重新构建 displaySeries 与索引映射，保留原始顺序 */
+    /** 重新构建 displaySeries 与索引映射，按当前排序状态排列 */
     private fun refreshSeries(flag: String) {
         displaySeries.clear()
         indexMapping.clear()
         val original = vodInfo.seriesMap?.get(flag) ?: emptyList()
-        original.forEachIndexed { index, series ->
-            displaySeries.add(series)
+        val indices = if (sortReversed) original.indices.reversed() else original.indices
+        indices.forEach { index ->
+            displaySeries.add(original[index])
             indexMapping.add(index)
         }
-        selectedEpisodeIndex = if (flag == currentFlag) currentEpisodeIndex else 0
+        selectedEpisodeIndex = if (flag == currentFlag) {
+            indexMapping.indexOf(currentEpisodeIndex).takeIf { it >= 0 } ?: 0
+        } else {
+            0
+        }
         if (selectedEpisodeIndex >= displaySeries.size) selectedEpisodeIndex = 0
     }
 
-    /** 倒序：交换 displaySeries 与 indexMapping，并重新计算选中位置 */
+    /** 切换正/倒序：翻转列表并重算当前集位置 */
     private fun handleReverse() {
+        sortReversed = !sortReversed
         Collections.reverse(displaySeries)
         Collections.reverse(indexMapping)
         val originalIndex = if (displayFlag == currentFlag) currentEpisodeIndex else -1
@@ -230,36 +337,6 @@ class PlayEpisodeDialog(
     }
 
     @androidx.compose.runtime.Composable
-    private fun FlagChip(text: String, selected: Boolean, accent: Color, onClick: () -> Unit) {
-        val shape = RoundedCornerShape(10.dp)
-        var focused by remember { mutableStateOf(false) }
-        // 选中只换背景/文字色，聚焦只保留一层白描边，避免红框+白框叠加
-        val background = when {
-            focused -> accent.copy(alpha = 0.35f)
-            selected -> accent.copy(alpha = 0.20f)
-            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-        }
-        Box(
-            modifier = Modifier
-                .height(polarisVs(50))
-                .clip(shape)
-                .background(background, shape)
-                .onFocusChanged { focused = it.isFocused }
-                .polarisFocus(shape = shape, scale = 1.0f, onClick = onClick)
-                .padding(horizontal = polarisVs(20)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (selected) accent else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-
-    @androidx.compose.runtime.Composable
     private fun EpisodeCell(
         text: String,
         selected: Boolean,
@@ -278,13 +355,13 @@ class PlayEpisodeDialog(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = polarisVs(50))
+                .height(CELL_HEIGHT)
                 .clip(shape)
                 .background(background, shape)
                 .onFocusChanged { focused = it.isFocused }
                 .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                 .polarisFocus(shape = shape, scale = 1.0f, onClick = onClick)
-                .padding(horizontal = polarisVs(10)),
+                .padding(horizontal = polarisVs(8)),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -300,7 +377,43 @@ class PlayEpisodeDialog(
     }
 
     private companion object {
-        const val GRID_SPAN_COUNT = 6
-        const val PORTRAIT_SPAN_COUNT = 4
+        /** 侧栏可用宽度内的列数上限 */
+        const val MAX_EPISODE_COLUMNS = 6
+        /** 集数按钮内文字左右留白（含测量余量） */
+        const val EPISODE_TEXT_PADDING = 16f
+        /** 线路/排序标签与集数格子尺寸，对齐详情页分组区 */
+        val CHIP_HEIGHT = 28.dp
+        val SORT_CHIP_WIDTH = 56.dp
+        val CHIP_GAP = 8.dp
+        val CELL_HEIGHT = 38.dp
+        val CELL_GAP = 8.dp
+
+        /** 集数分组粒度，与详情页分组区一致：集数越多每组越大 */
+        fun calculateGroupCount(size: Int): Int = when {
+            size > 2500 -> 300
+            size > 1500 -> 200
+            size > 1000 -> 150
+            size > 500 -> 100
+            size > 300 -> 50
+            size > 100 -> 30
+            else -> 20
+        }
     }
+}
+
+/**
+ * 在 [max] 列范围内选能完整容纳最长集名的最大列数，
+ * 单列仍放不下时退回 1 列，由聚焦跑马灯补全集名。
+ */
+private fun adaptiveEpisodeSpan(
+    neededCellWidth: Float,
+    availableWidth: Float,
+    spacing: Float,
+    max: Int,
+): Int {
+    for (columns in max downTo 1) {
+        val cell = (availableWidth - spacing * (columns - 1)) / columns
+        if (cell >= neededCellWidth) return columns
+    }
+    return 1
 }
