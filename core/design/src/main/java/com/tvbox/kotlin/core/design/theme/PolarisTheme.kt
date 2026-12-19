@@ -5,6 +5,8 @@ import android.content.res.Configuration
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
@@ -397,8 +399,18 @@ fun PolarisTheme(
             colorScheme = scheme,
             typography = typography,
             shapes = PolarisShapes,
-            content = content,
-        )
+        ) {
+            CompositionLocalProvider(
+                // 隐藏 Compose 默认的选区手柄（触屏后显示为光标下方的水滴），
+                // 只保留可见光标与选区高亮
+                LocalTextSelectionColors provides TextSelectionColors(
+                    handleColor = Color.Transparent,
+                    backgroundColor = scheme.primary.copy(alpha = 0.30f),
+                ),
+            ) {
+                content()
+            }
+        }
     }
 }
 

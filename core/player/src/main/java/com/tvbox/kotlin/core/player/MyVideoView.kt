@@ -29,6 +29,7 @@ import com.tvbox.kotlin.core.player.effect.anime4k.Anime4kSettings
 import com.tvbox.kotlin.core.player.effect.anime4k.Anime4kStatus
 import com.tvbox.kotlin.core.player.effect.anime4k.EffectCanvas
 import master.flame.danmaku.ui.widget.DanmakuView
+import kotlin.math.roundToInt
 
 /**
  * Media3 直控播放视图。
@@ -94,6 +95,11 @@ class MyVideoView @JvmOverloads constructor(
      * Media3 在 prepare 时构建效果管线，须在每次开始播放前设置，播放中变更不生效。
      */
     var videoEffects: List<Effect> = emptyList()
+        set(value) {
+            field = value
+            // 画面比例依赖 GL 链，直出时同步关闭设置入口
+            PictureScaleAvailability.available = value.isNotEmpty()
+        }
 
     /** 当前媒体视频轨是否为 10bit HDR（轨道变化时更新） */
     private var tenBitHdrTracks = false
@@ -125,8 +131,15 @@ class MyVideoView @JvmOverloads constructor(
     /** 渲染宿主：承载按比例缩放的画面层 */
     private val renderHost: FrameLayout
 
-    /** 比例容器：按缩放模式决定画面实际尺寸 */
+    /** 比例容器：按画面比例模式决定画面实际尺寸 */
     private val ratioLayout: RatioLayout
+
+    /**
+     * 画面比例模式：适应时画面层取片源比例，其余模式铺满宿主，
+     * 由效果链末端完成裁切或拉伸。
+     */
+    var pictureScaleMode: PictureScaleMode = PictureScaleMode.Fit
+        private set
 
     private var surfaceView: SurfaceView? = null
     private var textureView: TextureView? = null
@@ -207,6 +220,9 @@ class MyVideoView @JvmOverloads constructor(
         renderHost.addView(ratioLayout)
         addView(renderHost)
         buildRenderView()
+        PictureScaleSettings.load(context)
+        pictureScaleMode = PictureScaleSettings.current()
+        applyPictureScaleLayout()
     }
 
     //region 内核创建与渲染层装配
@@ -319,7 +335,8 @@ class MyVideoView @JvmOverloads constructor(
     }
 
     /**
-     * 画面层容器：铺满渲染宿主，仅用于向画质增强提供画布尺寸。
+     * 画面层容器：适应模式按片源比例居中，其余模式铺满渲染宿主；
+     * 尺寸同时作为画质增强与画面比例的画布基准。
      */
     private inner class RatioLayout(context: Context) : FrameLayout(context) {
 
@@ -327,6 +344,114 @@ class MyVideoView @JvmOverloads constructor(
             super.onSizeChanged(w, h, oldw, oldh)
             // 向 Anime4K 提供画布尺寸：决定是否需要 2x 放大链
             EffectCanvas.set(w, h)
+        }
+    }
+    //endregion
+
+    //region 画面比例
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        applyPictureScaleLayout()
+        // 非适应模式的输出尺寸在效果链配置阶段固化，窗口变化后需重新下发才能对齐新的画面层
+        if (oldw > 0 && oldh > 0) scheduleEffectsRefresh(force = false)
+    }
+
+    /**
+     * 按当前比例模式排列画面层。
+     *
+     * 适应模式让画面层取片源比例，Media3 末端的等比缩放恰好铺满该区域；
+     * 其余模式铺满宿主，取样区域由链尾效果决定。
+     */
+    private fun applyPictureScaleLayout() {
+        val lp = ratioLayout.layoutParams as? LayoutParams ?: return
+        val videoWidth = PictureScaleSettings.videoWidth()
+        val videoHeight = PictureScaleSettings.videoHeight()
+        val targetRatio = if (pictureScaleMode == PictureScaleMode.Fit && videoWidth > 0 && videoHeight > 0) {
+            videoWidth * PictureScaleSettings.pixelWidthHeightRatio() / videoHeight
+        } else {
+            0f
+        }
+        val targetWidth: Int
+        val targetHeight: Int
+        if (targetRatio > 0f && width > 0 && height > 0) {
+            if (targetRatio >= width.toFloat() / height) {
+                targetWidth = width
+                targetHeight = (width / targetRatio).roundToInt().coerceAtLeast(1)
+            } else {
+                targetHeight = height
+                targetWidth = (height * targetRatio).roundToInt().coerceAtLeast(1)
+            }
+        } else {
+            targetWidth = LayoutParams.MATCH_PARENT
+            targetHeight = LayoutParams.MATCH_PARENT
+        }
+        if (lp.width == targetWidth && lp.height == targetHeight) return
+        lp.width = targetWidth
+        lp.height = targetHeight
+        ratioLayout.layoutParams = lp
+    }
+
+    /**
+     * 切换画面比例：重排画面层后重建效果管线。
+     * 画面比例依赖 GL 链，直出时入口由可用状态控制，不做降级处理。
+     */
+    fun setPictureScaleMode(mode: PictureScaleMode) {
+        if (pictureScaleMode == mode) return
+        pictureScaleMode = mode
+        PictureScaleSettings.set(context, mode)
+        applyPictureScaleLayout()
+        scheduleEffectsRefresh(force = true)
+    }
+
+    private val scaleEffectsRunnable = Runnable { reapplyPictureScale() }
+
+    /**
+     * 重新下发效果链。
+     *
+     * 比例切换必然需要重发，否则旧链会继续按上一个模式裁切或拉伸；
+     * 窗口尺寸变化只有非适应模式需要，适应模式的输出尺寸不依赖画布，
+     * Media3 末端的等比缩放会自适应新的画面层。
+     */
+    private fun scheduleEffectsRefresh(force: Boolean) {
+        if (videoEffects.isEmpty() || exoPlayer == null) return
+        if (playState == PlayerConstants.STATE_IDLE || playState == PlayerConstants.STATE_PREPARING) return
+        if (!force && pictureScaleMode == PictureScaleMode.Fit) return
+        mainHandler.removeCallbacks(scaleEffectsRunnable)
+        mainHandler.postDelayed(scaleEffectsRunnable, SCALE_REBUILD_DELAY)
+    }
+
+    /**
+     * 把重建后的效果链下发给渲染器。
+     *
+     * 效果链输出尺寸在 VideoFrameProcessor 配置阶段确定，比例变化只需重建效果管线，
+     * 不重载媒体源；暂停态补一次微 seek 让当前帧按新比例重绘。
+     */
+    private fun reapplyPictureScale() {
+        val player = exoPlayer ?: return
+        if (videoEffects.isEmpty()) return
+        val effects = Anime4kEffects.build(context)
+        videoEffects = effects
+        if (runCatching { player.setVideoEffects(effects) }.isFailure) return
+        if (!player.isPlaying && player.playbackState == Player.STATE_READY) {
+            runCatching { player.seekTo((player.currentPosition - 1).coerceAtLeast(0)) }
+        }
+    }
+
+    /**
+     * 重建内核：摘链等切换直出的变更无法用效果管线回退，
+     * 只能重建内核实例并恢复到原播放位置。
+     */
+    private fun rebuildPlayer() {
+        val player = exoPlayer ?: return
+        val position = player.currentPosition
+        val wasPlaying = player.playWhenReady
+        player.removeListener(playerListener)
+        player.release()
+        exoPlayer = null
+        startPlayLogic()
+        exoPlayer?.let {
+            if (position > 0) it.seekTo(position)
+            if (!wasPlaying) it.pause()
         }
     }
     //endregion
@@ -401,7 +526,7 @@ class MyVideoView @JvmOverloads constructor(
             videoEffects = emptyList()
             effectsSuppressedByHdr = true
             Anime4kStatus.onHdrSource()
-            this@MyVideoView.post { rebuildForHdrSource() }
+            this@MyVideoView.post { rebuildPlayer() }
         }
 
         override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -410,7 +535,11 @@ class MyVideoView @JvmOverloads constructor(
             }
             // 以兜底后的有效尺寸通知宿主，避免解码器上报 0x0 时标签为空
             val effective = this@MyVideoView.videoSize
-            onVideoSizeChangedListener?.invoke(effective?.getOrNull(0) ?: 0, effective?.getOrNull(1) ?: 0)
+            val width = effective?.getOrNull(0) ?: 0
+            val height = effective?.getOrNull(1) ?: 0
+            PictureScaleSettings.updateVideo(width, height, videoSize.pixelWidthHeightRatio)
+            applyPictureScaleLayout()
+            onVideoSizeChangedListener?.invoke(width, height)
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -449,6 +578,9 @@ class MyVideoView @JvmOverloads constructor(
         tenBitHdrTracks = false
         effectsSuppressedByHdr = false
         Anime4kStatus.resetHdrSource()
+        // 换源到尺寸上报前先回退铺满，避免短暂沿用上一部的画面层比例
+        PictureScaleSettings.updateVideo(0, 0, 1f)
+        applyPictureScaleLayout()
         // 丢弃空值请求头（空头会被部分 CDN 拒绝）
         val filtered = headers
             ?.filter { !it.value.isNullOrBlank() }
@@ -557,25 +689,7 @@ class MyVideoView @JvmOverloads constructor(
             videoEffects = emptyList()
             Anime4kStatus.onHdrSource()
         }
-        post { rebuildForHdrSource() }
-    }
-
-    /**
-     * 摘链后重建内核：已创建的 GL 管线无法在运行中退回直出，
-     * 只能重建内核实例，并恢复到原播放位置与播放状态。
-     */
-    private fun rebuildForHdrSource() {
-        val player = exoPlayer ?: return
-        val position = player.currentPosition
-        val wasPlaying = player.playWhenReady
-        player.removeListener(playerListener)
-        player.release()
-        exoPlayer = null
-        startPlayLogic()
-        exoPlayer?.let {
-            if (position > 0) it.seekTo(position)
-            if (!wasPlaying) it.pause()
-        }
+        post { rebuildPlayer() }
     }
 
     fun pause() {
@@ -734,6 +848,7 @@ class MyVideoView @JvmOverloads constructor(
     /** 释放播放器与弹幕资源，状态复位为 IDLE */
     fun release() {
         stopProgressLoop()
+        mainHandler.removeCallbacks(scaleEffectsRunnable)
         danmuView?.release()
         danmuClockBaseMs = 0L
         danmuClockBaseUptime = 0L
@@ -919,6 +1034,9 @@ class MyVideoView @JvmOverloads constructor(
         private const val PROGRESS_REFRESH_INTERVAL = 300L
         private const val DANMU_SEEK_REPAUSE_DELAY = 80L
         private const val AUDIO_MODE_CHECK_DELAY_MS = 500L
+
+        /** 画面层尺寸变化后重建效果链的防抖延迟 */
+        private const val SCALE_REBUILD_DELAY = 300L
 
         /** 纯音频扩展名：命中即按纯音频模式播放 */
         private val AUDIO_EXTS = setOf(

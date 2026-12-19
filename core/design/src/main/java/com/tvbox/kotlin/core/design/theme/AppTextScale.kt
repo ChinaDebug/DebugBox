@@ -17,7 +17,7 @@ import com.tvbox.kotlin.core.common.util.AppPreferences
 object AppTextScale {
 
     /** 字号档位：下标即持久化值，[SCALE_NAMES] 与之一一对应 */
-    val SCALE_OPTIONS = listOf(0.9f, 1.0f, 1.15f, 1.3f)
+    val SCALE_OPTIONS = listOf(1.04f, 1.18f, 1.32f, 1.46f)
 
     /** 字号档位名称 */
     val SCALE_NAMES = listOf("小", "标准", "大", "特大")

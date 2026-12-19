@@ -701,6 +701,8 @@ private fun PortraitGroupRow(
             .polarisFocus(
                 shape = shape,
                 scale = 1f,
+                // 聚焦底色由本组件自行绘制，关闭统一底色避免双层提亮
+                focusBackground = Color.Transparent,
                 onClick = onClick,
                 onFocusChanged = { focused = it; if (it) onFocus() },
             )
@@ -750,6 +752,8 @@ private fun PortraitChannelRow(
             .polarisFocus(
                 shape = shape,
                 scale = 1f,
+                // 聚焦底色由本组件自行绘制，关闭统一底色避免双层提亮
+                focusBackground = Color.Transparent,
                 onClick = onClick,
                 onFocusChanged = { focused = it; if (it) onFocus() },
             )

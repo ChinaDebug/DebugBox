@@ -1041,9 +1041,8 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
         }
         val currentFlag = info.playFlag ?: ""
         val currentIdx = info.playEpisodeIndex
-        // 克隆避免弹窗内修改原数据
-        val snapshot = info.clone() as VodInfo
-        PlayEpisodeDialog(this, snapshot, currentFlag, currentIdx)
+        // 直接使用播放数据：面板的正倒序、选集必须与详情页及续播共用同一份剧集顺序
+        PlayEpisodeDialog(this, info, currentFlag, currentIdx)
             .setThemeColor(getThemeColor())
             .onEpisodeSelected { flag, episodeIndex ->
                 // 先保存当前集进度（此刻集索引仍是旧集，进度键对应正确）
@@ -1058,6 +1057,9 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
             }
             .onReverse {
                 viewModel.reverseSeries()
+            }
+            .onFlagChanged { flag ->
+                viewModel.selectFlagSilently(flag)
             }
             .show()
     }

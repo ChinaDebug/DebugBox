@@ -1,14 +1,10 @@
 package com.tvbox.kotlin.core.spider
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
 import android.text.TextUtils
 import android.util.Base64
-import androidx.core.content.ContextCompat
 import com.github.catvod.Init
 import com.github.catvod.crawler.JarLoader
 import com.github.catvod.crawler.JsLoader
@@ -208,24 +204,29 @@ class ApiConfig @Inject constructor(
 
     /**
      * 拉取订阅内容：固定 HTTP/1.1 规避部分服务器 h2 首包/流控缺陷；
-     * 非 2xx、空响应或网络异常时换轮换 UA 重试一次，兼容防盗链误判与偶发断连；
+     * 失败时用同一 UA 重试一次，兼容偶发断连；
      * 两次都失败才抛出，交由上层回退本地缓存。
+     *
+     * 订阅链路固定使用 okhttp UA：不少订阅地址只认 okhttp UA，
+     * 换成浏览器 UA 并不会返回 401/403/406，而是被重定向到作者的网页，
+     * 拿到 200 的 HTML 反而会被当成配置写入缓存。
      */
     @Throws(Throwable::class)
     private fun fetchConfigContent(configUrl: String, configKey: String?, apiUrl: String): String {
         var lastError: Throwable? = null
-        for (attempt in 0 until 2) {
-            val ua = if (attempt == 0) USER_AGENT else okHttpHelper.nextUserAgent()
+        repeat(2) {
             try {
                 val request = Request.Builder()
                     .url(configUrl)
-                    .header("User-Agent", ua)
+                    .header("User-Agent", USER_AGENT)
                     .header("Accept", REQUEST_ACCEPT)
                     .build()
                 return okHttpHelper.http11Client().newCall(request).execute().use { response ->
                     if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
                     var result = response.body.string()
                     if (result.isBlank()) throw IOException("empty config response")
+                    // 被重定向到作者网页、防盗链提示页或纯文本错误页时 200 也不是配置，不能当配置解析
+                    if (!looksLikeConfigContent(result)) throw IOException("config response is not a config")
                     result = findResult(result, configKey)
                     if (apiUrl.startsWith("clan")) {
                         result = clanContentFix(clanToAddress(apiUrl), result)

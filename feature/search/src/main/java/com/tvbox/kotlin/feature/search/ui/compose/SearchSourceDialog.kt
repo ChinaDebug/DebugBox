@@ -1,16 +1,15 @@
 package com.tvbox.kotlin.feature.search.ui.compose
 
+import android.content.Context
 import android.widget.Toast
 import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -28,21 +27,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.tvbox.kotlin.core.common.AppConstants
 import com.tvbox.kotlin.core.common.util.AppPreferences
 import com.tvbox.kotlin.core.design.component.PolarisChip
@@ -51,11 +45,10 @@ import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.design.icon.PolarisIcons
 import com.tvbox.kotlin.core.design.window.LocalWindowSize
 import com.tvbox.kotlin.core.design.window.PolarisWindowSize
-import com.tvbox.kotlin.core.design.window.ProvideWindowSize
 import com.tvbox.kotlin.core.spider.ApiConfig
 import com.tvbox.kotlin.core.spider.SearchHelper
 import com.tvbox.kotlin.core.ui.R as uiR
-import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogBars
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisComposeDialog
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisDialogBorder
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
 
@@ -66,40 +59,34 @@ import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
  * - 全选 / 仅首页 / 全不选快捷操作；
  * - 网格勾选参与搜索的站点，勾选即时持久化。
  */
-@Composable
-fun SearchSourceDialog(
-    apiConfig: ApiConfig,
-    searchHelper: SearchHelper,
-    appPreferences: AppPreferences,
-    onDismiss: () -> Unit,
-) {
-    val context = LocalContext.current
-    val sources = remember { apiConfig.getSourceBeanList().filter { it.isSearchable() } }
-    // 竖屏窄屏减少列数（3→2→1）：站点名多为长文本，三列在竖屏会被大面积省略
-    val columns = when (LocalWindowSize.current) {
-        PolarisWindowSize.Compact -> 1
-        else -> 3
-    }
-    // 列表高度按屏幕高度取比例，竖屏小屏不会超出屏幕
-    val listHeight = (LocalConfiguration.current.screenHeightDp * 0.5f)
-        .dp.coerceIn(180.dp, 380.dp)
-    val checked = remember {
-        mutableStateMapOf<String, String>().apply {
-            searchHelper.getSourcesForSearch()?.forEach { (key, value) -> put(key, value) }
-        }
-    }
-    var fastMode by remember {
-        mutableStateOf(appPreferences.getBoolean(AppConstants.FAST_SEARCH_MODE, false))
+class SearchSourceDialog(
+    context: Context,
+    private val apiConfig: ApiConfig,
+    private val searchHelper: SearchHelper,
+    private val appPreferences: AppPreferences,
+    private val onDismiss: () -> Unit,
+) : PolarisComposeDialog(context) {
+
+    private val sources = apiConfig.getSourceBeanList().filter { it.isSearchable() }
+
+    private val checked = mutableStateMapOf<String, String>().apply {
+        searchHelper.getSourcesForSearch()?.forEach { (key, value) -> put(key, value) }
     }
 
-    fun persist() = searchHelper.putCheckedSources(HashMap(checked))
+    private var fastMode by mutableStateOf(
+        appPreferences.getBoolean(AppConstants.FAST_SEARCH_MODE, false)
+    )
 
-    fun setMode(fast: Boolean) {
+    override fun onCancelDismiss() = onDismiss()
+
+    private fun persist() = searchHelper.putCheckedSources(HashMap(checked))
+
+    private fun setMode(fast: Boolean) {
         fastMode = fast
         appPreferences.putSync(AppConstants.FAST_SEARCH_MODE, fast)
     }
 
-    fun selectHome() {
+    private fun selectHome() {
         val home = apiConfig.homeSourceBean
         if (!home.isSearchable()) {
             PolarisToast.makeText(context, uiR.string.search_home_not_searchable, Toast.LENGTH_SHORT).show()
@@ -116,26 +103,21 @@ fun SearchSourceDialog(
         ).show()
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        PolarisDialogBars()
-        // Dialog 是独立窗口，需包一层 ProvideWindowSize 才会继承页面的设计基准
-        ProvideWindowSize {
-        Box(
-            // 根布局铺满整个弹窗窗口，必须自行处理空白点击关闭：
-            // 内容占满全屏时系统的"外部点击"判定失效，只能靠遮罩手势兜底
-            modifier = Modifier
-                .fillMaxSize()
-                .pointerInput(Unit) { detectTapGestures { onDismiss() } }
-                .padding(28.dp),
-            contentAlignment = Alignment.Center,
-        ) {
+    init {
+        setDialogContent {
+            // 竖屏窄屏减少列数（3→2→1）：站点名多为长文本，三列在竖屏会被大面积省略
+            val columns = when (LocalWindowSize.current) {
+                PolarisWindowSize.Compact -> 1
+                else -> 3
+            }
+            // 列表高度按屏幕高度取比例，竖屏小屏不会超出屏幕
+            val listHeight = (LocalConfiguration.current.screenHeightDp * 0.5f)
+                .dp.coerceIn(180.dp, 380.dp)
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = Color.Transparent,
                 modifier = Modifier
+                    .padding(28.dp)
                     .polarisGlass(
                         shape = RoundedCornerShape(18.dp),
                         alpha = 0.05f,
@@ -234,7 +216,6 @@ fun SearchSourceDialog(
                     }
                 }
             }
-        }
         }
     }
 }

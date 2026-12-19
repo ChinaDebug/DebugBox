@@ -5,9 +5,7 @@ import android.os.Build
 import android.widget.Toast
 import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,10 +20,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,6 +39,9 @@ import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogButton
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogCard
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogTitle
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
+import com.tvbox.kotlin.core.ui.input.polarisTextFieldBorder
+import com.tvbox.kotlin.core.ui.input.rememberPolarisEditableText
+import com.tvbox.kotlin.core.ui.input.rememberPolarisTextFieldEditing
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -89,23 +90,32 @@ class CastDialog(
                 )
                 if (editingName.value) {
                     Spacer(Modifier.height(polarisVs(12)))
+                    // 展开即为编辑场景：自动进入编辑态并弹输入法，返回键先收起输入法
+                    val editor = rememberPolarisTextFieldEditing(autoEditing = true)
+                    // 进入编辑时光标统一落在文本末尾，避免改名时先跑到开头
+                    val field = rememberPolarisEditableText(
+                        editor = editor,
+                        text = nameInput.value,
+                        onTextChange = { nameInput.value = it },
+                    )
+                    val inputShape = RoundedCornerShape(10.dp)
                     BasicTextField(
-                        value = nameInput.value,
-                        onValueChange = { nameInput.value = it },
+                        value = field.value,
+                        onValueChange = field::onValueChange,
                         singleLine = true,
+                        readOnly = editor.readOnly,
                         textStyle = MaterialTheme.typography.bodyMedium.copy(
                             color = MaterialTheme.colorScheme.onSurface,
                         ),
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .focusRequester(nameFocus)
-                            .background(
-                                MaterialTheme.colorScheme.surfaceVariant,
-                                RoundedCornerShape(10.dp),
-                            )
+                            .then(editor.inputModifier(focusRequester = nameFocus))
+                            .background(MaterialTheme.colorScheme.surfaceVariant, inputShape)
+                            .polarisTextFieldBorder(editor, inputShape, idleColor = Color.Transparent)
                             .padding(horizontal = polarisVs(14), vertical = polarisVs(12)),
                     )
+                    // 展开后把焦点交给输入框，autoEditing 随之进入编辑并弹输入法
                     LaunchedEffect(Unit) { runCatching { nameFocus.requestFocus() } }
                     Spacer(Modifier.height(polarisVs(12)))
                     PolarisDialogActions {

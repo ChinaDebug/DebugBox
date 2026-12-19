@@ -275,6 +275,12 @@
     <string name="quality_soft_decode_tip">当前为软解，画质增强需硬解；请在 播放 → 解码模式 切换为硬解后重播</string>
     <string name="quality_hdr_source_tip">当前为 10bit HDR 片源，画面调整已关闭；可在「10bit HDR」分组中允许使用</string>
     <string name="quality_group_enhance">画质增强</string>
+    <string name="picture_scale_group">画面比例</string>
+    <string name="picture_scale_fit">适应</string>
+    <string name="picture_scale_crop">填充</string>
+    <string name="picture_scale_stretch">拉伸</string>
+    <string name="picture_scale_original">原始</string>
+    <string name="picture_scale_unavailable">直出模式不支持画面比例</string>
     <string name="quality_group_hdr">10bit HDR</string>
     <string name="quality_hdr_allow">允许 10bit HDR 使用画面调整</string>
     <string name="quality_hdr_allow_desc">设备性能富余时可自行开启</string>

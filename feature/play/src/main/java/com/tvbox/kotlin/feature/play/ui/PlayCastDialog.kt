@@ -2,11 +2,9 @@ package com.tvbox.kotlin.feature.play.ui
 
 import android.content.Context
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -141,7 +140,13 @@ private fun CastDeviceRow(device: CastDevice, onClick: () -> Unit) {
                 shape,
             )
             .onFocusChanged { focused = it.isFocused }
-            .polarisFocus(shape = shape, scale = 1.0f, onClick = onClick)
+            .polarisFocus(
+                shape = shape,
+                scale = 1.0f,
+                // 聚焦底色由本组件自行绘制，关闭统一底色避免双层提亮
+                focusBackground = Color.Transparent,
+                onClick = onClick,
+            )
             .padding(horizontal = polarisVs(15), vertical = polarisVs(10)),
         verticalArrangement = Arrangement.Center,
     ) {

@@ -49,7 +49,7 @@ class PlayerHelper @Inject constructor(
      * @param videoView 目标视图（应用渲染类型与画面缩放）
      * @param playerCfg 播放器配置 JSON，包含 pl/sc 字段；为 null 时完全使用偏好
      * @param forcePlayerType 强制播放器类型，>=0 时覆盖配置
-     * @param enableAnime4k 是否允许画面增强（直播源传 false：分辨率频繁变化，GL 链重建代价高）
+     * @param enableAnime4k 是否装配 GL 常驻链（直播与点播一致，画面比例依赖该链）
      */
     @JvmOverloads
     fun updateCfg(

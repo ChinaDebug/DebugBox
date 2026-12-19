@@ -52,8 +52,11 @@ import com.tvbox.kotlin.core.common.util.AppPreferences
 import com.tvbox.kotlin.core.design.component.PolarisThinSlider
 import com.tvbox.kotlin.core.design.component.polarisGlass
 import com.tvbox.kotlin.core.design.focus.polarisFocus
-import com.tvbox.kotlin.core.player.PlayerConstants
+import com.tvbox.kotlin.core.design.theme.AppTextScale
 import com.tvbox.kotlin.core.player.PlayerHelper
+import com.tvbox.kotlin.core.player.PictureScaleAvailability
+import com.tvbox.kotlin.core.player.PictureScaleMode
+import com.tvbox.kotlin.core.player.PictureScaleSettings
 import com.tvbox.kotlin.core.player.effect.anime4k.Anime4kEffects
 import com.tvbox.kotlin.core.player.effect.anime4k.Anime4kSettings
 import com.tvbox.kotlin.core.player.effect.anime4k.Anime4kStatus
@@ -62,7 +65,6 @@ import com.tvbox.kotlin.core.player.effect.anime4k.PicturePreset
 import com.tvbox.kotlin.core.ui.R as uiR
 import com.tvbox.kotlin.core.ui.dialog.SelectDialog
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisComposeDialog
-import com.tvbox.kotlin.core.ui.dialog.compose.polarisDialogBorder
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisGlassSurfaceColor
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
 import com.tvbox.kotlin.core.ui.setting.PlaybackSettings
@@ -118,6 +120,7 @@ class PlayerSettingsPanelDialog(
 
     // ---------------- 画面状态 ----------------
     private var currentPreset by mutableStateOf(Anime4kSettings.currentPreset(context))
+    private var scaleMode by mutableStateOf(PictureScaleSettings.current())
     private var anime4kEnabled by mutableStateOf(Anime4kSettings.isEnabledPref(context))
     private var deblur by mutableStateOf(Anime4kSettings.isDeblurPref(context))
     private var tier by mutableStateOf(Anime4kTier.current(context))
@@ -215,9 +218,11 @@ class PlayerSettingsPanelDialog(
                     }
                     Spacer(Modifier.height(polarisVs(8)))
                     Row(Modifier.fillMaxWidth().weight(1f)) {
-                        // 分类栏
+                        // 分类栏随字号档位加宽：分类名（如「画面设置」）在放大档位下不被挤压换行
                         Column(
-                            modifier = Modifier.width(polarisVs(150)).fillMaxHeight(),
+                            modifier = Modifier
+                                .width(polarisVs(150) * AppTextScale.scale)
+                                .fillMaxHeight(),
                             verticalArrangement = Arrangement.spacedBy(polarisVs(6)),
                         ) {
                             categories.forEachIndexed { index, labelRes ->
@@ -274,6 +279,8 @@ class PlayerSettingsPanelDialog(
                 .polarisFocus(
                     shape = shape,
                     scale = 1f,
+                    // 聚焦底色由本组件自行绘制，关闭统一底色避免双层提亮
+                    focusBackground = Color.Transparent,
                     onFocusChanged = { if (it) onSelect() },
                     onClick = onSelect,
                 )
@@ -413,8 +420,39 @@ class PlayerSettingsPanelDialog(
         val enhanceDim = if (anime4kEnabled && !unavailable) 1f else SOFT_DECODE_ALPHA
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(polarisVs(8)),
+            verticalArrangement = Arrangement.spacedBy(polarisVs(5)),
         ) {
+            // 直出（10bit HDR 摘链、软解直写）没有 GL 链，按钮保留但置灰，点击提示原因
+            item {
+                GroupCard(stringResource(uiR.string.picture_scale_group)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(polarisVs(30)),
+                        horizontalArrangement = Arrangement.spacedBy(polarisVs(5)),
+                    ) {
+                        PictureScaleMode.entries.forEach { item ->
+                            OptionButton(
+                                text = stringResource(scaleLabel(item)),
+                                selected = scaleMode == item,
+                                dimmed = !PictureScaleAvailability.available,
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                onClick = {
+                                    if (!PictureScaleAvailability.available) {
+                                        PolarisToast.makeText(
+                                            context,
+                                            uiR.string.picture_scale_unavailable,
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                        return@OptionButton
+                                    }
+                                    if (scaleMode == item) return@OptionButton
+                                    scaleMode = item
+                                    host.videoView.setPictureScaleMode(item)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
             item {
                 GroupCard(stringResource(uiR.string.player_preset)) {
                     // 自定义与预设同网格排布：单独成行会出现宽度、高度都不一致的按钮
@@ -422,7 +460,7 @@ class PlayerSettingsPanelDialog(
                         PicturePreset.Custom
                     presets.chunked(PRESET_COLUMNS).forEach { row ->
                         Row(
-                            modifier = Modifier.fillMaxWidth().height(polarisVs(40)),
+                            modifier = Modifier.fillMaxWidth().height(polarisVs(30)),
                             horizontalArrangement = Arrangement.spacedBy(polarisVs(5)),
                         ) {
                             row.forEach { preset ->
@@ -460,7 +498,7 @@ class PlayerSettingsPanelDialog(
                         value = stringResource(
                             if (anime4kEnabled) uiR.string.state_on else uiR.string.state_off
                         ),
-                        rowHeight = polarisVs(38),
+                        rowHeight = polarisVs(32),
                         modifier = Modifier.alpha(dim),
                         onClick = {
                             if (blockedByPicture()) return@SettingRow
@@ -479,7 +517,7 @@ class PlayerSettingsPanelDialog(
                     // 档位与去模糊属于增强链的细分设置，收进增强分组内部
                     GroupCard(stringResource(uiR.string.player_tier), nested = true) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().height(polarisVs(32)),
+                            modifier = Modifier.fillMaxWidth().height(polarisVs(28)),
                             horizontalArrangement = Arrangement.spacedBy(polarisVs(4)),
                         ) {
                             Anime4kTier.entries.forEach { item ->
@@ -510,7 +548,7 @@ class PlayerSettingsPanelDialog(
                             value = stringResource(
                                 if (deblur) uiR.string.state_on else uiR.string.state_off
                             ),
-                            rowHeight = polarisVs(38),
+                            rowHeight = polarisVs(32),
                             modifier = Modifier.alpha(enhanceDim),
                             onClick = {
                                 if (blockedByPicture()) return@SettingRow
@@ -559,6 +597,13 @@ class PlayerSettingsPanelDialog(
                 )
             }
         }
+    }
+
+    private fun scaleLabel(mode: PictureScaleMode): Int = when (mode) {
+        PictureScaleMode.Fit -> uiR.string.picture_scale_fit
+        PictureScaleMode.Crop -> uiR.string.picture_scale_crop
+        PictureScaleMode.Stretch -> uiR.string.picture_scale_stretch
+        PictureScaleMode.Original -> uiR.string.picture_scale_original
     }
 
     /** 软解与 HDR 片源均不经过效果链，画面处理不可用 */
@@ -771,9 +816,9 @@ class PlayerSettingsPanelDialog(
                 .clip(shape)
                 .padding(
                     horizontal = polarisVs(if (nested) 10 else 12),
-                    vertical = polarisVs(if (nested) 8 else 10),
+                    vertical = polarisVs(if (nested) 6 else 8),
                 ),
-            verticalArrangement = Arrangement.spacedBy(polarisVs(if (nested) 6 else 8)),
+            verticalArrangement = Arrangement.spacedBy(polarisVs(if (nested) 4 else 5)),
         ) {
             Text(
                 text = title,
@@ -799,11 +844,17 @@ class PlayerSettingsPanelDialog(
         Row(
             modifier = modifier
                 .fillMaxWidth()
-                .height(polarisVs(38))
+                .height(polarisVs(32))
                 .clip(shape)
                 .background(background, shape)
                 .onFocusChanged { focused = it.isFocused }
-                .polarisFocus(shape = shape, scale = 1f, onClick = onClick)
+                .polarisFocus(
+                    shape = shape,
+                    scale = 1f,
+                    // 聚焦底色由本组件自行绘制，关闭统一底色避免双层提亮
+                    focusBackground = Color.Transparent,
+                    onClick = onClick,
+                )
                 .padding(horizontal = polarisVs(20)),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -861,7 +912,13 @@ class PlayerSettingsPanelDialog(
                 .clip(shape)
                 .background(background, shape)
                 .onFocusChanged { focused = it.isFocused }
-                .polarisFocus(shape = shape, scale = 1f, onClick = onClick)
+                .polarisFocus(
+                    shape = shape,
+                    scale = 1f,
+                    // 聚焦底色由本组件自行绘制，关闭统一底色避免双层提亮
+                    focusBackground = Color.Transparent,
+                    onClick = onClick,
+                )
                 .padding(horizontal = polarisVs(20)),
             contentAlignment = Alignment.CenterStart,
         ) {
@@ -892,25 +949,37 @@ class PlayerSettingsPanelDialog(
         text: String,
         selected: Boolean,
         modifier: Modifier = Modifier,
+        dimmed: Boolean = false,
         onClick: () -> Unit,
     ) {
         val shape = RoundedCornerShape(8.dp)
         var focused by remember { mutableStateOf(false) }
         // 选中态只换背景，聚焦时主题色更浓 + 单层白描边，避免红框与白框叠加
-        val background = rowBackground(focused, selected)
+        val background = if (dimmed) {
+            rowBackground(false, false).copy(alpha = 0.4f)
+        } else {
+            rowBackground(focused, selected)
+        }
         Box(
             modifier = modifier
                 .clip(shape)
                 .background(background, shape)
                 .onFocusChanged { focused = it.isFocused }
-                .polarisFocus(shape = shape, scale = 1f, onClick = onClick),
+                .polarisFocus(
+                    shape = shape,
+                    scale = 1f,
+                    // 聚焦底色由本组件自行绘制，关闭统一底色避免双层提亮
+                    focusBackground = Color.Transparent,
+                    onClick = onClick,
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = text,
                 style = MaterialTheme.typography.bodySmall,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (selected) MaterialTheme.colorScheme.primary
+                fontWeight = if (selected && !dimmed) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (dimmed) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
+                else if (selected) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
             )

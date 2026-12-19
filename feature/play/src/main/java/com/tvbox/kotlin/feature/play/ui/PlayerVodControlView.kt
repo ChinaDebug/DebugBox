@@ -37,14 +37,16 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -69,7 +71,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -88,12 +92,12 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -564,6 +568,7 @@ class PlayerVodControlView @JvmOverloads constructor(
     fun setPlayState(playState: Int) {
         curPlayState = playState
         playStateUi = playState
+        hidePauseBarOnRestart(playState)
         when (playState) {
             PlayerConstants.STATE_PAUSED -> {
                 resetStall()
@@ -586,6 +591,7 @@ class PlayerVodControlView @JvmOverloads constructor(
     fun onPlayStateChanged(playState: Int) {
         curPlayState = playState
         playStateUi = playState
+        hidePauseBarOnRestart(playState)
         when (playState) {
             PlayerConstants.STATE_IDLE -> {
                 skipStartApplied = false
@@ -980,6 +986,20 @@ class PlayerVodControlView @JvmOverloads constructor(
     /** 显示暂停条 */
     private fun showPauseBarInternal() {
         pauseBarVisible = true
+    }
+
+    /**
+     * 重新准备/停止/出错/播完代表重新起播（换集或换源），隐藏暂停条；
+     * 单纯缓冲不隐藏，避免暂停期间缓冲导致暂停条消失。
+     */
+    private fun hidePauseBarOnRestart(playState: Int) {
+        if (playState == PlayerConstants.STATE_PREPARING ||
+            playState == PlayerConstants.STATE_IDLE ||
+            playState == PlayerConstants.STATE_ERROR ||
+            playState == PlayerConstants.STATE_PLAYBACK_COMPLETED
+        ) {
+            pauseBarVisible = false
+        }
     }
 
     // ------------------------------------------------------------------
@@ -1425,12 +1445,21 @@ class PlayerVodControlView @JvmOverloads constructor(
      * 控制层已参与 [ProvideWindowSize] 的密度折算，不能再按物理宽度手算毫米，
      * 否则同一尺寸会被缩放两次（图标、字号反而变小）。
      */
+    /** 控制层局部缩放：预览窗内按窗口宽度比例缩小，全屏为 1 */
+    private val LocalControlUiScale = compositionLocalOf { 1f }
+
     @Composable
-    private fun vs(id: Int): Dp = polarisVs(readMm(id))
+    private fun vs(id: Int): Dp = polarisVs(readMm(id)) * LocalControlUiScale.current
 
     /** 字号同样按设计基准换算，保证与 XML 的 ts_xxx 观感一致 */
     @Composable
-    private fun ts(id: Int): TextUnit = polarisVs(readMm(id)).value.coerceAtLeast(9f).sp
+    private fun ts(id: Int): TextUnit =
+        (polarisVs(readMm(id)).value * LocalControlUiScale.current)
+            .coerceAtLeast(9f * LocalControlUiScale.current).sp
+
+    /** 固定 dp 也跟随控制层缩放，保证预览窗与全屏样式等比一致 */
+    @Composable
+    private fun sc(value: Float): Dp = value.dp * LocalControlUiScale.current
 
     /** 读取 vs_xx / ts_xx 资源里的虚拟毫米值 */
     private fun readMm(id: Int): Int {
@@ -1448,82 +1477,98 @@ class PlayerVodControlView @JvmOverloads constructor(
         val miniTopVisible = isMiniTopVisible()
         val screenDisplayOn = screenNetSpeed || screenSeekTime || screenSysTime || screenBattery
 
-        Box(Modifier.fillMaxSize()) {
-            // 手势层放在最底层：空白区域触摸由它处理，按钮等控件在上层优先消费
-            GestureLayer(Modifier.fillMaxSize())
-
-            AnimatedVisibility(
-                visible = barsVisible,
-                enter = fadeIn(tween(250)) + slideInVertically(tween(250)) { -it / 2 },
-                exit = fadeOut(tween(250)) + slideOutVertically(tween(250)) { -it / 2 },
-                modifier = Modifier.align(Alignment.TopCenter)
-            ) {
-                TopBar()
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            // 预览窗远小于全屏画布，控件按窗口宽度比例同步缩小；
+            // 缩放下限保证预览窗内字号与暂停条仍然清晰可读
+            val windowWidthDp = with(LocalDensity.current) {
+                LocalWindowInfo.current.containerSize.width.toDp().value
             }
+            val uiScale = if (previewModeState && windowWidthDp > 0f) {
+                (maxWidth.value / windowWidthDp).coerceIn(0.72f, 1f)
+            } else {
+                1f
+            }
+            CompositionLocalProvider(LocalControlUiScale provides uiScale) {
+                Box(Modifier.fillMaxSize()) {
+                    // 预览窗只有画面与信息层：控制栏、手势、锁屏属于全屏操作
+                    if (!previewModeState) GestureLayer(Modifier.fillMaxSize())
 
-            // 屏显/迷你顶栏位于顶部栏之上，避免被标题渐变背景遮挡；
-            // 缓冲时在屏显下方追加转圈与实时网速，网速只在其中一处出现
-            Column(
-                modifier = Modifier.align(Alignment.TopEnd),
-                horizontalAlignment = Alignment.End,
-            ) {
-                if (screenDisplayOn) ScreenDisplayPill(Modifier)
-                if (miniTopVisible) {
-                    MiniTopBar(
-                        Modifier,
-                        if (screenDisplayOn) vs(CoreUiR.dimen.vs_5) else vs(CoreUiR.dimen.vs_20)
-                    )
+                    AnimatedVisibility(
+                        visible = barsVisible && !previewModeState,
+                        enter = fadeIn(tween(250)) + slideInVertically(tween(250)) { -it / 2 },
+                        exit = fadeOut(tween(250)) + slideOutVertically(tween(250)) { -it / 2 },
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    ) {
+                        TopBar()
+                    }
+
+                    // 屏显/迷你顶栏位于顶部栏之上，避免被标题渐变背景遮挡；
+                    // 缓冲时在屏显下方追加转圈与实时网速，网速只在其中一处出现
+                    Column(
+                        modifier = Modifier.align(Alignment.TopEnd),
+                        horizontalAlignment = Alignment.End,
+                    ) {
+                        if (screenDisplayOn) ScreenDisplayPill(Modifier)
+                        if (miniTopVisible) {
+                            MiniTopBar(
+                                Modifier,
+                                if (screenDisplayOn) vs(CoreUiR.dimen.vs_5) else vs(CoreUiR.dimen.vs_20)
+                            )
+                        }
+                    }
+
+                    // 暂停条由播放状态驱动显隐：换集/停止时状态层已清除，
+                    // 缓冲期间保持显示，不与网速转圈互斥
+                    if (pauseBarVisible) {
+                        PauseBar(Modifier.align(Alignment.TopEnd))
+                    }
+                    if (seekOverlayVisible) {
+                        SeekOverlay(Modifier.align(Alignment.TopEnd))
+                    }
+
+                    if (lockBtnVisible && !previewModeState) {
+                        LockButton(Modifier.align(Alignment.CenterStart))
+                    }
+
+                    if (slideType != SLIDE_NONE && !previewModeState) {
+                        SlideOverlay()
+                    }
+                    if (longPressTipVisible && !previewModeState) {
+                        LongPressTip(Modifier.align(Alignment.TopCenter))
+                    }
+
+                    // 字幕层位于控制浮层之上、底部控制栏之下
+                    SubtitleLayer(Modifier.fillMaxSize())
+
+                    AnimatedVisibility(
+                        visible = barsVisible && !previewModeState,
+                        enter = fadeIn(tween(250)) + slideInVertically(tween(250)) { it / 2 },
+                        exit = fadeOut(tween(250)) + slideOutVertically(tween(250)) { it / 2 },
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    ) {
+                        BottomBar()
+                    }
                 }
-            }
 
-            if (pauseBarVisible) {
-                PauseBar(Modifier.align(Alignment.TopEnd))
-            }
-            if (seekOverlayVisible) {
-                SeekOverlay(Modifier.align(Alignment.TopEnd))
-            }
-
-            if (lockBtnVisible) {
-                LockButton(Modifier.align(Alignment.CenterStart))
-            }
-
-            if (slideType != SLIDE_NONE) {
-                SlideOverlay()
-            }
-            if (longPressTipVisible) {
-                LongPressTip(Modifier.align(Alignment.TopCenter))
-            }
-
-            // 字幕层位于控制浮层之上、底部控制栏之下
-            SubtitleLayer(Modifier.fillMaxSize())
-
-            AnimatedVisibility(
-                visible = barsVisible,
-                enter = fadeIn(tween(250)) + slideInVertically(tween(250)) { it / 2 },
-                exit = fadeOut(tween(250)) + slideOutVertically(tween(250)) { it / 2 },
-                modifier = Modifier.align(Alignment.BottomCenter)
-            ) {
-                BottomBar()
-            }
-        }
-
-        // 控制栏显示后设置初始焦点：UP 键唤出聚焦片头按钮，其余聚焦暂停按钮
-        LaunchedEffect(barsVisible, focusNonce) {
-            if (!barsVisible) return@LaunchedEffect
-            val target = if (isKeyUp) FOCUS_SKIP_START else focusTarget
-            isKeyUp = false
-            // 入场动画/宿主焦点建立存在时序差，FocusRequester 未挂载时 requestFocus 会抛异常，
-            // 逐帧重试直到成功，避免控制栏出现后没有任何可聚焦按钮导致遥控失效。
-            repeat(20) {
-                delay(40)
-                val requester = when {
-                    target == FOCUS_SKIP_START && !portraitBottomUi -> skipStartFocus
-                    target == FOCUS_SKIP_END && !portraitBottomUi -> skipEndFocus
-                    !portraitBottomUi -> playPauseFocus
-                    else -> speedFocus
-                }
-                if (runCatching { requester.requestFocus() }.isSuccess) {
-                    return@LaunchedEffect
+                // 控制栏显示后设置初始焦点：UP 键唤出聚焦片头按钮，其余聚焦暂停按钮
+                LaunchedEffect(barsVisible, focusNonce) {
+                    if (!barsVisible || previewModeState) return@LaunchedEffect
+                    val target = if (isKeyUp) FOCUS_SKIP_START else focusTarget
+                    isKeyUp = false
+                    // 入场动画/宿主焦点建立存在时序差，FocusRequester 未挂载时 requestFocus 会抛异常，
+                    // 逐帧重试直到成功，避免控制栏出现后没有任何可聚焦按钮导致遥控失效。
+                    repeat(20) {
+                        delay(40)
+                        val requester = when {
+                            target == FOCUS_SKIP_START && !portraitBottomUi -> skipStartFocus
+                            target == FOCUS_SKIP_END && !portraitBottomUi -> skipEndFocus
+                            !portraitBottomUi -> playPauseFocus
+                            else -> speedFocus
+                        }
+                        if (runCatching { requester.requestFocus() }.isSuccess) {
+                            return@LaunchedEffect
+                        }
+                    }
                 }
             }
         }
@@ -1700,12 +1745,12 @@ class PlayerVodControlView @JvmOverloads constructor(
         }
     }
 
-    /** 缓冲/准备中且控制栏隐藏时显示迷你顶栏（网速 + 转圈），预览窗与投屏模式不显示 */
+    /** 缓冲/准备中且控制栏隐藏时显示迷你顶栏（网速 + 转圈），投屏模式不显示 */
     private fun isMiniTopVisible(): Boolean {
         val spinning = stalling ||
             playStateUi == PlayerConstants.STATE_BUFFERING ||
             playStateUi == PlayerConstants.STATE_PREPARING
-        return spinning && !previewModeState && !castModeUi && !barsVisible &&
+        return spinning && !castModeUi && !barsVisible &&
             playStateUi != PlayerConstants.STATE_PAUSED
     }
 
@@ -1739,7 +1784,7 @@ class PlayerVodControlView @JvmOverloads constructor(
             CircularProgressIndicator(
                 modifier = Modifier.size(vs(CoreUiR.dimen.vs_30)),
                 color = Color.White,
-                strokeWidth = 2.dp
+                strokeWidth = sc(2f)
             )
         }
     }
@@ -1814,7 +1859,7 @@ class PlayerVodControlView @JvmOverloads constructor(
         Box(
             Modifier
                 .padding(horizontal = vs(CoreUiR.dimen.vs_10))
-                .width(1.dp)
+                .width(sc(1f))
                 .height(vs(CoreUiR.dimen.vs_14))
                 .background(Color(0x40FFFFFF))
         )
@@ -1835,7 +1880,8 @@ class PlayerVodControlView @JvmOverloads constructor(
             }
         }
         Canvas(
-            Modifier.size(26.dp, 13.dp)
+            // 文本行高中心与字体视觉中心存在偏差，电池再上移一点与文字基线对齐
+            Modifier.size(sc(32f), sc(16f)).offset(y = sc(-1.5f))
         ) {
             val w = size.width
             val h = size.height
@@ -1926,34 +1972,37 @@ class PlayerVodControlView @JvmOverloads constructor(
         Row(
             modifier
                 .safeHorizontalPadding(vs(CoreUiR.dimen.vs_35))
-                .padding(top = vs(CoreUiR.dimen.vs_80))
-                .height(vs(CoreUiR.dimen.vs_70))
-                .background(Color(0x99000000), RoundedCornerShape(10.dp))
+                .padding(top = vs(CoreUiR.dimen.vs_70))
+                .heightIn(min = vs(CoreUiR.dimen.vs_60))
+                .background(Color(0x99000000), RoundedCornerShape(sc(8f)))
                 .padding(
-                    start = vs(CoreUiR.dimen.vs_30),
-                    end = vs(CoreUiR.dimen.vs_10),
-                    top = vs(CoreUiR.dimen.vs_10),
-                    bottom = vs(CoreUiR.dimen.vs_10)
+                    start = vs(CoreUiR.dimen.vs_20),
+                    end = vs(CoreUiR.dimen.vs_8),
+                    top = vs(CoreUiR.dimen.vs_6),
+                    bottom = vs(CoreUiR.dimen.vs_6)
                 ),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            // 最小列宽而非固定列宽：字号档位放大后时间文本按内容撑开，避免被裁掉末尾
+            Column(
+                modifier = Modifier.widthIn(min = vs(CoreUiR.dimen.vs_160) * AppTextScale.scale),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 Text(
                     pauseProgressText,
                     color = Color.White,
-                    fontSize = ts(CoreUiR.dimen.ts_22),
-                    fontWeight = FontWeight.Bold
+                    fontSize = ts(CoreUiR.dimen.ts_20),
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false
                 )
-                Spacer(Modifier.height(4.dp))
-                ThinProgress(
-                    percent = pausePercent,
-                    modifier = Modifier.width(vs(CoreUiR.dimen.vs_200))
-                )
+                Spacer(Modifier.height(sc(2f)))
+                ThinProgress(percent = pausePercent, modifier = Modifier.fillMaxWidth())
             }
-            Spacer(Modifier.width(vs(CoreUiR.dimen.vs_15)))
+            Spacer(Modifier.width(vs(CoreUiR.dimen.vs_10)))
             ControlIconButton(
                 iconRes = if (isPlaying) CoreUiR.drawable.v_pause else CoreUiR.drawable.v_play,
-                size = vs(CoreUiR.dimen.vs_50),
+                size = vs(CoreUiR.dimen.vs_45),
                 onClick = { if (!lockedUi) listener?.onPlayPause() }
             )
         }
@@ -1964,35 +2013,41 @@ class PlayerVodControlView @JvmOverloads constructor(
         Row(
             modifier
                 .safeHorizontalPadding(vs(CoreUiR.dimen.vs_35))
-                .padding(top = vs(CoreUiR.dimen.vs_80))
-                .height(vs(CoreUiR.dimen.vs_70))
-                .background(Color(0x99000000), RoundedCornerShape(10.dp))
+                .padding(top = vs(CoreUiR.dimen.vs_70))
+                .heightIn(min = vs(CoreUiR.dimen.vs_60))
+                .background(Color(0x99000000), RoundedCornerShape(sc(8f)))
                 .padding(
-                    start = vs(CoreUiR.dimen.vs_30),
-                    end = vs(CoreUiR.dimen.vs_15),
-                    top = vs(CoreUiR.dimen.vs_10),
-                    bottom = vs(CoreUiR.dimen.vs_10)
+                    start = vs(CoreUiR.dimen.vs_20),
+                    end = vs(CoreUiR.dimen.vs_10),
+                    top = vs(CoreUiR.dimen.vs_6),
+                    bottom = vs(CoreUiR.dimen.vs_6)
                 ),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            // 最小列宽而非固定列宽：字号档位放大后时间文本按内容撑开，避免被裁掉末尾
+            Column(
+                modifier = Modifier.widthIn(min = vs(CoreUiR.dimen.vs_160) * AppTextScale.scale),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 Text(
                     seekOverlayText,
                     color = Color.White,
-                    fontSize = ts(CoreUiR.dimen.ts_22),
-                    fontWeight = FontWeight.Bold
+                    fontSize = ts(CoreUiR.dimen.ts_20),
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false
                 )
-                Spacer(Modifier.height(4.dp))
-                ThinProgress(percent = pausePercent, modifier = Modifier.width(vs(CoreUiR.dimen.vs_200)))
+                Spacer(Modifier.height(sc(2f)))
+                ThinProgress(percent = pausePercent, modifier = Modifier.fillMaxWidth())
             }
-            Spacer(Modifier.width(vs(CoreUiR.dimen.vs_15)))
+            Spacer(Modifier.width(vs(CoreUiR.dimen.vs_10)))
             Icon(
                 painter = painterResource(
                     if (seekOverlayForward) CoreUiR.drawable.play_ffwd else CoreUiR.drawable.play_rewind
                 ),
                 contentDescription = null,
                 tint = Color.White,
-                modifier = Modifier.size(vs(CoreUiR.dimen.vs_50))
+                modifier = Modifier.size(vs(CoreUiR.dimen.vs_45))
             )
         }
     }
@@ -2000,16 +2055,18 @@ class PlayerVodControlView @JvmOverloads constructor(
     @Composable
     private fun ThinProgress(percent: Int, modifier: Modifier) {
         val accent = MaterialTheme.colorScheme.primary
+        // 缩到预览窗后仍保证至少 2dp 可见
+        val barHeight = sc(3f).value.coerceAtLeast(2f).dp
         Box(
             modifier
-                .height(3.dp)
-                .background(Color(0x66FFFFFF), RoundedCornerShape(2.dp))
+                .height(barHeight)
+                .background(Color(0x66FFFFFF), RoundedCornerShape(sc(2f)))
         ) {
             Box(
                 Modifier
                     .fillMaxWidth((percent.coerceIn(0, 100)) / 100f)
-                    .height(3.dp)
-                    .background(accent, RoundedCornerShape(2.dp))
+                    .height(barHeight)
+                    .background(accent, RoundedCornerShape(sc(2f)))
             )
         }
     }
@@ -2308,6 +2365,8 @@ class PlayerVodControlView @JvmOverloads constructor(
                         size = vs(CoreUiR.dimen.vs_40),
                         iconSize = vs(CoreUiR.dimen.vs_25),
                         onClick = {
+                            // 重播属于重新起播，暂停条需同步清除
+                            pauseBarVisible = false
                             listener?.onRetryClick()
                             hideBottom()
                         }

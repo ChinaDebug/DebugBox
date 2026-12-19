@@ -14,12 +14,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -49,6 +51,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tvbox.kotlin.core.common.bean.VodInfo
+import com.tvbox.kotlin.core.common.bean.episodeGroupSize
 import com.tvbox.kotlin.core.design.component.PolarisChip
 import com.tvbox.kotlin.core.design.component.polarisGlass
 import com.tvbox.kotlin.core.design.focus.polarisFocus
@@ -57,7 +60,7 @@ import com.tvbox.kotlin.core.ui.dialog.compose.PolarisComposeDialog
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogInitialFocus
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisGlassSurfaceColor
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
-import java.util.Collections
+import kotlinx.coroutines.delay
 
 /**
  * 选集面板（Compose 版）：从控制栏快捷入口唤出，贴在播放画面右侧，不带片名标题。
@@ -74,14 +77,15 @@ class PlayEpisodeDialog(
 
     private var episodeSelectedListener: ((flag: String, episodeIndex: Int) -> Unit)? = null
     private var reverseListener: (() -> Unit)? = null
+    private var flagChangedListener: ((flag: String) -> Unit)? = null
     private var themeColor: Int = AndroidColor.WHITE
 
     private var displayFlag by mutableStateOf(currentFlag ?: "")
     private val displaySeries = mutableStateListOf<VodInfo.VodSeries>()
     private val indexMapping = mutableStateListOf<Int>()
     private var selectedEpisodeIndex by mutableIntStateOf(currentEpisodeIndex)
-    /** 当前是否倒序展示，切线路后仍保持 */
-    private var sortReversed by mutableStateOf(false)
+    /** 当前是否倒序展示：与播放数据共用同一排序标记，seriesMap 本身已按展示顺序排列 */
+    private var sortReversed by mutableStateOf(vodInfo.reverseSort)
 
     private val flags: List<VodInfo.VodSeriesFlag> = vodInfo.seriesFlags ?: emptyList()
 
@@ -100,6 +104,12 @@ class PlayEpisodeDialog(
         return this
     }
 
+    /** 切换线路回调：与详情页线路选中状态双向同步 */
+    fun onFlagChanged(listener: (flag: String) -> Unit): PlayEpisodeDialog {
+        flagChangedListener = listener
+        return this
+    }
+
     init {
         if (displayFlag.isEmpty()) displayFlag = flags.firstOrNull()?.name ?: ""
         refreshSeries(displayFlag)
@@ -111,6 +121,22 @@ class PlayEpisodeDialog(
                 Color(themeColor)
             }
             val gridState = rememberLazyGridState()
+            // 线路与分组为横向滚动条：高亮项滚到偏中位置，左右都保留可见邻项；
+            // 旋转后窗口尺寸变化需要重新校正滚动位置
+            val orientation = LocalConfiguration.current.orientation
+            val flagListState = rememberLazyListState()
+            val currentFlagIndex = remember(displayFlag, flags) {
+                flags.indexOfFirst { (it.name ?: "") == displayFlag }
+            }
+            LaunchedEffect(currentFlagIndex, orientation) {
+                if (currentFlagIndex >= 0) {
+                    withFrameNanos { }
+                    val viewport = flagListState.layoutInfo.let { it.viewportEndOffset - it.viewportStartOffset }
+                    val offset = if (viewport > 0) -viewport / 3 else 0
+                    runCatching { flagListState.animateScrollToItem(currentFlagIndex, offset) }
+                }
+            }
+            val groupListState = rememberLazyListState()
             val selectedRequester = remember { FocusRequester() }
             // 列数按最长集名自适应，保证集名完整显示，规则与详情页集数区一致
             val textMeasurer = rememberTextMeasurer()
@@ -136,7 +162,7 @@ class PlayEpisodeDialog(
                 max = MAX_EPISODE_COLUMNS,
             )
             val groupEntryRequester = remember { FocusRequester() }
-            val groupCount = remember(displaySeries.size) { calculateGroupCount(displaySeries.size) }
+            val groupCount = remember(displaySeries.size) { episodeGroupSize(displaySeries.size) }
             val groupTotal = if (displaySeries.isEmpty()) {
                 0
             } else {
@@ -150,6 +176,19 @@ class PlayEpisodeDialog(
                 )
             }
             val selectedGroup = selectedEpisodeIndex / groupCount.coerceAtLeast(1)
+            LaunchedEffect(groupIndex, groupTotal, orientation) {
+                if (groupTotal > 0) {
+                    withFrameNanos { }
+                    val viewport = groupListState.layoutInfo.let { it.viewportEndOffset - it.viewportStartOffset }
+                    val offset = if (viewport > 0) -viewport / 3 else 0
+                    runCatching {
+                        groupListState.animateScrollToItem(
+                            groupIndex.coerceIn(0, groupTotal - 1),
+                            offset,
+                        )
+                    }
+                }
+            }
             // 分组跟随当前播放集：切线路、正倒序或外部换集后自动落到对应分组
             LaunchedEffect(displayFlag, selectedEpisodeIndex, groupTotal) {
                 if (groupTotal <= 0) return@LaunchedEffect
@@ -159,6 +198,31 @@ class PlayEpisodeDialog(
             val groupStart = (groupIndex * groupCount).coerceAtMost(displaySeries.size)
             val groupEnd = (groupStart + groupCount).coerceAtMost(displaySeries.size)
             val groupItems = displaySeries.subList(groupStart, groupEnd).toList()
+            // 切线路后回到当前播放集及其所在分组，与详情页行为一致
+            LaunchedEffect(groupResetTick) {
+                if (groupResetTick == 0) return@LaunchedEffect
+                val live = vodInfo.playEpisodeIndex
+                selectedEpisodeIndex = live
+                groupIndex = (live / groupCount.coerceAtLeast(1))
+                    .coerceIn(0, (groupTotal - 1).coerceAtLeast(0))
+            }
+            // 面板打开期间当前集可能因播放结束自动续播，高亮与分组需跟随实时播放数据
+            LaunchedEffect(Unit) {
+                while (true) {
+                    val liveFlag = vodInfo.playFlag ?: ""
+                    if (liveFlag.isNotEmpty() && liveFlag != displayFlag) {
+                        displayFlag = liveFlag
+                        refreshSeries(liveFlag)
+                    }
+                    val liveIndex = vodInfo.playEpisodeIndex
+                    if (liveFlag == displayFlag && liveIndex != selectedEpisodeIndex) {
+                        selectedEpisodeIndex = liveIndex
+                        groupIndex = (liveIndex / groupCount.coerceAtLeast(1))
+                            .coerceIn(0, (groupTotal - 1).coerceAtLeast(0))
+                    }
+                    delay(400)
+                }
+            }
             LaunchedEffect(displayFlag, selectedEpisodeIndex, groupIndex) {
                 if (groupItems.isEmpty()) return@LaunchedEffect
                 val localIndex = (selectedEpisodeIndex - groupStart).coerceIn(0, groupItems.lastIndex)
@@ -209,8 +273,9 @@ class PlayEpisodeDialog(
                     color = Color.Transparent,
                 ) {
                     Column(Modifier.padding(horizontal = horizontalPadding, vertical = verticalPadding)) {
-                        // 线路：横排，切线路只刷新列表不换源
+                        // 线路：横排，高亮项自动滚入可视区
                         LazyRow(
+                            state = flagListState,
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(CHIP_GAP),
                         ) {
@@ -234,12 +299,14 @@ class PlayEpisodeDialog(
                                 ),
                                 selected = sortReversed,
                                 height = CHIP_HEIGHT,
-                                modifier = Modifier.width(SORT_CHIP_WIDTH),
+                                // 最小宽度而非固定宽度：字号放大后按内容撑开，避免排序文案被裁切
+                                modifier = Modifier.widthIn(min = SORT_CHIP_WIDTH),
                                 onClick = { handleReverse() },
                             )
                             if (groupTotal > 1) {
                                 Spacer(Modifier.width(CHIP_GAP))
                                 LazyRow(
+                                    state = groupListState,
                                     modifier = Modifier.weight(1f),
                                     horizontalArrangement = Arrangement.spacedBy(CHIP_GAP),
                                 ) {
@@ -289,42 +356,52 @@ class PlayEpisodeDialog(
         }
     }
 
-    /** 切换线路并刷新剧集列表 */
+    /** 切线路后请求把高亮与分组重置到当前播放集 */
+    private var groupResetTick by mutableIntStateOf(0)
+
+    /** 切换线路：先同步播放数据与详情页，列表按同步后的状态重建 */
     private fun switchFlag(flag: String) {
+        if (flag == displayFlag) return
         displayFlag = flag
+        flagChangedListener?.invoke(flag)
+        sortReversed = vodInfo.reverseSort
         refreshSeries(flag)
+        groupResetTick++
     }
 
-    /** 重新构建 displaySeries 与索引映射，按当前排序状态排列 */
+    /**
+     * 按播放数据当前顺序重建列表。
+     *
+     * seriesMap 已被详情页/播放器的正倒序操作物理反转，这里直接采用，
+     * 不能按 sortReversed 再反转一次，否则会与详情页的集数顺序相反。
+     */
     private fun refreshSeries(flag: String) {
         displaySeries.clear()
         indexMapping.clear()
         val original = vodInfo.seriesMap?.get(flag) ?: emptyList()
-        val indices = if (sortReversed) original.indices.reversed() else original.indices
-        indices.forEach { index ->
-            displaySeries.add(original[index])
+        original.forEachIndexed { index, series ->
+            displaySeries.add(series)
             indexMapping.add(index)
         }
-        selectedEpisodeIndex = if (flag == currentFlag) {
-            indexMapping.indexOf(currentEpisodeIndex).takeIf { it >= 0 } ?: 0
+        // 选中集以播放数据为准：切线路后宿主已按集名同步了匹配的集索引
+        selectedEpisodeIndex = if (flag == vodInfo.playFlag) {
+            vodInfo.playEpisodeIndex.coerceIn(0, (displaySeries.size - 1).coerceAtLeast(0))
         } else {
             0
         }
         if (selectedEpisodeIndex >= displaySeries.size) selectedEpisodeIndex = 0
     }
 
-    /** 切换正/倒序：翻转列表并重算当前集位置 */
+    /** 切换正/倒序：交给播放数据统一反转，面板按反转后的顺序重建并保持当前集 */
     private fun handleReverse() {
-        sortReversed = !sortReversed
-        Collections.reverse(displaySeries)
-        Collections.reverse(indexMapping)
-        val originalIndex = if (displayFlag == currentFlag) currentEpisodeIndex else -1
-        selectedEpisodeIndex = if (originalIndex >= 0) {
-            indexMapping.indexOf(originalIndex).let { if (it >= 0) it else 0 }
-        } else {
-            0
-        }
+        if (displaySeries.size < 2) return
+        val anchor = indexMapping.getOrNull(selectedEpisodeIndex) ?: 0
         reverseListener?.invoke()
+        sortReversed = vodInfo.reverseSort
+        refreshSeries(displayFlag)
+        // 反转到同一集的镜像位置，避免选中集跳到列表另一端
+        selectedEpisodeIndex = (displaySeries.size - 1 - anchor)
+            .coerceIn(0, (displaySeries.size - 1).coerceAtLeast(0))
     }
 
     /** 选中剧集，回调真实索引 */
@@ -360,7 +437,13 @@ class PlayEpisodeDialog(
                 .background(background, shape)
                 .onFocusChanged { focused = it.isFocused }
                 .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-                .polarisFocus(shape = shape, scale = 1.0f, onClick = onClick)
+                .polarisFocus(
+                    shape = shape,
+                    scale = 1.0f,
+                    // 聚焦底色由本组件自行绘制，关闭统一底色避免双层提亮
+                    focusBackground = Color.Transparent,
+                    onClick = onClick,
+                )
                 .padding(horizontal = polarisVs(8)),
             contentAlignment = Alignment.Center,
         ) {
@@ -387,17 +470,6 @@ class PlayEpisodeDialog(
         val CHIP_GAP = 8.dp
         val CELL_HEIGHT = 38.dp
         val CELL_GAP = 8.dp
-
-        /** 集数分组粒度，与详情页分组区一致：集数越多每组越大 */
-        fun calculateGroupCount(size: Int): Int = when {
-            size > 2500 -> 300
-            size > 1500 -> 200
-            size > 1000 -> 150
-            size > 500 -> 100
-            size > 300 -> 50
-            size > 100 -> 30
-            else -> 20
-        }
     }
 }
 

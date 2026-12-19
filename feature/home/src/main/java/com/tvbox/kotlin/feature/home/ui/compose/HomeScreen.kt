@@ -12,16 +12,10 @@ import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
@@ -62,7 +56,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Divider
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -74,9 +67,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.mutableStateOf
@@ -120,7 +111,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tvbox.kotlin.core.common.bean.Movie
 import com.tvbox.kotlin.core.common.bean.MovieSort
 import com.tvbox.kotlin.core.common.bean.SourceBean
-import com.tvbox.kotlin.core.design.component.PolarisChip
+import com.tvbox.kotlin.core.design.theme.AppTextScale
 import com.tvbox.kotlin.core.design.component.PolarisBackdropState
 import com.tvbox.kotlin.core.design.component.PolarisChip
 import com.tvbox.kotlin.core.ui.component.PolarisBottomBar
@@ -143,17 +134,14 @@ import com.tvbox.kotlin.core.design.scaffold.PolarisScaffold
 import com.tvbox.kotlin.core.design.scaffold.legacyStatusBarHeightPx
 import com.tvbox.kotlin.core.design.window.LocalWindowSize
 import com.tvbox.kotlin.core.design.window.PolarisWindowSize
-import com.tvbox.kotlin.core.design.window.ProvideWindowSize
 import com.tvbox.kotlin.core.spider.ApiConfig
 import com.tvbox.kotlin.core.ui.AppNavigator
 import com.tvbox.kotlin.core.ui.R as uiR
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisComposeDialog
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogActions
-import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogBars
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogButton
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogCard
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisGridSelectPanel
-import com.tvbox.kotlin.core.ui.dialog.compose.polarisDialogBorder
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
 import com.tvbox.kotlin.feature.home.R
 import com.tvbox.kotlin.feature.home.ui.HomeViewModel
@@ -417,7 +405,6 @@ fun HomeScreen(
         sideRail = {
             if (showRail) {
                 HomeSideRail(
-                    selectedId = selectedSort?.id ?: "",
                     selectedPage = embeddedPage,
                     historyChecking = historyChecking,
                     historyHasUpdate = historyHasUpdate,
@@ -667,46 +654,68 @@ fun HomeScreen(
     }
 
     if (showSourceDialog) {
-        SourceDialog(
-            sources = apiConfig.getSourceBeanList().filter { it.hide == 0 },
-            currentKey = apiConfig.homeSourceBean.key,
-            hasMultiRepo = apiLines.isNotEmpty(),
-            onMultiRepo = {
-                showSourceDialog = false
-                showApiLineDialog = true
-            },
-            onDismiss = { showSourceDialog = false },
-            onSelect = { bean ->
-                showSourceDialog = false
-                onSourceSelected(bean)
-            },
-        )
+        val dialog = remember {
+            HomeSourceDialog(
+                context = context,
+                sources = apiConfig.getSourceBeanList().filter { it.hide == 0 },
+                currentKey = apiConfig.homeSourceBean.key,
+                hasMultiRepo = apiLines.isNotEmpty(),
+                onMultiRepo = {
+                    showSourceDialog = false
+                    showApiLineDialog = true
+                },
+                onDismiss = { showSourceDialog = false },
+                onSelect = { bean ->
+                    showSourceDialog = false
+                    onSourceSelected(bean)
+                },
+            )
+        }
+        DisposableEffect(dialog) {
+            dialog.show()
+            onDispose { runCatching { if (dialog.isShowing) dialog.dismiss() } }
+        }
     }
 
-    filterSort?.let { sort ->
-        FilterDialog(
-            sort = sort,
-            onDismiss = { filterSort = null },
-            onSelect = { key, value ->
-                categoryViewModel.applyFilter(sort, key, value)
-                filterSort = null
-            },
-            onClear = {
-                categoryViewModel.clearFilters(sort)
-                filterSort = null
-            },
-        )
+    val activeFilterSort = filterSort
+    if (activeFilterSort != null) {
+        val dialog = remember(activeFilterSort) {
+            HomeFilterDialog(
+                context = context,
+                sort = activeFilterSort,
+                onDismiss = { filterSort = null },
+                onSelect = { key, value ->
+                    categoryViewModel.applyFilter(activeFilterSort, key, value)
+                    filterSort = null
+                },
+                onClear = {
+                    categoryViewModel.clearFilters(activeFilterSort)
+                    filterSort = null
+                },
+            )
+        }
+        DisposableEffect(dialog) {
+            dialog.show()
+            onDispose { runCatching { if (dialog.isShowing) dialog.dismiss() } }
+        }
     }
 
     if (showApiLineDialog && lineDialogItems.isNotEmpty()) {
-        ApiLineDialog(
-            lines = lineDialogItems,
-            onDismiss = { showApiLineDialog = false },
-            onSelect = { url ->
-                showApiLineDialog = false
-                homeViewModel.chooseApiLine(url)
-            },
-        )
+        val dialog = remember(lineDialogItems) {
+            HomeApiLineDialog(
+                context = context,
+                lines = lineDialogItems,
+                onDismiss = { showApiLineDialog = false },
+                onSelect = { url ->
+                    showApiLineDialog = false
+                    homeViewModel.chooseApiLine(url)
+                },
+            )
+        }
+        DisposableEffect(dialog) {
+            dialog.show()
+            onDispose { runCatching { if (dialog.isShowing) dialog.dismiss() } }
+        }
     }
 
     // 无订阅地址提示：尺寸与文案同 TipDialog（vs_440 面板、vs_30 内边距，仅显示错误信息）
@@ -1335,7 +1344,6 @@ private fun hdPicUrl(raw: String?): String? = raw
 
 @Composable
 private fun HomeSideRail(
-    selectedId: String,
     selectedPage: String,
     historyChecking: Boolean,
     historyHasUpdate: Boolean,
@@ -1362,7 +1370,7 @@ private fun HomeSideRail(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = 9.dp)
-                .width(76.dp)
+                .width(76.dp * AppTextScale.scale)
                 .height(38.dp)
                 // 主题 surface 底：浅色/深色主题下都有稳定的文字对比度
                 .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.78f), searchShape)
@@ -1391,7 +1399,7 @@ private fun HomeSideRail(
                 modifier = Modifier
                     .align(Alignment.Center)
                     .offset(y = searchAreaHeight / 2)
-                    .width(94.dp)
+                    .width(94.dp * AppTextScale.scale)
                     .clip(railShape)
                     // 导航栏同样使用主题 surface 底，避免透明度依赖壁纸颜色
                     .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.78f), railShape)
@@ -1403,7 +1411,8 @@ private fun HomeSideRail(
             RailItem(
                 icon = PolarisIcons.Home,
                 label = stringResource(uiR.string.act_home),
-                selected = selectedPage.isEmpty() && selectedId == "my0",
+                // 分类页同样属于首页内容，只有进入历史/收藏等内嵌页时才取消首页高亮
+                selected = selectedPage.isEmpty(),
                 onClick = onHome,
                 compact = true,
             )
@@ -1934,32 +1943,38 @@ private fun CategoryGrid(
     }
 }
 
-@Composable
-private fun SourceDialog(
-    sources: List<SourceBean>,
-    currentKey: String?,
-    hasMultiRepo: Boolean,
-    onMultiRepo: () -> Unit,
-    onDismiss: () -> Unit,
-    onSelect: (SourceBean) -> Unit,
-) {
-    // 与设置页站点弹窗同源：源越多列越多（1~3 列）、宽度同一条公式；
-    // 竖屏列数由面板内部按最长站名自适应，这里不再单独强制单列，避免两处弹窗尺寸不一致
-    val extraSpan = minOf(2, sources.size / 20)
-    val span = extraSpan + 1
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        PolarisDialogBars()
-        // Dialog 是独立窗口，需包一层 ProvideWindowSize 才会继承页面的设计基准
-        ProvideWindowSize {
+/**
+ * 站点选择弹窗：与设置页站点弹窗同源，源越多列越多（1~3 列）、宽度同一条公式；
+ * 竖屏列数由面板内部按最长站名自适应，不再单独强制单列，避免两处弹窗尺寸不一致。
+ */
+private class HomeSourceDialog(
+    context: Context,
+    private val sources: List<SourceBean>,
+    private val currentKey: String?,
+    private val hasMultiRepo: Boolean,
+    private val onMultiRepo: () -> Unit,
+    private val onDismiss: () -> Unit,
+    private val onSelect: (SourceBean) -> Unit,
+) : PolarisComposeDialog(context) {
+
+    override fun onCancelDismiss() = onDismiss()
+
+    init {
+        val extraSpan = minOf(2, sources.size / 20)
+        val span = extraSpan + 1
+        setDialogContent { close ->
             PolarisGridSelectPanel(
                 tip = stringResource(R.string.home_source_title),
                 names = sources.map { it.name ?: it.key ?: "" },
                 spanCount = span,
-                onSelected = { index -> onSelect(sources[index]) },
-                onDismiss = onDismiss,
+                onSelected = { index ->
+                    close()
+                    onSelect(sources[index])
+                },
+                onDismiss = {
+                    close()
+                    onDismiss()
+                },
                 selected = sources.indexOfFirst { it.key == currentKey },
                 widthMm = 380 + 200 * extraSpan,
                 footerText = if (hasMultiRepo) stringResource(R.string.home_multi_repo) else null,
@@ -1969,24 +1984,21 @@ private fun SourceDialog(
     }
 }
 
-
+/** 分类筛选弹窗：高度限制在屏幕 78% 内，筛选项在内部滚动，避免超出屏幕底部 */
 @OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun FilterDialog(
-    sort: MovieSort.SortData,
-    onDismiss: () -> Unit,
-    onSelect: (String, String) -> Unit,
-    onClear: () -> Unit,
-) {
-    // 弹窗高度限制在屏幕 78% 内，筛选项在内部滚动，避免超出屏幕底部
-    val dialogHeight = (LocalConfiguration.current.screenHeightDp * 0.78f).dp
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        PolarisDialogBars()
-        // Dialog 是独立窗口，需包一层 ProvideWindowSize 才会继承页面的设计基准
-        ProvideWindowSize {
+private class HomeFilterDialog(
+    context: Context,
+    private val sort: MovieSort.SortData,
+    private val onDismiss: () -> Unit,
+    private val onSelect: (String, String) -> Unit,
+    private val onClear: () -> Unit,
+) : PolarisComposeDialog(context) {
+
+    override fun onCancelDismiss() = onDismiss()
+
+    init {
+        setDialogContent { close ->
+            val dialogHeight = (LocalConfiguration.current.screenHeightDp * 0.78f).dp
             Surface(
                 modifier = Modifier.polarisGlass(
                     shape = RoundedCornerShape(16.dp),
@@ -2023,13 +2035,19 @@ private fun FilterDialog(
                                 PolarisChip(
                                     text = stringResource(R.string.home_all),
                                     selected = sort.filterSelect[filterKey].isNullOrEmpty(),
-                                    onClick = { onSelect(filterKey, "") },
+                                    onClick = {
+                                        close()
+                                        onSelect(filterKey, "")
+                                    },
                                 )
                                 filter.values?.forEach { (name, value) ->
                                     PolarisChip(
                                         text = name,
                                         selected = sort.filterSelect[filterKey] == value,
-                                        onClick = { onSelect(filterKey, value) },
+                                        onClick = {
+                                            close()
+                                            onSelect(filterKey, value)
+                                        },
                                     )
                                 }
                             }
@@ -2037,7 +2055,10 @@ private fun FilterDialog(
                     }
                     Spacer(Modifier.height(12.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = onClear) { Text(stringResource(R.string.home_clear_filter)) }
+                        TextButton(onClick = {
+                            close()
+                            onClear()
+                        }) { Text(stringResource(R.string.home_clear_filter)) }
                     }
                 }
             }
@@ -2045,27 +2066,31 @@ private fun FilterDialog(
     }
 }
 
-@Composable
-private fun ApiLineDialog(
-    lines: List<Pair<String, String>>,
-    onDismiss: () -> Unit,
-    onSelect: (String) -> Unit,
-) {
-    // 与设置页多仓弹窗共用同一面板：列数规则、面板宽度、选项高度完全一致
-    val span = minOf(3, (lines.size / 5.0).toInt().coerceAtLeast(2))
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        PolarisDialogBars()
-        // Dialog 是独立窗口，需包一层 ProvideWindowSize 才会继承页面的设计基准
-        ProvideWindowSize {
+/** 多仓线路选择弹窗：与设置页多仓弹窗共用同一面板，列数规则、面板宽度、选项高度完全一致 */
+private class HomeApiLineDialog(
+    context: Context,
+    private val lines: List<Pair<String, String>>,
+    private val onDismiss: () -> Unit,
+    private val onSelect: (String) -> Unit,
+) : PolarisComposeDialog(context) {
+
+    override fun onCancelDismiss() = onDismiss()
+
+    init {
+        val span = minOf(3, (lines.size / 5.0).toInt().coerceAtLeast(2))
+        setDialogContent { close ->
             PolarisGridSelectPanel(
                 tip = stringResource(R.string.home_api_line),
                 names = lines.map { it.first },
                 spanCount = span,
-                onSelected = { index -> onSelect(lines[index].second) },
-                onDismiss = onDismiss,
+                onSelected = { index ->
+                    close()
+                    onSelect(lines[index].second)
+                },
+                onDismiss = {
+                    close()
+                    onDismiss()
+                },
                 // 多仓尚未选择线路时没有“当前项”，不显示选中高亮
                 selected = -1,
                 widthMm = 380 + 150 * (span - 1),

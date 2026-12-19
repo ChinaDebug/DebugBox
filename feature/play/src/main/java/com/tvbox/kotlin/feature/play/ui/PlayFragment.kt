@@ -163,11 +163,10 @@ class PlayFragment : Fragment() {
         }
         // 连点入口时先关掉已打开的面板，避免叠加多个窗口
         episodePanel?.dismiss()
-        // 克隆避免面板内倒序/切线路修改原数据；clone 实现异常时退回原对象只读使用
-        val snapshot = info.clone() as? VodInfo ?: info
+        // 直接使用播放数据：面板的正倒序、选集必须与详情页及续播共用同一份剧集顺序
         val panel = PlayEpisodeDialog(
             requireContext(),
-            snapshot,
+            info,
             info.playFlag ?: "",
             info.playEpisodeIndex
         )
@@ -188,7 +187,17 @@ class PlayFragment : Fragment() {
                     }
                 }
             }
-            .onReverse { viewModel.reverseSeries() }
+            .onReverse {
+                viewModel.reverseSeries()
+                // 预览与详情页共用剧集数据，切换后需同步详情页的排序与选中状态
+                viewModel.vodInfo.value?.let {
+                    sortChangedListener?.invoke(it.reverseSort, it.playEpisodeIndex)
+                }
+            }
+            .onFlagChanged { flag ->
+                viewModel.selectFlagSilently(flag)
+                flagChangedListener?.invoke(flag)
+            }
         panel.setOnDismissListener { episodePanel = null }
         episodePanel = panel
         panel.show()
@@ -199,6 +208,12 @@ class PlayFragment : Fragment() {
 
     /** 切集回调（上一集/下一集/自动连播成功后通知宿主详情页同步集数选中状态） */
     var episodeChangedListener: ((flag: String, episodeIndex: Int) -> Unit)? = null
+
+    /** 排序切换回调：预览与详情页共用剧集数据，需同步详情页的排序与选中集 */
+    var sortChangedListener: ((reverseSort: Boolean, episodeIndex: Int) -> Unit)? = null
+
+    /** 线路切换回调：预览面板切线路后同步详情页选中线路 */
+    var flagChangedListener: ((flag: String) -> Unit)? = null
 
     /** 视图就绪前调用 setData 时暂存的播放数据，onViewCreated 后重放 */
     private var pendingData: Bundle? = null

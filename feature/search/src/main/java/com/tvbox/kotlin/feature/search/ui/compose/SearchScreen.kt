@@ -7,7 +7,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,7 +24,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -53,21 +51,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.painterResource
@@ -77,7 +70,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.tvbox.kotlin.core.common.AppConstants
 import com.tvbox.kotlin.core.common.bean.Movie
 import com.tvbox.kotlin.core.common.util.AppPreferences
 import com.tvbox.kotlin.core.design.component.PolarisActionButton
@@ -101,6 +93,9 @@ import com.tvbox.kotlin.core.design.scaffold.PolarisScaffold
 import com.tvbox.kotlin.core.design.window.LocalWindowSize
 import com.tvbox.kotlin.core.design.window.PolarisWindowSize
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
+import com.tvbox.kotlin.core.ui.input.polarisTextFieldBorder
+import com.tvbox.kotlin.core.ui.input.rememberPolarisEditableText
+import com.tvbox.kotlin.core.ui.input.rememberPolarisTextFieldEditing
 import com.tvbox.kotlin.core.server.ControlManager
 import com.tvbox.kotlin.core.spider.ApiConfig
 import com.tvbox.kotlin.core.spider.SearchHelper
@@ -144,7 +139,7 @@ fun SearchScreen(
     val isRecMode by viewModel.isRecMode.collectAsStateWithLifecycle()
     val progress by viewModel.progress.collectAsStateWithLifecycle()
 
-    var input by remember { mutableStateOf(TextFieldValue("")) }
+    var input by remember { mutableStateOf("") }
     var showSourceDialog by remember { mutableStateOf(false) }
     var returnFromFast by remember { mutableStateOf(false) }
     var statusVisible by remember { mutableStateOf(false) }
@@ -153,7 +148,7 @@ fun SearchScreen(
     var tipsVisible by remember { mutableStateOf(true) }
     // 最近一次发起搜索的关键字：输入与之不同即为正在改写关键词，需重新展示联想提示
     var searchedWord by remember { mutableStateOf("") }
-    val editing = input.text.trim() != searchedWord
+    val editing = input.trim() != searchedWord
 
     // 发起搜索后立即收起热词列；输入为空、改写关键词或搜索异常时恢复
     val showHotColumn = windowSize != PolarisWindowSize.Compact && (tipsVisible || editing)
@@ -206,7 +201,7 @@ fun SearchScreen(
             focusManager.clearFocus(force = true)
             scope.launch {
                 withFrameNanos { }
-                input = TextFieldValue(word, TextRange(word.length))
+                input = word
                 executeSearch(word)
             }
         }
@@ -234,14 +229,13 @@ fun SearchScreen(
             }
             // 退格
             1 -> {
-                val text = input.text
+                val text = input
                 if (text.isNotEmpty()) {
-                    input = TextFieldValue(text.dropLast(1), TextRange(text.length - 1))
+                    input = text.dropLast(1)
                 }
             }
             else -> {
-                val text = input.text + key
-                input = TextFieldValue(text, TextRange(text.length))
+                input = input + key
             }
         }
     }
@@ -252,20 +246,20 @@ fun SearchScreen(
     }
 
     LaunchedEffect(initialWord) {
-        if (!initialWord.isNullOrBlank() && input.text.isBlank()) {
-            input = TextFieldValue(initialWord, TextRange(initialWord.length))
+        if (!initialWord.isNullOrBlank() && input.isBlank()) {
+            input = initialWord
             executeSearch(initialWord)
         }
     }
 
     // 输入变化驱动联想；清空输入或改写已搜索的关键字时恢复提示区
-    LaunchedEffect(input.text) {
-        if (input.text.isBlank()) {
+    LaunchedEffect(input) {
+        if (input.isBlank()) {
             tipsVisible = true
             viewModel.restoreHotWords()
         } else {
-            if (input.text.trim() != searchedWord) tipsVisible = true
-            viewModel.loadRec(input.text.trim())
+            if (input.trim() != searchedWord) tipsVisible = true
+            viewModel.loadRec(input.trim())
         }
     }
 
@@ -275,7 +269,7 @@ fun SearchScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME && returnFromFast) {
                 returnFromFast = false
-                input = TextFieldValue("")
+                input = ""
                 viewModel.cancelSearch()
                 viewModel.restoreHotWords()
                 viewModel.loadHistory()
@@ -342,7 +336,7 @@ fun SearchScreen(
                     SearchInputRow(
                         input = input,
                         onInputChange = { input = it },
-                        onSearch = { executeSearch(input.text) },
+                        onSearch = { executeSearch(input) },
                         onFilter = {
                             // 打开站点筛选弹窗时输入意图已中断，收起输入法
                             dismissInput()
@@ -354,9 +348,9 @@ fun SearchScreen(
                 Spacer(Modifier.height(8.dp))
                 Box(Modifier.padding(horizontal = 16.dp)) {
                     SearchActionRow(
-                        onSearch = { executeSearch(input.text) },
+                        onSearch = { executeSearch(input) },
                         onClear = {
-                            input = TextFieldValue("")
+                            input = ""
                             viewModel.cancelSearch()
                             viewModel.restoreHotWords()
                         },
@@ -373,7 +367,7 @@ fun SearchScreen(
                     else stringResource(uiR.string.act_search_trend),
                     progress = progress,
                     statusVisible = statusVisible,
-                    queryEmpty = input.text.isBlank(),
+                    queryEmpty = input.isBlank(),
                     tipsVisible = tipsVisible,
                     editing = editing,
                     listMode = listMode,
@@ -407,7 +401,7 @@ fun SearchScreen(
                     SearchInputRow(
                         input = input,
                         onInputChange = { input = it },
-                        onSearch = { executeSearch(input.text) },
+                        onSearch = { executeSearch(input) },
                         onFilter = {
                             // 打开站点筛选弹窗时输入意图已中断，收起输入法
                             dismissInput()
@@ -417,9 +411,9 @@ fun SearchScreen(
                     )
                     Spacer(Modifier.height(10.dp))
                     SearchActionRow(
-                        onSearch = { executeSearch(input.text) },
+                        onSearch = { executeSearch(input) },
                         onClear = {
-                            input = TextFieldValue("")
+                            input = ""
                             viewModel.cancelSearch()
                             viewModel.restoreHotWords()
                         },
@@ -468,7 +462,7 @@ fun SearchScreen(
                     else stringResource(uiR.string.act_search_trend),
                     progress = progress,
                     statusVisible = statusVisible,
-                    queryEmpty = input.text.isBlank(),
+                    queryEmpty = input.isBlank(),
                     tipsVisible = tipsVisible,
                     editing = editing,
                     listMode = listMode,
@@ -488,12 +482,19 @@ fun SearchScreen(
     }
 
     if (showSourceDialog) {
-        SearchSourceDialog(
-            apiConfig = apiConfig,
-            searchHelper = searchHelper,
-            appPreferences = appPreferences,
-            onDismiss = { showSourceDialog = false },
-        )
+        val dialog = remember {
+            SearchSourceDialog(
+                context = context,
+                apiConfig = apiConfig,
+                searchHelper = searchHelper,
+                appPreferences = appPreferences,
+                onDismiss = { showSourceDialog = false },
+            )
+        }
+        DisposableEffect(dialog) {
+            dialog.show()
+            onDispose { runCatching { if (dialog.isShowing) dialog.dismiss() } }
+        }
     }
 }
 
@@ -559,23 +560,25 @@ private fun KeyboardKey(
 /** 输入框 + 筛选按钮 */
 @Composable
 private fun SearchInputRow(
-    input: TextFieldValue,
-    onInputChange: (TextFieldValue) -> Unit,
+    input: String,
+    onInputChange: (String) -> Unit,
     onSearch: () -> Unit,
     onFilter: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val focusManager = LocalFocusManager.current
-    val keyboard = LocalSoftwareKeyboardController.current
-    val shape = RoundedCornerShape(10.dp)
-
     val compact = LocalWindowSize.current == PolarisWindowSize.Compact
     val fieldHeight = if (compact) 40.dp else 46.dp
+    // 聚焦只选中输入框（界面自带软键盘可直接输入），按 OK/点击才弹系统输入法；
+    // 编辑态回车发起搜索，移焦或返回键收起输入法
+    val editor = rememberPolarisTextFieldEditing()
+    val field = rememberPolarisEditableText(editor, input, onInputChange)
+    val shape = RoundedCornerShape(10.dp)
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         BasicTextField(
-            value = input,
-            onValueChange = onInputChange,
+            value = field.value,
+            onValueChange = field::onValueChange,
             singleLine = true,
+            readOnly = editor.readOnly,
             textStyle = MaterialTheme.typography.bodyLarge.copy(
                 color = MaterialTheme.colorScheme.onSurface,
             ),
@@ -586,12 +589,12 @@ private fun SearchInputRow(
                 .weight(1f)
                 .height(fieldHeight)
                 .background(MaterialTheme.colorScheme.surfaceVariant, shape)
+                .polarisTextFieldBorder(editor, shape, idleColor = Color.Transparent)
                 .padding(horizontal = 12.dp)
-                .onFocusChanged { if (!it.isFocused) keyboard?.hide() }
-                .onPreviewKeyEvent { event -> handleInputKey(event, input, onSearch, focusManager) },
+                .then(editor.inputModifier(onConfirm = onSearch)),
             decorationBox = { inner ->
                 Box(contentAlignment = Alignment.CenterStart) {
-                    if (input.text.isEmpty()) {
+                    if (input.isEmpty()) {
                         Text(
                             text = stringResource(uiR.string.act_search_txt),
                             style = MaterialTheme.typography.bodyLarge,
@@ -619,35 +622,6 @@ private fun SearchInputRow(
                 modifier = Modifier.size(18.dp),
             )
         }
-    }
-}
-
-private fun handleInputKey(
-    event: KeyEvent,
-    input: TextFieldValue,
-    onSearch: () -> Unit,
-    focusManager: androidx.compose.ui.focus.FocusManager,
-): Boolean {
-    if (event.type != KeyEventType.KeyUp) return false
-    return when (event.key) {
-        Key.Enter, Key.NumPadEnter -> {
-            onSearch()
-            true
-        }
-        Key.DirectionDown -> {
-            focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)
-            true
-        }
-        // 光标在末尾时向右移出输入框，文本中间保留光标右移
-        Key.DirectionRight -> {
-            if (input.selection.end >= input.text.length) {
-                focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Right)
-                true
-            } else {
-                false
-            }
-        }
-        else -> false
     }
 }
 

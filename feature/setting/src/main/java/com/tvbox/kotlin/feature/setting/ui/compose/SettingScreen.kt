@@ -1,11 +1,11 @@
 package com.tvbox.kotlin.feature.setting.ui.compose
 
+import android.content.Context
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -50,7 +51,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -66,16 +66,14 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tvbox.kotlin.core.common.AppConstants
 import com.tvbox.kotlin.core.common.util.AppPreferences
@@ -99,7 +97,6 @@ import com.tvbox.kotlin.core.design.theme.PolarisPaletteStyleNames
 import com.tvbox.kotlin.core.design.theme.PolarisPresetSeeds
 import com.tvbox.kotlin.core.design.theme.PolarisTheme
 import com.tvbox.kotlin.core.design.theme.PolarisThemeConfig
-import com.tvbox.kotlin.core.design.theme.PolarisThemeMode
 import com.tvbox.kotlin.core.design.theme.PolarisThemeModeNames
 import com.tvbox.kotlin.core.design.theme.PolarisThemeSource
 import com.tvbox.kotlin.core.design.theme.PolarisThemeSourceNames
@@ -107,12 +104,15 @@ import com.tvbox.kotlin.core.design.theme.PolarisThemeState
 import com.tvbox.kotlin.core.design.theme.PolarisThemeStore
 import com.tvbox.kotlin.core.design.window.LocalWindowSize
 import com.tvbox.kotlin.core.design.window.PolarisWindowSize
-import com.tvbox.kotlin.core.design.window.ProvideWindowSize
 import com.tvbox.kotlin.core.spider.ApiConfig
 import com.tvbox.kotlin.core.ui.R as uiR
-import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogBars
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisComposeDialog
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisDialogBorder
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
+import com.tvbox.kotlin.core.ui.input.polarisClearInputFocusOnBlankTap
+import com.tvbox.kotlin.core.ui.input.polarisTextFieldBorder
+import com.tvbox.kotlin.core.ui.input.rememberPolarisEditableText
+import com.tvbox.kotlin.core.ui.input.rememberPolarisTextFieldEditing
 import com.tvbox.kotlin.feature.setting.ui.SettingViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -554,21 +554,28 @@ fun SettingScreen(
     }
 
     if (showThemeDialog) {
-        ThemeSettingsDialog(
-            initial = themeConfig,
-            onPreview = { PolarisThemeState.preview(it) },
-            onDismiss = {
-                // 取消：恢复打开弹窗前的主题
-                PolarisThemeState.preview(themeConfig)
-                showThemeDialog = false
-            },
-            onApply = { config ->
-                // 共享状态同时更新持久化与所有已存在页面的 Compose 主题
-                PolarisThemeState.update(context, config)
-                themeConfig = config
-                showThemeDialog = false
-            },
-        )
+        val dialog = remember {
+            ThemeSettingsDialog(
+                context = context,
+                initial = themeConfig,
+                onPreview = { PolarisThemeState.preview(it) },
+                onDismiss = {
+                    // 取消：恢复打开弹窗前的主题
+                    PolarisThemeState.preview(themeConfig)
+                    showThemeDialog = false
+                },
+                onApply = { config ->
+                    // 共享状态同时更新持久化与所有已存在页面的 Compose 主题
+                    PolarisThemeState.update(context, config)
+                    themeConfig = config
+                    showThemeDialog = false
+                },
+            )
+        }
+        DisposableEffect(dialog) {
+            dialog.show()
+            onDispose { runCatching { if (dialog.isShowing) dialog.dismiss() } }
+        }
     }
 }
 
@@ -787,34 +794,36 @@ private fun SettingRow(
  * 高度固定在屏幕 82% 以内，内容区独立滚动，避免超出屏幕底部。
  */
 @OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ThemeSettingsDialog(
+private class ThemeSettingsDialog(
+    context: Context,
     initial: PolarisThemeConfig,
-    onPreview: (PolarisThemeConfig) -> Unit,
-    onDismiss: () -> Unit,
-    onApply: (PolarisThemeConfig) -> Unit,
-) {
-    var draft by remember { mutableStateOf(initial) }
-    val dialogHeight = (LocalConfiguration.current.screenHeightDp * 0.82f).dp
+    private val onPreview: (PolarisThemeConfig) -> Unit,
+    private val onDismiss: () -> Unit,
+    private val onApply: (PolarisThemeConfig) -> Unit,
+) : PolarisComposeDialog(context) {
 
-    // 任选项变化时立即把草稿主题应用到全局，实现整页实时预览；
-    // 取消时由宿主恢复原主题，确定时再持久化。
-    LaunchedEffect(draft) { onPreview(draft) }
+    private var draft by mutableStateOf(initial)
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        PolarisDialogBars()
-        // Dialog 是独立窗口，需包一层 ProvideWindowSize 才会继承页面的设计基准
-        ProvideWindowSize {
+    override fun onCancelDismiss() = onDismiss()
+
+    init {
+        setDialogContent { close ->
+            val dialogHeight = (LocalConfiguration.current.screenHeightDp * 0.82f).dp
+            // 任选项变化时立即把草稿主题应用到全局，实现整页实时预览；
+            // 取消时由宿主恢复原主题，确定时再持久化。
+            LaunchedEffect(draft) { onPreview(draft) }
             Surface(
-            modifier = Modifier.polarisGlass(
+                modifier = Modifier.polarisGlass(
+                    shape = RoundedCornerShape(18.dp),
+                    alpha = 0.05f,
+                    borderAlpha = 0.55f,
+                    tint = MaterialTheme.colorScheme.surface.copy(alpha = 0.93f),
+                )
+                    // 点面板空白释放 HEX 输入框焦点并收起输入法
+                    .polarisClearInputFocusOnBlankTap(),
                 shape = RoundedCornerShape(18.dp),
-                alpha = 0.05f,
-                borderAlpha = 0.55f,
-                tint = MaterialTheme.colorScheme.surface.copy(alpha = 0.93f),
-            ),
-            shape = RoundedCornerShape(18.dp),
-            color = Color.Transparent,
-        ) {
+                color = Color.Transparent,
+            ) {
             Column(
                 modifier = Modifier
                     // 宽度与其它弹窗同一条 vs 基准（720 设计稿折算），横屏约 53% 屏宽
@@ -906,24 +915,31 @@ private fun ThemeSettingsDialog(
                         ) {
                             PolarisPresetSeeds.forEach { (_, argb) ->
                                 val selected = draft.seedArgb == argb
+                                // 焦点容器包在色块外层并留出内边距：描边与放大不会被色块的 clip 裁掉，
+                                // 色块本身的不透明底色也盖不住焦点底色
                                 Box(
                                     modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(argb))
-                                        .border(
-                                            width = if (selected) 3.dp else 1.dp,
-                                            color = if (selected) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.outline,
-                                            shape = CircleShape,
-                                        )
                                         .polarisFocus(
                                             shape = CircleShape,
-                                            scale = 1.12f,
-                                            focusRing = 0.dp,
+                                            scale = 1.14f,
+                                            focusRing = 2.dp,
                                             onClick = { draft = draft.copy(seedArgb = argb) },
-                                        ),
-                                )
+                                        )
+                                        .padding(3.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(argb))
+                                            .border(
+                                                width = if (selected) 3.dp else 1.dp,
+                                                color = if (selected) MaterialTheme.colorScheme.primary
+                                                else MaterialTheme.colorScheme.outline,
+                                                shape = CircleShape,
+                                            ),
+                                    )
+                                }
                             }
                         }
                         Spacer(Modifier.height(14.dp))
@@ -961,7 +977,10 @@ private fun ThemeSettingsDialog(
                     Spacer(Modifier.weight(1f))
                     PolarisActionButton(
                         text = stringResource(uiR.string.theme_apply),
-                        onClick = { onApply(draft) },
+                        onClick = {
+                            close()
+                            onApply(draft)
+                        },
                         variant = PolarisButtonVariant.Primary,
                         height = 34.dp,
                     )
@@ -990,7 +1009,10 @@ private fun ThemeOptionLabel(text: String) {
 private fun ThemeHexField(seedArgb: Int, onPick: (Int) -> Unit) {
     fun formatColor(argb: Int) = "#%06X".format(argb and 0xFFFFFF)
     var text by remember { mutableStateOf(formatColor(seedArgb)) }
-    val focusManager = LocalFocusManager.current
+    // 聚焦只选中输入框，按 OK/点击才进入编辑并弹输入法；上下键移出焦点、返回键收起输入法
+    val editor = rememberPolarisTextFieldEditing()
+    // 进入编辑时光标统一落在文本末尾，避免追加输入时先跑到开头
+    val field = rememberPolarisEditableText(editor, text) { text = it }
     // 外部改色时同步；输入框内容已等价则不覆盖，避免打断正在输入的用户
     LaunchedEffect(seedArgb) {
         val typed = text.removePrefix("#").toIntOrNull(16)
@@ -1010,44 +1032,37 @@ private fun ThemeHexField(seedArgb: Int, onPick: (Int) -> Unit) {
                 .height(34.dp)
                 .clip(shape)
                 .background(MaterialTheme.colorScheme.surfaceVariant, shape)
-                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), shape)
+                .polarisTextFieldBorder(editor, shape)
                 .padding(horizontal = 10.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
             BasicTextField(
-                value = text,
+                value = field.value,
                 onValueChange = { raw ->
                     // 只保留 # 与十六进制字符，最多 #+6 位
-                    val filtered = raw.filter { it == '#' || it.isLetterOrDigit() }.take(7)
-                    text = filtered
+                    val filtered = raw.text.filter { it == '#' || it.isLetterOrDigit() }.take(7)
+                    // 只有字符被过滤掉时才重建选区并夹到文本范围内；正常输入保留用户光标位置
+                    val selection = if (filtered.length == raw.text.length) {
+                        raw.selection
+                    } else {
+                        TextRange(raw.selection.start.coerceIn(0, filtered.length))
+                    }
+                    field.onValueChange(TextFieldValue(filtered, selection))
                     val hex = filtered.removePrefix("#")
                     if (hex.length == 6) {
                         hex.toIntOrNull(16)?.let { onPick(0xFF000000.toInt() or it) }
                     }
                 },
                 singleLine = true,
+                readOnly = editor.readOnly,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(
                     color = MaterialTheme.colorScheme.onSurface,
                 ),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                // 单行输入框内上下方向键无编辑含义，由编辑态统一转交焦点系统移出输入框
                 modifier = Modifier
                     .fillMaxWidth()
-                    // 单行输入框内上下方向键无编辑含义，转交给焦点系统移出输入框，
-                    // 否则按键会被文本编辑消费，遥控无法离开该输入框
-                    .onPreviewKeyEvent { event ->
-                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                        when (event.key) {
-                            Key.DirectionUp -> {
-                                focusManager.moveFocus(FocusDirection.Up)
-                                true
-                            }
-                            Key.DirectionDown -> {
-                                focusManager.moveFocus(FocusDirection.Down)
-                                true
-                            }
-                            else -> false
-                        }
-                    },
+                    .then(editor.inputModifier()),
             )
         }
         Spacer(Modifier.width(10.dp))
@@ -1147,9 +1162,12 @@ private fun ColorSlider(
             modifier = Modifier
                 .weight(1f)
                 .height(22.dp)
-                // 只做焦点感知，不绘制聚焦边框；聚焦反馈由轨道加粗与滑块放大体现
-                .onFocusChanged { focused = it.isFocused }
-                .focusable()
+                // 与全站统一焦点样式：聚焦时补描边，轨道加粗与滑块放大继续作为附加反馈
+                .polarisFocus(
+                    shape = RoundedCornerShape(11.dp),
+                    scale = 1f,
+                    onFocusChanged = { focused = it },
+                )
                 // 触摸/鼠标：点击与横向拖动直接定位色值，遥控仍可用左右键微调
                 .pointerInput(max) {
                     detectTapGestures { offset ->

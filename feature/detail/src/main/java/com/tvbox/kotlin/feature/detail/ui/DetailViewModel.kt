@@ -355,20 +355,26 @@ class DetailViewModel @Inject constructor(
         launchIO {
             val history = roomDataManger.getVodInfo(sourceKey, vodId) ?: return@launchIO
             val flag = history.playFlag ?: return@launchIO
-            val index = history.playEpisodeIndex
-            val flagChanged = flag != info.playFlag
-            val indexChanged = index != info.playEpisodeIndex
-            if (flagChanged || indexChanged) {
-                info.playFlag = flag
-                info.playEpisodeIndex = index
-                info.updatePlayPositionFromEpisodeIndex()
-                info.playGroupCount = history.playGroupCount
-                info.playEpisodeName = history.playEpisodeName
-                // 仅发布选中线路/集索引驱动集数列表刷新；
-                // 不重发 vodInfo（深拷贝会触发 updateDetailInfo 重置选中状态）
-                if (flagChanged) _selectedFlag.value = flag
-                _selectedEpisode.value = index
+            // 播放器内切过正倒序：历史中的剧集已按新顺序保存，本地列表需同步翻转一次
+            if (history.reverseSort != info.reverseSort) {
+                info.reverseSort = history.reverseSort
+                info.reverse()
+                _sortReversed.value = history.reverseSort
             }
+            val index = history.playEpisodeIndex
+            // 共享实例下 info 可能已被播放页更新，需与界面状态比较而不是与 info 比较
+            val uiFlag = _selectedFlag.value ?: info.playFlag
+            val flagChanged = flag != uiFlag
+            val indexChanged = index != _selectedEpisode.value
+            info.playFlag = flag
+            info.playEpisodeIndex = index
+            info.updatePlayPositionFromEpisodeIndex()
+            info.playGroupCount = history.playGroupCount
+            info.playEpisodeName = history.playEpisodeName
+            // 仅发布选中线路/集索引驱动集数列表刷新；
+            // 不重发 vodInfo（深拷贝会触发 updateDetailInfo 重置选中状态）
+            if (flagChanged) _selectedFlag.value = flag
+            if (indexChanged) _selectedEpisode.value = index
         }
     }
 
@@ -381,17 +387,18 @@ class DetailViewModel @Inject constructor(
      */
     fun syncPreviewEpisode(flag: String, index: Int) {
         val info = _vodInfo.value ?: return
+        // 预览与详情页共用同一份 VodInfo，字段可能已被预览侧改过；
+        // 不能再拿 info 与入参比较，否则 StateFlow 不更新，详情页 UI 不刷新
         if (info.playFlag != flag) {
             info.playFlag = flag
             info.seriesFlags?.forEach { it.selected = (it.name == flag) }
-            _selectedFlag.value = flag
         }
-        val seriesList = info.seriesMap?.get(flag)
-        if (index != info.playEpisodeIndex && index in 0 until (seriesList?.size ?: 0)) {
+        if (index in 0 until (info.seriesMap?.get(flag)?.size ?: 0)) {
             info.playEpisodeIndex = index
             info.updatePlayPositionFromEpisodeIndex()
-            _selectedEpisode.value = index
         }
+        _selectedFlag.value = flag
+        _selectedEpisode.value = info.playEpisodeIndex
     }
 
     /** 触发播放事件 */
@@ -452,6 +459,25 @@ class DetailViewModel @Inject constructor(
                 toast("已加入收藏")
             }
         }
+    }
+
+    /** 播放器内切换正倒序后同步详情页：预览与详情页共用同一份剧集数据 */
+    fun onPlayerSortChanged(reverseSort: Boolean, episodeIndex: Int) {
+        val info = _vodInfo.value ?: return
+        info.playEpisodeIndex = episodeIndex
+        info.updatePlayPositionFromEpisodeIndex()
+        info.saveCurrentEpisodeInfo()
+        _sortReversed.value = reverseSort
+        _selectedEpisode.value = episodeIndex
+        _selectedFlag.value = info.playFlag
+    }
+
+    /** 播放器内切换线路后同步详情页选中线路与集数 */
+    fun onPlayerFlagChanged(flag: String) {
+        val info = _vodInfo.value ?: return
+        // 共享实例下 info 已是新线路，直接发布界面状态，不能再做相等短路
+        _selectedFlag.value = flag
+        _selectedEpisode.value = info.playEpisodeIndex
     }
 
     /** 保存播放记录到历史记录 */

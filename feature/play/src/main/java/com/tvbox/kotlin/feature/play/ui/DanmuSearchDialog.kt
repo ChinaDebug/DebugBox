@@ -4,7 +4,6 @@ import android.content.Context
 import android.widget.Toast
 import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
@@ -38,10 +38,9 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,6 +51,9 @@ import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogButton
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogCard
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogOption
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
+import com.tvbox.kotlin.core.ui.input.polarisTextFieldBorder
+import com.tvbox.kotlin.core.ui.input.rememberPolarisEditableText
+import com.tvbox.kotlin.core.ui.input.rememberPolarisTextFieldEditing
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -72,9 +74,7 @@ class DanmuSearchDialog(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val results = mutableStateListOf<PlayResolver.OnlineDanmuItem>()
-    private var inputValue by mutableStateOf(
-        TextFieldValue(initialKeyword, selection = TextRange(initialKeyword.length))
-    )
+    private var inputValue by mutableStateOf(initialKeyword)
     private var loadingTip by mutableStateOf<Int?>(null)
     private var showEmpty by mutableStateOf(false)
     private var showResults by mutableStateOf(true)
@@ -181,7 +181,7 @@ class DanmuSearchDialog(
 
     /** 按输入关键字搜索候选弹幕 */
     private fun search() {
-        val keyword = inputValue.text.trim()
+        val keyword = inputValue.trim()
         if (keyword.isEmpty()) {
             PolarisToast.makeText(context, uiR.string.danmu_search_empty_input, Toast.LENGTH_SHORT).show()
             return
@@ -238,24 +238,28 @@ class DanmuSearchDialog(
 
     @androidx.compose.runtime.Composable
     private fun SearchInput(
-        value: TextFieldValue,
-        onValueChange: (TextFieldValue) -> Unit,
+        value: String,
+        onValueChange: (String) -> Unit,
         modifier: Modifier = Modifier,
         focusRequester: FocusRequester,
         onSearch: () -> Unit,
         onMoveRight: () -> Unit,
     ) {
         val shape = RoundedCornerShape(10.dp)
+        // 聚焦只选中输入框，按 OK/回车或点击才进入编辑并弹输入法；编辑态回车直接发起搜索
+        val editor = rememberPolarisTextFieldEditing()
+        val field = rememberPolarisEditableText(editor, value, onValueChange)
+        val focusManager = LocalFocusManager.current
         Box(
             modifier = modifier
                 .height(polarisVs(60))
                 .clip(shape)
                 .background(MaterialTheme.colorScheme.surfaceVariant)
-                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), shape)
+                .polarisTextFieldBorder(editor, shape)
                 .padding(horizontal = polarisVs(20)),
             contentAlignment = Alignment.CenterStart,
         ) {
-            if (value.text.isEmpty()) {
+            if (value.isEmpty()) {
                 Text(
                     text = stringResource(uiR.string.danmu_search_hint),
                     style = MaterialTheme.typography.bodyMedium,
@@ -265,37 +269,27 @@ class DanmuSearchDialog(
                 )
             }
             BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
+                value = field.value,
+                onValueChange = field::onValueChange,
                 singleLine = true,
+                readOnly = editor.readOnly,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(
                     color = MaterialTheme.colorScheme.onSurface,
                 ),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .focusRequester(focusRequester)
-                    .onPreviewKeyEvent { event ->
-                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                        when (event.key) {
-                            Key.Enter, Key.DirectionCenter -> {
-                                onSearch()
-                                true
-                            }
-                            Key.DirectionRight -> {
-                                val selection = value.selection
-                                if (value.text.isEmpty() ||
-                                    (selection.collapsed && selection.end == value.text.length)
-                                ) {
-                                    onMoveRight()
-                                    true
-                                } else {
-                                    false
-                                }
-                            }
-                            else -> false
-                        }
-                    },
+                    .then(
+                        editor.inputModifier(
+                            focusRequester = focusRequester,
+                            // 非编辑态向右移出输入框到搜索按钮，其余方向交给焦点系统
+                            onMoveFocus = { direction ->
+                                if (direction == FocusDirection.Right) onMoveRight()
+                                else focusManager.moveFocus(direction)
+                            },
+                            onConfirm = onSearch,
+                        )
+                    ),
             )
         }
     }

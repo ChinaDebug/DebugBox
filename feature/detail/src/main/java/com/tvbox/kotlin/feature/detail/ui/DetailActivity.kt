@@ -106,6 +106,8 @@ class DetailActivity : AppCompatActivity() {
             playFragment = PlayFragment().apply {
                 playSuccessListener = { success -> playSuccess = success }
                 episodeChangedListener = { flag, index -> onPreviewEpisodeChanged(flag, index) }
+                sortChangedListener = { reverse, index -> viewModel.onPlayerSortChanged(reverse, index) }
+                flagChangedListener = { flag -> viewModel.onPlayerFlagChanged(flag) }
             }
         }
 
@@ -160,12 +162,20 @@ class DetailActivity : AppCompatActivity() {
                         onToggleFullScreen = ::toggleFullPreview,
                         onBack = ::handleBack,
                         onToggleCollect = { viewModel.toggleCollect() },
-                        onToggleSort = { viewModel.toggleSort() },
+                        onToggleSort = {
+                            viewModel.toggleSort()
+                            // 同步给已挂载的预览播放器，选集面板与详情页共用同一排序
+                            viewModel.vodInfo.value?.let { playFragment?.updateVodInfo(it) }
+                        },
                         onQuickSearch = { viewModel.vodInfo.value?.name?.let(::showQuickSearch) },
                         onPush = ::showPushDialog,
                         onShowDesc = ::showDescDialog,
                         onCopyUrl = ::copyPlayUrl,
-                        onSelectFlag = { flag -> viewModel.selectFlag(flag, triggerPlay = false) },
+                        onSelectFlag = { flag ->
+                            viewModel.selectFlag(flag, triggerPlay = false)
+                            // 同步给已挂载的预览播放器，选集面板线路选中跟随详情页
+                            viewModel.vodInfo.value?.let { playFragment?.updateVodInfo(it) }
+                        },
                         onSelectEpisode = ::selectEpisode,
                         onRetry = { viewModel.retry() },
                     )
@@ -386,35 +396,8 @@ class DetailActivity : AppCompatActivity() {
         }
 
         if (showPreview) {
-            if (previewVodInfo == null) {
-                previewVodInfo = runCatching { info.clone() as VodInfo }.getOrNull()
-            }
-            previewVodInfo?.let { preview ->
-                preview.playerCfg = info.playerCfg
-                preview.playFlag = info.playFlag
-                preview.playIndex = info.playIndex
-                preview.playGroup = info.playGroup
-                preview.reverseSort = info.reverseSort
-                preview.playGroupCount = info.playGroupCount
-                preview.playEpisodeIndex = info.playEpisodeIndex
-                preview.playEpisodeName = info.playEpisodeName
-                preview.seriesMap = LinkedHashMap<String, List<VodInfo.VodSeries>>().apply {
-                    info.seriesMap?.forEach { (key, value) ->
-                        put(
-                            key,
-                            value.map { series ->
-                                VodInfo.VodSeries().apply {
-                                    name = series.name
-                                    url = series.url
-                                    episodeId = series.episodeId
-                                    selected = series.selected
-                                }
-                            }
-                        )
-                    }
-                }
-                bundle.putSerializable("VodInfo", preview)
-            }
+            // 预览与详情页共用同一份剧集数据，正倒序、切集才能在两侧双向同步
+            previewVodInfo = info
             playFragment?.setData(bundle)
             previewPlayingFlag = info.playFlag ?: ""
             previewPlayIndex = info.getplayIndex()

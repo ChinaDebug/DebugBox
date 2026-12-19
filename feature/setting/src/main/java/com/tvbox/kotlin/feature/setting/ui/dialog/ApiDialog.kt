@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
@@ -29,17 +28,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -58,6 +51,9 @@ import com.tvbox.kotlin.core.ui.dialog.compose.PolarisComposeDialog
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogButton
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogCard
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
+import com.tvbox.kotlin.core.ui.input.polarisTextFieldBorder
+import com.tvbox.kotlin.core.ui.input.rememberPolarisEditableText
+import com.tvbox.kotlin.core.ui.input.rememberPolarisTextFieldEditing
 import com.tvbox.kotlin.feature.setting.ui.SettingViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -425,7 +421,10 @@ private fun UrlField(
     onLocal: () -> Unit,
     onClear: () -> Unit,
 ) {
-    val focusManager = LocalFocusManager.current
+    // 聚焦只选中输入框，按 OK/点击才进入编辑并弹输入法；返回键与移出焦点都会收起输入法
+    val editor = rememberPolarisTextFieldEditing()
+    // 进入编辑时光标统一落在文本末尾，避免追加输入时先跑到开头
+    val field = rememberPolarisEditableText(editor, value, onValueChange)
     val shape = RoundedCornerShape(10.dp)
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -436,6 +435,7 @@ private fun UrlField(
                 .weight(1f)
                 .heightIn(min = polarisVs(50))
                 .background(MaterialTheme.colorScheme.surfaceVariant, shape)
+                .polarisTextFieldBorder(editor, shape, idleColor = Color.Transparent)
                 .padding(horizontal = polarisVs(8), vertical = polarisVs(10)),
             contentAlignment = Alignment.CenterStart,
         ) {
@@ -448,30 +448,17 @@ private fun UrlField(
                 )
             }
             BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
+                value = field.value,
+                onValueChange = field::onValueChange,
                 singleLine = true,
+                readOnly = editor.readOnly,
                 textStyle = MaterialTheme.typography.bodySmall.copy(
                     color = MaterialTheme.colorScheme.onSurface,
                 ),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .onPreviewKeyEvent { event ->
-                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                        when (event.key) {
-                            // 遥控上下键在输入框之间移动焦点，左右键保留光标移动
-                            Key.DirectionUp -> {
-                                focusManager.moveFocus(FocusDirection.Up)
-                                true
-                            }
-                            Key.DirectionDown -> {
-                                focusManager.moveFocus(FocusDirection.Down)
-                                true
-                            }
-                            else -> false
-                        }
-                    },
+                    .then(editor.inputModifier()),
             )
         }
         Spacer(Modifier.width(polarisVs(5)))

@@ -1,5 +1,6 @@
 package com.tvbox.kotlin.feature.search.ui.compose
 
+import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -26,11 +27,11 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,8 +48,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tvbox.kotlin.core.common.bean.Movie
 import com.tvbox.kotlin.core.design.component.PolarisChip
@@ -68,12 +67,10 @@ import com.tvbox.kotlin.core.design.icon.PolarisIcons
 import com.tvbox.kotlin.core.design.scaffold.PolarisScaffold
 import com.tvbox.kotlin.core.design.window.LocalWindowSize
 import com.tvbox.kotlin.core.design.window.PolarisWindowSize
-import com.tvbox.kotlin.core.design.window.ProvideWindowSize
 import com.tvbox.kotlin.core.spider.ApiConfig
 import com.tvbox.kotlin.core.ui.AppNavigator
 import com.tvbox.kotlin.core.ui.R as uiR
-import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogBars
-import com.tvbox.kotlin.core.ui.dialog.compose.polarisDialogBorder
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisComposeDialog
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
 import com.tvbox.kotlin.feature.search.ui.SearchProgress
 import com.tvbox.kotlin.feature.search.ui.SearchState
@@ -342,13 +339,38 @@ fun FastSearchScreen(
 
     // 竖屏站点选择：竖排弹窗，避免顶部横向标签挤压
     if (showSiteDialog) {
-        Dialog(
-            onDismissRequest = { showSiteDialog = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-        ) {
-            PolarisDialogBars()
-            // Dialog 是独立窗口，需包一层 ProvideWindowSize 才会继承页面的设计基准
-            ProvideWindowSize {
+        val dialog = remember {
+            FastSearchSiteDialog(
+                context = context,
+                entries = siteEntries,
+                initialKey = selectedKey,
+                onSelected = { key ->
+                    selectedKey = key
+                    showSiteDialog = false
+                },
+                onDismiss = { showSiteDialog = false },
+            )
+        }
+        DisposableEffect(dialog) {
+            dialog.show()
+            onDispose { runCatching { if (dialog.isShowing) dialog.dismiss() } }
+        }
+    }
+}
+
+/** 聚合搜索站点筛选弹窗：站点名较长，竖排列表避免横向标签被挤压 */
+private class FastSearchSiteDialog(
+    context: Context,
+    private val entries: List<SiteEntry>,
+    initialKey: String?,
+    private val onSelected: (String?) -> Unit,
+    private val onDismiss: () -> Unit,
+) : PolarisComposeDialog(context) {
+
+    override fun onCancelDismiss() = onDismiss()
+
+    init {
+        setDialogContent { close ->
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = Color.Transparent,
@@ -377,21 +399,20 @@ fun FastSearchScreen(
                         ),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        items(siteEntries) { entry ->
+                        items(entries) { entry ->
                             SiteRow(
                                 name = if (entry.key == null) stringResource(uiR.string.fs_show_all)
                                 else entry.name,
                                 count = entry.count,
-                                selected = entry.key == selectedKey,
+                                selected = entry.key == initialKey,
                                 onClick = {
-                                    selectedKey = entry.key
-                                    showSiteDialog = false
+                                    close()
+                                    onSelected(entry.key)
                                 },
                             )
                         }
                     }
                 }
-            }
             }
         }
     }

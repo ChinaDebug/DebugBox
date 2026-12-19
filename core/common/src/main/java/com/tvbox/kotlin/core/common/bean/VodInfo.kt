@@ -212,3 +212,17 @@ class VodInfo : Serializable {
         }
     }
 }
+
+/**
+ * 集数分组粒度：集数越多每组越大。
+ * 详情页集数区与播放器选集面板共用该规则，避免两处分组数量不一致。
+ */
+fun episodeGroupSize(total: Int): Int = when {
+    total > 2500 -> 300
+    total > 1500 -> 200
+    total > 1000 -> 150
+    total > 500 -> 100
+    total > 300 -> 50
+    total > 100 -> 30
+    else -> 20
+}

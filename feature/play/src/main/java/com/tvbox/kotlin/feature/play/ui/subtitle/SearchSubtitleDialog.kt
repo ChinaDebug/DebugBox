@@ -8,8 +8,6 @@ import android.view.KeyEvent
 import android.widget.Toast
 import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,10 +42,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -62,6 +58,11 @@ import com.tvbox.kotlin.core.ui.dialog.compose.PolarisComposeDialog
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisDialogBorder
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisGlassSurfaceColor
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
+import com.tvbox.kotlin.core.ui.input.PolarisTextFieldEditing
+import com.tvbox.kotlin.core.ui.input.rememberPolarisEditableText
+import com.tvbox.kotlin.core.ui.input.polarisClearInputFocusOnBlankTap
+import com.tvbox.kotlin.core.ui.input.polarisTextFieldBorder
+import com.tvbox.kotlin.core.ui.input.rememberPolarisTextFieldEditing
 import kotlinx.coroutines.delay
 
 /** 压缩包搜索最大分页数 */
@@ -100,7 +101,7 @@ class SearchSubtitleDialog(context: Context) : PolarisComposeDialog(context) {
 
     /** 当前是否停留在搜索结果页（false 表示压缩包详情页） */
     private var searchPage by mutableStateOf(true)
-    private var searchFieldFocused by mutableStateOf(false)
+    private var searchFieldEditing by mutableStateOf(false)
 
     // ---------------- 搜索分页状态 ----------------
     private var page = 1
@@ -118,8 +119,8 @@ class SearchSubtitleDialog(context: Context) : PolarisComposeDialog(context) {
     init {
         setOnKeyListener { _, keyCode, event ->
             if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
-                // 输入法/输入框持焦点时，返回键先收起输入法并移出焦点
-                if (searchFieldFocused) {
+                // 输入框处于编辑态时，返回键先收起输入法并移出焦点；再次返回才关闭弹窗
+                if (searchFieldEditing) {
                     hideKeyboard?.invoke()
                     // 收起输入法后焦点交给搜索按钮，避免返回键反复只收键盘
                     focusSearchButton?.invoke()
@@ -148,10 +149,13 @@ class SearchSubtitleDialog(context: Context) : PolarisComposeDialog(context) {
         val firstResultRequester = remember { FocusRequester() }
         val view = LocalView.current
         val shape = RoundedCornerShape(18.dp)
+        // 打开弹窗即为输入场景：自动进入编辑态并弹输入法，移焦或返回键退出编辑
+        val editor = rememberPolarisTextFieldEditing(autoEditing = true)
 
         SideEffect {
             hideKeyboard = { keyboard?.hide() }
             focusSearchButton = { runCatching { searchButtonRequester.requestFocus() } }
+            searchFieldEditing = editor.editing
         }
 
         // 首次显示：填入搜索词并聚焦输入框（等待弹窗窗口真正获得焦点后再请求）
@@ -164,7 +168,8 @@ class SearchSubtitleDialog(context: Context) : PolarisComposeDialog(context) {
                 delay(50)
                 if (view.hasWindowFocus()) {
                     if (runCatching { searchRequester.requestFocus() }.isSuccess) {
-                        keyboard?.show()
+                        // 进入编辑态即触发输入法弹出，无需再单独 show
+                        editor.startEditing()
                         return@LaunchedEffect
                     }
                 }
@@ -190,8 +195,9 @@ class SearchSubtitleDialog(context: Context) : PolarisComposeDialog(context) {
                     borderAlpha = 0.55f,
                     tint = polarisGlassSurfaceColor(),
                 )
-                // 吞掉卡片区域的点击但自身不获取焦点，避免抢占输入框初始焦点
-                .pointerInput(Unit) { detectTapGestures { } },
+                // 吞掉卡片点击但自身不获取焦点，避免抢占输入框初始焦点；
+                // 点卡片内空白同时释放输入框焦点并收起输入法
+                .polarisClearInputFocusOnBlankTap(),
             shape = shape,
             color = Color.Transparent,
         ) {
@@ -199,10 +205,7 @@ class SearchSubtitleDialog(context: Context) : PolarisComposeDialog(context) {
                 SearchRow(
                     searchRequester = searchRequester,
                     searchButtonRequester = searchButtonRequester,
-                    onFocus = { focused ->
-                        searchFieldFocused = focused
-                        if (focused) keyboard?.show()
-                    },
+                    editor = editor,
                 )
                 Spacer(Modifier.height(polarisVs(10)))
                 Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -242,9 +245,15 @@ class SearchSubtitleDialog(context: Context) : PolarisComposeDialog(context) {
     private fun SearchRow(
         searchRequester: FocusRequester,
         searchButtonRequester: FocusRequester,
-        onFocus: (Boolean) -> Unit,
+        editor: PolarisTextFieldEditing,
     ) {
         val shape = RoundedCornerShape(10.dp)
+        // 进入编辑时光标统一落在文本末尾，避免追加输入时先跑到开头
+        val field = rememberPolarisEditableText(
+            editor = editor,
+            text = searchText,
+            onTextChange = { searchText = it },
+        )
         Row(
             modifier = Modifier.fillMaxWidth().height(polarisVs(50)),
             verticalAlignment = Alignment.CenterVertically,
@@ -256,11 +265,7 @@ class SearchSubtitleDialog(context: Context) : PolarisComposeDialog(context) {
                     .fillMaxSize()
                     .clip(shape)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .border(
-                        1.dp,
-                        MaterialTheme.colorScheme.outline.copy(alpha = 0.40f),
-                        shape,
-                    )
+                    .polarisTextFieldBorder(editor, shape)
                     .padding(horizontal = polarisVs(20)),
                 contentAlignment = Alignment.CenterStart,
             ) {
@@ -273,9 +278,10 @@ class SearchSubtitleDialog(context: Context) : PolarisComposeDialog(context) {
                     )
                 }
                 BasicTextField(
-                    value = searchText,
-                    onValueChange = { searchText = it },
+                    value = field.value,
+                    onValueChange = field::onValueChange,
                     singleLine = true,
+                    readOnly = editor.readOnly,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(
                         color = MaterialTheme.colorScheme.onSurface,
                     ),
@@ -284,8 +290,12 @@ class SearchSubtitleDialog(context: Context) : PolarisComposeDialog(context) {
                     keyboardActions = KeyboardActions(onSearch = { search(searchText.trim()) }),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .focusRequester(searchRequester)
-                        .onFocusChanged { onFocus(it.isFocused) },
+                        .then(
+                            editor.inputModifier(
+                                focusRequester = searchRequester,
+                                onConfirm = { search(searchText.trim()) },
+                            )
+                        ),
                 )
             }
             Box(

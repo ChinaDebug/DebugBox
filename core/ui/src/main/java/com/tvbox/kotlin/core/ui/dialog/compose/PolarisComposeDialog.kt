@@ -7,10 +7,10 @@ import android.content.ContextWrapper
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import androidx.activity.ComponentActivity
 import androidx.core.view.WindowCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -48,7 +48,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -90,6 +89,10 @@ import com.tvbox.kotlin.core.design.window.PORTRAIT_DESIGN_WIDTH_DP
 import com.tvbox.kotlin.core.design.window.PolarisWindowSize
 import com.tvbox.kotlin.core.design.window.ProvideWindowSize
 import com.tvbox.kotlin.core.design.window.landscapeDesignWidth
+import com.tvbox.kotlin.core.ui.input.polarisClearInputFocusOnBlankTap
+import com.tvbox.kotlin.core.ui.input.polarisTextFieldBorder
+import com.tvbox.kotlin.core.ui.input.rememberPolarisEditableText
+import com.tvbox.kotlin.core.ui.input.rememberPolarisTextFieldEditing
 import com.tvbox.kotlin.core.ui.R as uiR
 import kotlinx.coroutines.delay
 import kotlin.math.sqrt
@@ -138,6 +141,7 @@ open class PolarisComposeDialog(
             // 弹窗是独立 ComposeView 根，需单独挂载竖屏设计基准密度，与页面保持同一缩放
             ProvideWindowSize {
                 PolarisTheme {
+                    val focusManager = LocalFocusManager.current
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -145,6 +149,9 @@ open class PolarisComposeDialog(
                             // 只拦截触摸关闭，自身不可聚焦，避免抢走弹窗内容的遥控焦点
                             .pointerInput(dismissOnTouchOutside) {
                                 detectTapGestures {
+                                    // 点弹窗空白先释放输入框焦点与输入法；
+                                    // 关闭弹窗的路径同样要先收键盘，避免窗口销毁时输入法短暂悬挂
+                                    focusManager.clearFocus()
                                     if (dismissOnTouchOutside) {
                                         onCancelDismiss()
                                         dismiss()
@@ -174,8 +181,28 @@ open class PolarisComposeDialog(
         )
     }
 
+    /**
+     * 统一返回键：Compose 焦点系统会把弹窗内的第一次 BACK 用于“退出焦点”，
+     * 事件被消费但没有任何关闭动作，表现为要按两次返回才关得掉。
+     * 这里在抬起事件没有被内容消费时兜底关闭一次；
+     * 输入法弹出时按键先由输入法窗口消费，不会走到这里，因此不影响“先收键盘”的交互。
+     */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BACK &&
+            event.action == KeyEvent.ACTION_UP &&
+            isShowing
+        ) {
+            if (!super.dispatchKeyEvent(event)) cancel()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun show() {
-        super.show()
+        if (isShowing) return
+        // 宿主 Activity 正在销毁或窗口 token 失效时 show 会抛 BadTokenException，
+        // 页面跳转瞬间打开弹窗容易命中，这里放弃弹出而不是崩溃
+        runCatching { super.show() }.onFailure { return }
         val window = window ?: return
         // 注意：不能在这里 clearFlags(FLAG_NOT_FOCUSABLE)。
         // 窗口已添加后再清除不可聚焦标记，部分设备/系统不会重新分配窗口焦点，
@@ -332,8 +359,9 @@ fun PolarisDialogCard(
                 borderAlpha = 0.55f,
                 tint = polarisGlassSurfaceColor(),
             )
-            // 吞掉卡片区域的点击但自身不获取焦点，避免抢占弹窗初始焦点
-            .pointerInput(Unit) { detectTapGestures { } },
+            // 吞掉卡片区域的点击但自身不获取焦点，避免抢占弹窗初始焦点；
+            // 卡片内空白点击同时释放输入框焦点与输入法
+            .polarisClearInputFocusOnBlankTap(),
         shape = shape,
         color = Color.Transparent,
     ) {
@@ -452,17 +480,14 @@ fun PolarisDialogOption(
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(10.dp)
     val primary = MaterialTheme.colorScheme.primary
-    val background = when {
-        focused -> primary.copy(alpha = 0.30f)
-        selected -> primary.copy(alpha = 0.18f)
+    // 焦点底色统一由 polarisFocus 绘制，这里只区分选中态，避免双层提亮
+    val background = if (selected) {
+        primary.copy(alpha = 0.18f)
+    } else {
         // 未选中项也给浅底色，避免列表项之间混为一体
-        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
     }
-    val contentColor = when {
-        focused -> MaterialTheme.colorScheme.onSurface
-        selected -> primary
-        else -> MaterialTheme.colorScheme.onSurface
-    }
+    val contentColor = if (selected) primary else MaterialTheme.colorScheme.onSurface
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -530,18 +555,12 @@ fun PolarisDialogSettingRow(
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(12.dp)
-    var rowFocused by remember { mutableStateOf(false) }
     Box(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = polarisVs(50))
-            .background(
-                // 聚焦时提亮为主题色，避免描边与背景双重高亮
-                if (rowFocused) MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)
-                else MaterialTheme.colorScheme.surfaceVariant,
-                shape,
-            )
-            .onFocusChanged { rowFocused = it.isFocused }
+            // 聚焦底色统一由 polarisFocus 绘制，行底色只表示可点击区域
+            .background(MaterialTheme.colorScheme.surfaceVariant, shape)
             .polarisFocus(shape = shape, scale = 1.01f, onClick = onClick)
             .padding(horizontal = polarisVs(20), vertical = polarisVs(10)),
         contentAlignment = Alignment.CenterStart,
@@ -580,7 +599,7 @@ fun PolarisDialogSettingRow(
 
 /**
  * 弹窗输入框：主题面板底 + 单行文本，高度为 vs_50。
- * 遥控上下键在输入框之间移动焦点，左右键保留光标移动。
+ * 聚焦只选中输入框，按 OK/回车或点击才进入编辑并弹输入法；返回键先收起输入法，上下键移出焦点。
  */
 @Composable
 fun PolarisDialogTextField(
@@ -590,7 +609,9 @@ fun PolarisDialogTextField(
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester? = null,
 ) {
-    val focusManager = LocalFocusManager.current
+    val editor = rememberPolarisTextFieldEditing()
+    // 进入编辑时光标统一落在文本末尾，避免追加输入时先跑到开头
+    val field = rememberPolarisEditableText(editor, value, onValueChange)
     val shape = RoundedCornerShape(10.dp)
     Box(
         modifier = modifier
@@ -598,11 +619,7 @@ fun PolarisDialogTextField(
             .heightIn(min = polarisVs(50))
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(
-                1.dp,
-                MaterialTheme.colorScheme.outline.copy(alpha = 0.40f),
-                shape,
-            )
+            .polarisTextFieldBorder(editor, shape)
             .padding(horizontal = polarisVs(15), vertical = polarisVs(10)),
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -616,30 +633,17 @@ fun PolarisDialogTextField(
             )
         }
         BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
+            value = field.value,
+            onValueChange = field::onValueChange,
             singleLine = true,
+            readOnly = editor.readOnly,
             textStyle = MaterialTheme.typography.bodyMedium.copy(
                 color = MaterialTheme.colorScheme.onSurface,
             ),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-                .onPreviewKeyEvent { event ->
-                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    when (event.key) {
-                        Key.DirectionUp -> {
-                            focusManager.moveFocus(FocusDirection.Up)
-                            true
-                        }
-                        Key.DirectionDown -> {
-                            focusManager.moveFocus(FocusDirection.Down)
-                            true
-                        }
-                        else -> false
-                    }
-                },
+                .then(editor.inputModifier(focusRequester = focusRequester)),
         )
     }
 }
@@ -732,7 +736,17 @@ fun PolarisGridSelectPanel(
                 borderAlpha = 0.55f,
                 tint = polarisGlassSurfaceColor(),
             )
-            .clickable(interactionSource = interaction, indication = null) { },
+            .clickable(interactionSource = interaction, indication = null) { }
+            .onPreviewKeyEvent { event ->
+                // 焦点系统会把第一次 BACK 用于退出焦点，导致弹窗需要按两次才关闭，
+                // 这里主动消费抬起事件并关闭
+                if (event.key == Key.Back && event.type == KeyEventType.KeyUp) {
+                    onDismiss()
+                    true
+                } else {
+                    false
+                }
+            },
         shape = RoundedCornerShape(20.dp),
         color = Color.Transparent,
     ) {

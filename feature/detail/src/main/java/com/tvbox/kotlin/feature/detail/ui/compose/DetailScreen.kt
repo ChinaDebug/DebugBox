@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -49,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -85,6 +87,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.tvbox.kotlin.core.common.bean.VodInfo
+import com.tvbox.kotlin.core.common.bean.episodeGroupSize
 import com.tvbox.kotlin.core.common.util.DeviceUtils
 import com.tvbox.kotlin.core.design.component.PolarisActionButton
 import com.tvbox.kotlin.core.design.component.PolarisAsyncImage
@@ -690,10 +693,36 @@ private fun SeriesSection(
             groupIndex = (selectedEpisode / groupCount.coerceAtLeast(1)).coerceIn(0, groupTotal - 1)
         }
     }
+    // 线路与分组为横向滚动条：高亮项滚到偏中位置，让左右两侧都留有可见邻项，
+    // 横竖屏切换后窗口尺寸变化需要重新校正位置
+    val flagListState = rememberLazyListState()
+    val currentFlagIndex = remember(flag, info.seriesFlags) {
+        info.seriesFlags.orEmpty().indexOfFirst { (it.name ?: "") == (flag ?: "") }
+    }
+    LaunchedEffect(currentFlagIndex, windowSize) {
+        if (currentFlagIndex >= 0) {
+            withFrameNanos { }
+            val viewport = flagListState.layoutInfo.let { it.viewportEndOffset - it.viewportStartOffset }
+            val offset = if (viewport > 0) -viewport / 3 else 0
+            runCatching { flagListState.animateScrollToItem(currentFlagIndex, offset) }
+        }
+    }
+    val groupListState = rememberLazyListState()
+    LaunchedEffect(groupIndex, groupTotal, windowSize) {
+        if (groupTotal > 0) {
+            withFrameNanos { }
+            val viewport = groupListState.layoutInfo.let { it.viewportEndOffset - it.viewportStartOffset }
+            val offset = if (viewport > 0) -viewport / 3 else 0
+            runCatching {
+                groupListState.animateScrollToItem(groupIndex.coerceIn(0, groupTotal - 1), offset)
+            }
+        }
+    }
 
     Column(modifier) {
         // 第一行：线路/播放源标签
         LazyRow(
+            state = flagListState,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             contentPadding = PaddingValues(horizontal = 2.dp),
         ) {
@@ -729,12 +758,14 @@ private fun SeriesSection(
                 else stringResource(uiR.string.det_sort_normal),
                 selected = sortReversed,
                 height = 28.dp,
-                modifier = Modifier.width(56.dp),
+                // 最小宽度而非固定宽度：字号档位放大后「正序/倒序」按内容撑开，避免被裁成省略号
+                modifier = Modifier.widthIn(min = 56.dp),
                 onClick = onToggleSort,
             )
             if (groupTotal > 1) {
                 Spacer(Modifier.width(6.dp))
                 LazyRow(
+                    state = groupListState,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     contentPadding = PaddingValues(horizontal = 2.dp),
                     modifier = Modifier.weight(1f),
@@ -886,15 +917,7 @@ private fun adaptiveEpisodeSpan(
 }
 
 /** 与旧详情页一致的分组粒度：剧集越多每组分集数越大 */
-private fun calculateGroupCount(size: Int): Int = when {
-    size > 2500 -> 300
-    size > 1500 -> 200
-    size > 1000 -> 150
-    size > 500 -> 100
-    size > 300 -> 50
-    size > 100 -> 30
-    else -> 20
-}
+private fun calculateGroupCount(size: Int): Int = episodeGroupSize(size)
 
 private fun removeHtmlTag(info: String?): String =
     info?.replace(Regex("<.*?>"), "")?.trim() ?: ""

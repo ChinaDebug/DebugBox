@@ -45,6 +45,8 @@ import com.tvbox.kotlin.core.design.window.ProvideWindowSize
 import com.tvbox.kotlin.core.player.MyVideoView
 import com.tvbox.kotlin.core.player.PlayerConstants
 import com.tvbox.kotlin.core.player.PlayerHelper
+import com.tvbox.kotlin.core.player.PictureScaleMode
+import com.tvbox.kotlin.core.player.PictureScaleSettings
 import com.tvbox.kotlin.core.ui.CoilUtils
 import com.tvbox.kotlin.core.ui.dialog.SelectDialog
 import com.tvbox.kotlin.core.ui.R as uiR
@@ -414,7 +416,7 @@ class LivePlayActivity : AppCompatActivity() {
 
     /** 装配 Media3 内核与渲染；直播内核恒定 Media3 */
     private fun updatePlayerCfg(forcePlayerType: Int = PlayerConstants.PLAYER_TYPE_MEDIA3) {
-        playerHelper.updateCfg(videoView, null, forcePlayerType, enableAnime4k = false)
+        playerHelper.updateCfg(videoView, null, forcePlayerType, enableAnime4k = true)
     }
 
     /** 已有一个待执行的线路异常任务；BUFFERING 抖动时不可反复重置，否则超时换源永远不触发 */
@@ -633,6 +635,7 @@ class LivePlayActivity : AppCompatActivity() {
             getString(uiR.string.live_menu_line),
             getString(uiR.string.live_menu_timeout),
             getString(uiR.string.live_menu_pref),
+            getString(uiR.string.picture_scale_group),
             getString(uiR.string.live_menu_addr),
             getString(uiR.string.live_menu_exit)
         )
@@ -648,10 +651,18 @@ class LivePlayActivity : AppCompatActivity() {
             getString(uiR.string.live_pref_fav_channel)
         )
         val liveAddrItems = listOf(getString(uiR.string.live_addr_history))
+        // 直播与点播一致走 GL 常驻链，四种比例都由链尾采样变换实现
+        val scaleItems = listOf(
+            getString(uiR.string.picture_scale_fit),
+            getString(uiR.string.picture_scale_crop),
+            getString(uiR.string.picture_scale_stretch),
+            getString(uiR.string.picture_scale_original)
+        )
         val allItems = listOf(
             emptyList(),        // 线路选择，运行时动态填充
             timeoutItems,
             personalItems,
+            scaleItems,
             liveAddrItems,
             emptyList()         // 退出直播：点击分组即直接退出
         )
@@ -671,6 +682,8 @@ class LivePlayActivity : AppCompatActivity() {
         setSettingItemSelected(2, 2, appPreferences.getBoolean(AppConstants.LIVE_CHANNEL_REVERSE, false))
         setSettingItemSelected(2, 3, appPreferences.getBoolean(AppConstants.LIVE_CROSS_GROUP, false))
         setSettingItemSelected(2, 4, appPreferences.getBoolean(AppConstants.LIVE_SKIP_PASSWORD, false))
+        // 画面比例沿用全局偏好，与点播播放器共用
+        setSettingItemSelected(3, PictureScaleSettings.current().ordinal, true)
     }
 
     private fun setSettingItemSelected(groupIndex: Int, itemIndex: Int, selected: Boolean) {
@@ -701,8 +714,9 @@ class LivePlayActivity : AppCompatActivity() {
             }
             1 -> showSettingItems(1, appPreferences.getInt(AppConstants.LIVE_CONNECT_TIMEOUT, 2))
             2 -> showSettingItems(2, -1)
-            3 -> showSettingItems(3, -1)
-            4 -> {
+            3 -> showSettingItems(3, PictureScaleSettings.current().ordinal)
+            4 -> showSettingItems(4, -1)
+            5 -> {
                 // 退出直播：点击分组即直接退出
                 finish()
                 return
@@ -744,8 +758,13 @@ class LivePlayActivity : AppCompatActivity() {
                 savePref(AppConstants.LIVE_CONNECT_TIMEOUT, position)
             }
             2 -> handlePersonalSetting(position)
-            3 -> showLiveHistoryDialog()
-            4 -> finish()
+            3 -> {
+                markSingleSelected(groupIndex, position)
+                val mode = PictureScaleMode.entries.getOrNull(position) ?: PictureScaleMode.Fit
+                videoView.setPictureScaleMode(mode)
+            }
+            4 -> showLiveHistoryDialog()
+            5 -> finish()
         }
         resetHideSettingLayout()
     }

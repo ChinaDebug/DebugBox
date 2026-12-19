@@ -29,6 +29,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -67,7 +68,7 @@ class DanmuSettingDialog(
     )
 
     private var onOffIndex by mutableIntStateOf(
-        if (AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false)) 0 else 1
+        if (AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false)) 1 else 0
     )
     private var randomColor by mutableStateOf(
         AppPreferencesHolder.getBoolean(AppConstants.DANMU_COLOR, false)
@@ -117,13 +118,13 @@ class DanmuSettingDialog(
                     ChoiceRow(
                         label = stringResource(uiR.string.danmu_enable),
                         options = listOf(
-                            stringResource(uiR.string.state_on),
                             stringResource(uiR.string.state_off),
+                            stringResource(uiR.string.state_on),
                         ),
                         selected = onOffIndex,
                     ) { position ->
                         onOffIndex = position
-                        val open = position == 0
+                        val open = position == 1
                         AppPreferencesHolder.putBooleanSync(AppConstants.DANMU_OPEN, open)
                         onChanged(open, open)
                     }
@@ -375,7 +376,14 @@ class DanmuSettingDialog(
                 .clip(shape)
                 .background(background, shape)
                 .onFocusChanged { focused = it.isFocused }
-                .polarisFocus(shape = shape, scale = 1.02f, focusRing = 2.dp, onClick = onClick)
+                .polarisFocus(
+                    shape = shape,
+                    scale = 1.02f,
+                    focusRing = 2.dp,
+                    // 聚焦底色由本组件自行绘制，关闭统一底色避免双层提亮
+                    focusBackground = Color.Transparent,
+                    onClick = onClick,
+                )
                 .padding(horizontal = polarisVs(12)),
             contentAlignment = Alignment.Center,
         ) {

@@ -32,14 +32,17 @@ class CmsApi @Inject constructor(
      * 直连 GET 采集站接口，失败返回 null。
      *
      * 先以浏览器 UA 请求：部分站点（如樱花）对 okhttp UA 直接返回 403；
-     * 仅在被 UA 拦截（401/403/406）时改用 okhttp UA 重试，超时/断网等失败不重试，
-     * 避免单次请求翻倍等待。
+     * 被 UA 拦截（401/403/406）或被重定向到站点网页（200 的 HTML）时改用 okhttp UA 重试，
+     * 超时/断网等失败不重试，避免单次请求翻倍等待。
      */
     fun get(url: String, params: Map<String, String>): String? {
         if (url.isBlank()) return null
         val first = executeGet(url, params, USER_AGENT)
-        if (first.second != null) return first.second
-        return if (first.first in UA_BLOCK_CODES) executeGet(url, params, LEGACY_USER_AGENT).second else null
+        val webPage = first.second?.let(::isWebPage) == true
+        if (first.second != null && !webPage) return first.second
+        // 只有拿到的不是接口数据时换 okhttp UA 才值得再请求一次
+        if (!webPage && first.first !in UA_BLOCK_CODES) return null
+        return executeGet(url, params, LEGACY_USER_AGENT).second
     }
 
     /** 以指定 UA 执行一次 GET，返回 (HTTP 状态码, 响应体)，异常时状态码为 0 */
@@ -466,4 +469,36 @@ class CmsApi @Inject constructor(
         /** 单次采集站请求的绝对超时（毫秒），与搜索单源超时一致，避免慢源拖住整体搜索 */
         const val REQUEST_TIMEOUT_MS = 10_000L
     }
+}
+
+/**
+ * 判断响应是否为网页文档而非接口数据：
+ * CMS 接口只可能是 JSON（`{` / `[`）或 XML（`<?xml`、`<rss`、`<list`、`<xml`），
+ * 其余以 `<` 开头的内容（`<!doctype html`、`<html`、`<script`、`<meta` 等）都是站点网页，
+ * 多为防盗链、域名停靠或首页重定向的结果。
+ */
+internal fun isWebPage(text: String): Boolean {
+    val head = text.trimStart().lowercase()
+    if (!head.startsWith("<")) return false
+    return !(head.startsWith("<?xml") || head.startsWith("<rss") ||
+        head.startsWith("<list") || head.startsWith("<xml"))
+}
+
+/**
+ * 判断订阅内容是否像配置：
+ * 订阅接口只会返回 JSON，部分源返回 base64 编码后的 JSON。
+ * 被重定向到作者网页、防盗链提示页或纯文本错误页（例如 "Not Found"、JS 跳转说明）时
+ * 一律判为非配置，避免把网页内容当成配置解析并写入缓存。
+ */
+internal fun looksLikeConfigContent(text: String): Boolean {
+    val trimmed = text.trimStart('\uFEFF', ' ', '\t', '\r', '\n')
+    if (trimmed.startsWith("{")) return true
+    // base64 编码的订阅：去空白后解码，解出 JSON 才算有效
+    val compact = trimmed.filterNot { it.isWhitespace() }
+    if (compact.length < 16) return false
+    val decoded = runCatching {
+        String(Base64.decode(compact, Base64.DEFAULT), Charsets.UTF_8)
+            .trimStart('\uFEFF', ' ', '\t', '\r', '\n')
+    }.getOrNull()
+    return decoded?.startsWith("{") == true
 }

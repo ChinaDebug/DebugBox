@@ -1110,6 +1110,27 @@ class PlayViewModel @Inject constructor(
     }
 
     /**
+     * 切换当前线路但不触发播放：按集名匹配新线路的集索引，
+     * 与详情页选中线路的语义一致，只同步状态、不重新解析。
+     */
+    fun selectFlagSilently(flag: String) {
+        val info = _vodInfo.value ?: return
+        val map = info.seriesMap ?: return
+        val newList = map[flag] ?: return
+        if (newList.isEmpty() || info.playFlag == flag) return
+        val oldList = info.playFlag?.let { map[it] }
+        val currentName = oldList?.getOrNull(info.playEpisodeIndex)?.name
+        info.playFlag = flag
+        info.seriesFlags?.forEach { it.selected = (it.name == flag) }
+        val newIndex = currentName?.let { name ->
+            newList.indexOfFirst { it.name == name }.takeIf { it >= 0 }
+        } ?: info.playEpisodeIndex.coerceIn(0, newList.lastIndex)
+        info.playEpisodeIndex = newIndex
+        info.updatePlayPositionFromEpisodeIndex()
+        // 仅当前会话状态：未产生观看行为，不写历史也不动进度键
+    }
+
+    /**
      * 切换播放线路（flag），并重置剧集索引到 0。
      * @return 新线路下第一集 URL，无剧集返回 null
      */
@@ -1129,17 +1150,15 @@ class PlayViewModel @Inject constructor(
         return series.url
     }
 
-    /** 反转当前线路的剧集顺序（与选集弹窗的倒序按钮同步），并保持当前集不变 */
+    /** 反转全部线路的剧集顺序（与详情页同一规则），并保持当前集不变 */
     fun reverseSeries() {
         val info = _vodInfo.value ?: return
         val flag = info.playFlag ?: return
-        val map = info.seriesMap ?: return
-        val list = map[flag] ?: return
+        val list = info.seriesMap?.get(flag) ?: return
         if (list.size < 2) return
         val currentIndex = info.playEpisodeIndex
-        val mutable = list.toMutableList()
-        java.util.Collections.reverse(mutable)
-        map[flag] = mutable
+        // 全部线路一起反转，否则切线路后顺序与详情页不一致
+        info.reverse()
         // 列表反转后必须同步翻转排序标记，否则后续续播方向与列表顺序相反
         info.reverseSort = !info.reverseSort
         val newIndex = list.size - 1 - currentIndex
@@ -1148,6 +1167,7 @@ class PlayViewModel @Inject constructor(
         info.playGroup = newIndex / groupCount
         info.playIndex = newIndex % groupCount
         info.saveCurrentEpisodeInfo()
+        // 排序只改当前会话数据，与详情页一致：暂停/退出时由统一保存流程写入历史
     }
 
     // ------------------------------------------------------------------

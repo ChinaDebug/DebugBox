@@ -246,6 +246,8 @@ private fun DriveRow(
             .polarisFocus(
                 shape = shape,
                 scale = 1.01f,
+                // 聚焦底色由本组件自行绘制，关闭统一底色避免双层提亮
+                focusBackground = Color.Transparent,
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
@@ -314,7 +316,13 @@ private fun HeaderIcon(
                 shape,
             )
             .onFocusChanged { focused = it.isFocused }
-            .polarisFocus(shape = shape, scale = 1.04f, onClick = onClick),
+            .polarisFocus(
+                shape = shape,
+                scale = 1.04f,
+                // 聚焦底色由本组件自行绘制，关闭统一底色避免双层提亮
+                focusBackground = Color.Transparent,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
