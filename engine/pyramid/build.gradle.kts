@@ -53,6 +53,17 @@ chaquopy {
     }
 }
 
+// Chaquopy 的 consumer proguard 文件由 export<Variant>ConsumerProguardFiles 生成，
+// AGP 9 未自动建立依赖，clean 后 merge<Variant>ConsumerProguardFiles 会因文件缺失失败
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        val suffix = variant.name.replaceFirstChar { it.uppercaseChar() }
+        tasks.matching { it.name == "merge${suffix}ConsumerProguardFiles" }.configureEach {
+            dependsOn("export${suffix}ConsumerProguardFiles")
+        }
+    }
+}
+
 dependencies {
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 }

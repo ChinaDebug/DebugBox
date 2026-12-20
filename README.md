@@ -18,6 +18,7 @@
 ### 点播
 - 硬解优先 / 软解优先 / 仅硬解 / 仅软解四种解码模式，音频统一 FFmpeg 软解并支持音频透传。
 - Anime4K 画质增强（仅硬解），参数实时生效。
+- 画面比例支持适应 / 填充 / 拉伸 / 原始四种模式；10bit HDR 片源默认跳过 GL 效果链规避显存带宽瓶颈，可在画面页手动放行。
 - 倍速、长按 2 倍速、片头片尾标记、跨集续播、播放进度记忆。
 - 字幕搜索、在线字幕、字幕样式与时间轴微调。
 - DLNA 投屏发送；接收端投屏服务可开关并自定义设备名。
@@ -26,7 +27,7 @@
 
 ### 直播
 - 频道分组、频道密码、台标、EPG 节目单与回看。
-- 自动换源：按 5~30 秒档位判定，每个线路先原地重试一次再切换，全部失败后提示一次并停止自动切源。
+- 自动换源：超时阈值按档位 × 5 秒计算（最短 3 秒，可关闭），每条线路先原地重试一次再切换，全部失败后提示一次并停止自动切源。
 - 横屏遥控：上下键换台、左右键换源/信息、数字键直达频道；竖屏节目单常驻并支持遥控浏览。
 - 进入直播自动播放上次记忆的频道与线路；切台时清除上一路残留画面。
 
@@ -53,7 +54,7 @@
 ### 网络与存储
 - 浏览器 UA 优先，401/403/406 时回退 okhttp UA。
 - TLS 兼容层使用系统支持套件，支持 DoH、Hosts 直连与广告域名拦截。
-- WebDAV 网盘浏览与播放；本地 HTTP 服务提供 `clan://` 配置读取。
+- WebDAV 与 Alist 网盘浏览与播放（Alist 走账号密码登录并换取直链）；本地 HTTP 服务提供 `clan://` 配置读取。
 
 ## 技术栈
 
@@ -83,7 +84,7 @@ feature/live            直播、EPG 与回看
 feature/setting         设置（订阅、播放、弹幕、字幕、主题、投屏等）
 feature/collect         收藏
 feature/history         历史
-feature/drive           网盘（WebDAV 等）
+feature/drive           网盘（WebDAV / Alist）
 feature/push            推送
 ```
 
@@ -92,6 +93,8 @@ feature/push            推送
 ## 构建
 
 环境要求：JDK 21、Android SDK（compileSdk 37）。`gradle.properties` 中的 `org.gradle.java.home` 请按本机 JDK 路径修改。
+
+构建工具链：Gradle 9.9.4、AGP 9.5.3、Kotlin 2.4.21（Compose 编译器插件）、KSP 2.3.15。KSP 保持默认增量处理；AGP 9.5 对 KSP 的 `2.2.10-2.0.2` 属普通依赖声明，版本目录直接声明更高版本即可，无需 `strictly` 强制覆盖。
 
 ```bash
 # 64 位 Release（arm64-v8a）
@@ -104,7 +107,7 @@ feature/push            推送
 ./gradlew.bat assembleRelease
 ```
 
-产物位于 `app/build/outputs/apk/<flavor>/release/`，文件名包含构建时间与 ABI。
+产物位于 `app/build/outputs/apk/<flavor>/release/`，命名为 `TVBox_CloudDebug-<构建时间>-<abi>_beta.apk`，构建时间格式为 `yyyyMMdd-HHmm`。
 
 签名配置：复制 `keystore.properties.example` 为 `keystore.properties`（已被 `.gitignore` 忽略），填入 keystore 路径与密码；也可通过 `SIGNING_KEYSTORE_FILE`、`SIGNING_STORE_PASSWORD`、`SIGNING_KEY_ALIAS`、`SIGNING_KEY_PASSWORD` 环境变量注入。
 
