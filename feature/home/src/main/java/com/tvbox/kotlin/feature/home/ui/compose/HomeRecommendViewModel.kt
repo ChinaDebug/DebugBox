@@ -86,12 +86,15 @@ class HomeRecommendViewModel @Inject constructor(
         }
     }
 
-    /** 站点推荐到达；仅在站点推荐模式且有数据时替换列表 */
+    /** 站点推荐到达；站点模式有数据时替换列表，无数据（如源不可用）时回退豆瓣热播 */
     fun onSiteVideos(videos: List<Movie.Video>) {
         siteVideos = videos
-        val state = _state.value
-        if (resolveMode() == RecommendMode.Site && videos.isNotEmpty()) {
-            _state.value = state.copy(mode = RecommendMode.Site, items = videos, loading = false)
+        if (resolveMode() != RecommendMode.Site) return
+        if (videos.isNotEmpty()) {
+            _state.value = _state.value.copy(mode = RecommendMode.Site, items = videos, loading = false)
+        } else {
+            // 新站点没有推荐数据时不能沿用上一个站点的列表，回退豆瓣热播
+            loadDouban(force = false)
         }
     }
 

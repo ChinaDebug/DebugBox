@@ -68,7 +68,6 @@
 
     // Settings Menu Page //
     <string name="mn_config">Subscription</string>
-    <string name="mn_home">Site</string>
     <string name="mn_home_show">Show Site</string>
     <string name="mn_home_type">Type</string>
     <string name="mn_home_rec_style">Home Lines</string>

@@ -97,6 +97,8 @@ class SearchSubtitleDialog(context: Context) : PolarisComposeDialog(context) {
     private var results by mutableStateOf<List<SubtitleBean>>(emptyList())
     private var loading by mutableStateOf(false)
     private var loadingTip by mutableStateOf("")
+    /** 结果区空态提示：搜索完成但没有匹配结果时直接显示在列表区域 */
+    private var emptyTip by mutableStateOf("")
     private var enableLoadMore by mutableStateOf(false)
 
     /** 当前是否停留在搜索结果页（false 表示压缩包详情页） */
@@ -211,6 +213,8 @@ class SearchSubtitleDialog(context: Context) : PolarisComposeDialog(context) {
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     if (loading) {
                         LoadingView()
+                    } else if (results.isEmpty() && emptyTip.isNotEmpty()) {
+                        EmptyView(emptyTip)
                     } else {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
@@ -380,6 +384,18 @@ class SearchSubtitleDialog(context: Context) : PolarisComposeDialog(context) {
         }
     }
 
+    @Composable
+    private fun EmptyView(tip: String) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(
+                text = tip,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+
     // ==================== 搜索逻辑 ====================
 
     /** 设置搜索词（移除常见视频扩展名后填入搜索框） */
@@ -399,6 +415,7 @@ class SearchSubtitleDialog(context: Context) : PolarisComposeDialog(context) {
         searchPage = true
         loadingTip = context.getString(uiR.string.subtitle_search_searching)
         loading = true
+        emptyTip = ""
         searchWord = wd
         page = 1
         loadingMore = false
@@ -421,6 +438,7 @@ class SearchSubtitleDialog(context: Context) : PolarisComposeDialog(context) {
             return
         }
         if (data.isNotEmpty()) {
+            emptyTip = ""
             if (subtitleData.isZip) {
                 if (subtitleData.isNew) {
                     results = data
@@ -438,6 +456,10 @@ class SearchSubtitleDialog(context: Context) : PolarisComposeDialog(context) {
             }
         } else {
             enableLoadMore = false
+            // 首屏无匹配时在结果区显示状态，而不是弹出一条气泡提示
+            if (subtitleData.isNew) {
+                emptyTip = context.getString(uiR.string.subtitle_search_no_result)
+            }
         }
     }
 
@@ -524,6 +546,7 @@ class SearchSubtitleDialog(context: Context) : PolarisComposeDialog(context) {
         // 关闭弹窗时清空上次搜索结果，避免下次打开仍显示旧数据
         results = emptyList()
         zipSubtitles.clear()
+        emptyTip = ""
         page = 1
         super.dismiss()
     }

@@ -494,7 +494,6 @@ class PlayerVodControlView @JvmOverloads constructor(
     }
 
     private fun configureSubtitleView(view: SimpleSubtitleView) {
-        val hostActivity = findActivity(context) ?: (context as? Activity)
         view.gravity = Gravity.CENTER
         view.setTextColor(SubtitleHelper.getTextColor())
         view.setBackGroundTextColor(SubtitleHelper.getStrokeColor())
@@ -504,9 +503,7 @@ class PlayerVodControlView @JvmOverloads constructor(
         } else {
             Typeface.DEFAULT
         }
-        if (hostActivity != null) {
-            view.setTextSize(SubtitleHelper.getTextSize(hostActivity).toFloat())
-        }
+        view.setTextSize(SubtitleHelper.getTextSize(context).toFloat())
         val h = PolarisMetrics.px(resources, CoreUiR.dimen.vs_20)
         val v = PolarisMetrics.px(resources, CoreUiR.dimen.vs_15)
         view.setPadding(h, v, h, v)

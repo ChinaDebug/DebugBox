@@ -276,11 +276,15 @@ class DanmuSettingDialog(
                         },
                     )
                     Spacer(Modifier.height(polarisVs(5)))
-                    PolarisDialogSettingRow(
-                        label = stringResource(uiR.string.danmu_api_title),
-                        value = apiLabel,
-                    ) {
-                        DanmuApiDialog(context) { url -> apiLabel = customApiLabel(url) }.show()
+                    if (searchAction != null) {
+                        PolarisDialogButton(
+                            text = stringResource(uiR.string.danmu_search_online),
+                            height = polarisVs(40),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            close()
+                            searchAction.invoke()
+                        }
                     }
                     if (restoreAction != null) {
                         Spacer(Modifier.height(polarisVs(10)))
@@ -293,16 +297,12 @@ class DanmuSettingDialog(
                             restoreAction.invoke()
                         }
                     }
-                    if (searchAction != null) {
-                        Spacer(Modifier.height(polarisVs(10)))
-                        PolarisDialogButton(
-                            text = stringResource(uiR.string.danmu_search_online),
-                            height = polarisVs(40),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            close()
-                            searchAction.invoke()
-                        }
+                    Spacer(Modifier.height(polarisVs(10)))
+                    PolarisDialogSettingRow(
+                        label = stringResource(uiR.string.danmu_api_title),
+                        value = apiLabel,
+                    ) {
+                        DanmuApiDialog(context) { url -> apiLabel = customApiLabel(url) }.show()
                     }
                 }
             }

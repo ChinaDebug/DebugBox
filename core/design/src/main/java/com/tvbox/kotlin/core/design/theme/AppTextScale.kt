@@ -1,7 +1,6 @@
 package com.tvbox.kotlin.core.design.theme
 
 import android.content.Context
-import android.content.res.Configuration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.text.font.FontWeight
@@ -96,10 +95,6 @@ object AppTextScale {
      */
     fun effectiveScale(portrait: Boolean): Float =
         if (portrait) 1f + (scale - 1f) * 0.5f else scale
-
-    /** 按方向判断竖屏 */
-    fun isPortrait(configuration: Configuration): Boolean =
-        configuration.orientation == Configuration.ORIENTATION_PORTRAIT
 }
 
 /** 显式写了 fontWeight 的组件用它读取档位，常规档保持设计稿字重 */

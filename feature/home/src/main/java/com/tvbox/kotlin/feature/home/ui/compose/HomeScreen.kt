@@ -215,6 +215,10 @@ fun HomeScreen(
     val current: MovieSort.SortData = selectedSort ?: fallbackSort
     // 分类条同样回退「首页」项：多仓待选时仍显示豆瓣热播标签，排版与普通订阅一致
     val displaySorts = if (sorts.isEmpty()) listOf(fallbackSort) else sorts
+    // 站点数据就绪前（冷启动配置加载、切换站点重载）显示加载动画，
+    // 避免直接露出豆瓣占位内容让人以为没有在加载
+    val homeLoading by homeViewModel.loading.collectAsStateWithLifecycle()
+    val showHomeLoading = homeLoading && sorts.isEmpty()
 
     // 站点推荐数据到达后同步给聚合页
     LaunchedEffect(homeVideos) { recommendViewModel.onSiteVideos(homeVideos) }
@@ -245,8 +249,22 @@ fun HomeScreen(
     // 分类条与卡片网格的焦点入口：修复遥控上下移动时的焦点跳转错乱
     val categoryFocusRequester = remember { FocusRequester() }
     val gridFocusRequester = remember { FocusRequester() }
+    // 导航栏「首页」的焦点入口：从内嵌页返回首页时把焦点同步过去
+    val homeNavFocusRequester = remember { FocusRequester() }
     var cardAreaFocused by remember { mutableStateOf(false) }
     var pullRefreshing by remember { mutableStateOf(false) }
+
+    // 内嵌页（文件/收藏/历史等）返回首页：高亮已切回首页，但焦点仍停在原按钮上，
+    // 这里等一帧布局完成后把焦点交还导航栏「首页」，避免遥控从错误位置继续
+    var lastEmbeddedPage by remember { mutableStateOf(embeddedPage) }
+    LaunchedEffect(embeddedPage) {
+        val fromEmbedded = lastEmbeddedPage.isNotEmpty()
+        lastEmbeddedPage = embeddedPage
+        if (fromEmbedded && embeddedPage.isEmpty()) {
+            withFrameNanos { }
+            runCatching { homeNavFocusRequester.requestFocus() }
+        }
+    }
 
     BackHandler {
         if (embeddedPage.isNotEmpty()) {
@@ -356,7 +374,7 @@ fun HomeScreen(
     // 站点弹窗与多仓弹窗共用同一份线路列表：待选状态优先，其余按当前订阅地址已保存的线路
     val lineDialogItems = if (pendingApiLines.isNotEmpty()) pendingApiLines else apiLines
 
-    // 没有任何可用站点时不弹站点选择（避免弹出空列表）
+    // 没有任何可用站点时不弹站点选择（避免弹出空列表），给出提示而不是静默无响应
     val openSourceDialog: () -> Unit = {
         if (apiConfig.getSourceBeanList().any { it.hide == 0 }) {
             // 每次弹出前按当前地址重新匹配多仓绑定关系，决定是否显示「多仓」入口
@@ -365,6 +383,8 @@ fun HomeScreen(
         } else if (lineDialogItems.isNotEmpty()) {
             // 多仓尚未选线路时没有可用站点：站点胶囊直接打开多仓线路列表
             showApiLineDialog = true
+        } else {
+            toastText = context.getString(uiR.string.toast_no_available_source)
         }
     }
 
@@ -408,6 +428,7 @@ fun HomeScreen(
                     selectedPage = embeddedPage,
                     historyChecking = historyChecking,
                     historyHasUpdate = historyHasUpdate,
+                    homeFocusRequester = homeNavFocusRequester,
                     onSearch = { navigator.goSearch(context) },
                     onHome = {
                         if (embeddedPage.isNotEmpty()) embeddedPage = "" else selectedId = "my0"
@@ -427,6 +448,7 @@ fun HomeScreen(
                     selectedPage = embeddedPage,
                     historyChecking = historyChecking,
                     historyHasUpdate = historyHasUpdate,
+                    homeFocusRequester = homeNavFocusRequester,
                     onHome = {
                         if (embeddedPage.isNotEmpty()) embeddedPage = "" else selectedId = "my0"
                     },
@@ -559,7 +581,11 @@ fun HomeScreen(
             }
             if (windowSize == PolarisWindowSize.Compact) {
                 // 竖屏：Hero、分类条与卡片作为同一个网格整体滚动，下拉刷新从页面顶部触发
-                HomeCompactContent(
+                if (showHomeLoading) {
+                    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                        PolarisLoading()
+                    }
+                } else HomeCompactContent(
                     sorts = displaySorts,
                     selectedId = current.id.orEmpty(),
                     current = current,
@@ -646,7 +672,13 @@ fun HomeScreen(
                 }
             }
             Box(Modifier.fillMaxWidth().weight(1f)) {
-                homeContent()
+                if (showHomeLoading) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        PolarisLoading()
+                    }
+                } else {
+                    homeContent()
+                }
             }
             }
             }
@@ -1347,6 +1379,7 @@ private fun HomeSideRail(
     selectedPage: String,
     historyChecking: Boolean,
     historyHasUpdate: Boolean,
+    homeFocusRequester: FocusRequester,
     onSearch: () -> Unit,
     onHome: () -> Unit,
     onHistory: () -> Unit,
@@ -1415,6 +1448,7 @@ private fun HomeSideRail(
                 selected = selectedPage.isEmpty(),
                 onClick = onHome,
                 compact = true,
+                focusRequester = homeFocusRequester,
             )
             // 启动检测更新时历史图标旋转，有更新时显示小红点
             val spin = rememberInfiniteTransition(label = "rail_history_check")
@@ -1549,6 +1583,7 @@ private fun RailItem(
     compact: Boolean = false,
     iconRotation: Float = 0f,
     showDot: Boolean = false,
+    focusRequester: FocusRequester? = null,
 ) {
     // 竖排胶囊：整项圆角 20dp，选中使用品牌色底，未选中使用低透明玻璃底
     val shape = RoundedCornerShape(20.dp)
@@ -1563,6 +1598,7 @@ private fun RailItem(
                     else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f),
                     shape,
                 )
+                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                 .polarisFocus(shape = shape, scale = 1.04f, onClick = onClick)
                 .clip(shape)
                 .padding(horizontal = 10.dp),

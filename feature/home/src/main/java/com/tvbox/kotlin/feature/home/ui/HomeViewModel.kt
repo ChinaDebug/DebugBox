@@ -137,7 +137,8 @@ class HomeViewModel @Inject constructor(
             appPreferences.put(AppConstants.API_URL, url)
             // 切换线路后仍保留多仓入口：按新地址重新读取绑定的线路列表
             _apiLines.value = readApiLines()
-            apiConfig.clearAllCache()
+            // 只清加载器与磁盘缓存：新线路失败时保留原站点列表，首页站点弹窗仍可打开
+            apiConfig.clearSourceCache()
             resetAndReload(false)
         }
     }

@@ -109,7 +109,6 @@ class SettingActivity : AppCompatActivity() {
             openApi = ::showApiDialog,
             openApiHistory = ::showApiHistoryDialog,
             openApiLine = ::showApiLineDialog,
-            pickHomeApi = ::showHomeApiDialog,
             toggleHomeShowSource = {
                 lifecycleScope.launch { viewModel.saveHomeShowSource(!viewModel.homeShowSource.value) }
             },
@@ -174,7 +173,6 @@ class SettingActivity : AppCompatActivity() {
                 PolarisTheme(accent = accent) {
                     SettingScreen(
                         viewModel = viewModel,
-                        apiConfig = apiConfig,
                         preferences = preferences,
                         actions = actions,
                         navigator = navigator,
@@ -316,30 +314,6 @@ class SettingActivity : AppCompatActivity() {
                     ).show()
                 }
             }
-        }.show()
-    }
-
-    /** 首页站点：复用首页 MENU 键的源切换弹窗（多列网格 + 动态宽度） */
-    private fun showHomeApiDialog(onSelected: (String) -> Unit) {
-        val sites = apiConfig.getSourceBeanList().filter { it.hide == 0 }
-        if (sites.isEmpty()) {
-            PolarisToast.makeText(this, getString(uiR.string.toast_no_available_source), Toast.LENGTH_SHORT).show()
-            return
-        }
-        val current = apiConfig.homeSourceBean
-        // 源数/20 决定额外列数与弹窗宽度（spanCount 0~2，列数 1~3，宽度 380+200*spanCount mm）
-        val extraSpan = minOf(2, (sites.size / 20.0).toInt())
-        SelectDialog(
-            this,
-            getString(uiR.string.dia_source),
-            sites,
-            { it.name ?: it.key ?: "" },
-            extraSpan + 1,
-            sites.indexOfFirst { it.key == current.key }.coerceAtLeast(0),
-            380 + 200 * extraSpan
-        ) { bean, _ ->
-            apiConfig.setSourceBean(bean)
-            onSelected(apiConfig.homeSourceBean.name.orEmpty())
         }.show()
     }
 

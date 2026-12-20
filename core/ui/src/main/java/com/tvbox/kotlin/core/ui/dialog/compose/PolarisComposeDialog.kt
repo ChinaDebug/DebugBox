@@ -57,12 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -79,6 +74,7 @@ import com.tvbox.kotlin.core.design.component.PolarisSolarLight
 import com.tvbox.kotlin.core.design.component.polarisGlass
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.tvbox.kotlin.core.common.LOG
 import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.design.scaffold.applyPolarisSystemBars
 import com.tvbox.kotlin.core.design.theme.PolarisTheme
@@ -142,6 +138,11 @@ open class PolarisComposeDialog(
             ProvideWindowSize {
                 PolarisTheme {
                     val focusManager = LocalFocusManager.current
+                    // 旋转后 Dialog 不会重走 show()：跟随配置变化重新应用系统栏，避免残留上一方向的显示策略
+                    val configuration = LocalConfiguration.current
+                    LaunchedEffect(configuration) {
+                        if (isShowing) applyWindowSystemBars()
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -203,7 +204,6 @@ open class PolarisComposeDialog(
         // 宿主 Activity 正在销毁或窗口 token 失效时 show 会抛 BadTokenException，
         // 页面跳转瞬间打开弹窗容易命中，这里放弃弹出而不是崩溃
         runCatching { super.show() }.onFailure { return }
-        val window = window ?: return
         // 注意：不能在这里 clearFlags(FLAG_NOT_FOCUSABLE)。
         // 窗口已添加后再清除不可聚焦标记，部分设备/系统不会重新分配窗口焦点，
         // 按键会落到下层 Activity（表现为弹窗内遥控无效、按键穿透触发底层页面操作）。
@@ -225,23 +225,23 @@ open class PolarisComposeDialog(
         // 横屏时挖孔位于左右短边，DEFAULT 模式下窗口会整块避开挖孔，
         // 竖屏：状态栏保持透明可见，内容延伸到状态栏下（与主题设置面板/首页沉浸一致）；
         // 横屏：隐藏系统栏保持沉浸，否则会露出黑色状态栏。挖孔属性已在 onCreate 中提前设置
+        applyWindowSystemBars()
+    }
+
+    /** 按当前横竖屏应用系统栏与窗口背景策略 */
+    private fun applyWindowSystemBars() {
+        val window = window ?: return
         val portrait = context.resources.configuration.orientation ==
             android.content.res.Configuration.ORIENTATION_PORTRAIT
         val lightIcons = isLightTheme()
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        // 窗口背景透明，系统栏区域才能透出下层画面而不是黑底
+        window.setBackgroundDrawable(
+            android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+        )
         if (portrait) {
-            WindowCompat.setDecorFitsSystemWindows(window, false)
-            // 窗口背景透明，状态栏区域才能透出下层画面而不是黑底
-            window.setBackgroundDrawable(
-                android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
-            )
             applyPolarisSystemBars(window, hide = false, lightIcons = lightIcons)
         } else {
-            WindowCompat.setDecorFitsSystemWindows(window, false)
-            // 横屏弹窗同样使用透明窗口背景：部分设备（如 Android 14 平板）会强制显示状态栏，
-            // 透明背景可保证状态栏区域透出页面而不是黑底
-            window.setBackgroundDrawable(
-                android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
-            )
             val hide = { applyPolarisSystemBars(window, hide = true, lightIcons = lightIcons) }
             hide()
             // 弹窗窗口刚显示时可能还未获得焦点，系统会丢弃隐藏请求，视觉上表现为横屏仍有黑色状态栏
@@ -282,7 +282,12 @@ open class PolarisComposeDialog(
 }
 
 private fun View.installComposeOwners(context: Context) {
-    val activity = context.findActivity() ?: return
+    val activity = context.findActivity()
+    if (activity == null) {
+        // 找不到宿主时 Compose 会缺少 Lifecycle 宿主，弹窗内容可能无法重组甚至崩溃，先留下定位线索
+        LOG.w("PolarisComposeDialog: context 无法解析 Activity，弹窗生命周期宿主缺失")
+        return
+    }
     (activity as? androidx.lifecycle.LifecycleOwner)?.let { setViewTreeLifecycleOwner(it) }
     (activity as? androidx.savedstate.SavedStateRegistryOwner)?.let {
         setViewTreeSavedStateRegistryOwner(it)
@@ -736,17 +741,7 @@ fun PolarisGridSelectPanel(
                 borderAlpha = 0.55f,
                 tint = polarisGlassSurfaceColor(),
             )
-            .clickable(interactionSource = interaction, indication = null) { }
-            .onPreviewKeyEvent { event ->
-                // 焦点系统会把第一次 BACK 用于退出焦点，导致弹窗需要按两次才关闭，
-                // 这里主动消费抬起事件并关闭
-                if (event.key == Key.Back && event.type == KeyEventType.KeyUp) {
-                    onDismiss()
-                    true
-                } else {
-                    false
-                }
-            },
+            .clickable(interactionSource = interaction, indication = null) { },
         shape = RoundedCornerShape(20.dp),
         color = Color.Transparent,
     ) {

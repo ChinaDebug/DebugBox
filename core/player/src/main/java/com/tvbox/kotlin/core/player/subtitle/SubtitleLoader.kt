@@ -1,7 +1,6 @@
 package com.tvbox.kotlin.core.player.subtitle
 
 import android.net.Uri
-import android.text.TextUtils
 import com.tvbox.kotlin.core.common.AppConstants
 import com.tvbox.kotlin.core.common.LOG
 import com.tvbox.kotlin.core.player.subtitle.exception.FatalParsingException
@@ -31,8 +30,6 @@ import java.nio.charset.StandardCharsets
 object SubtitleLoader {
 
     private const val TAG = "SubtitleLoader"
-    private const val USER_AGENT =
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/94.0.4606.54 Safari/537.36"
 
     /** 挂起加载字幕，内部在 IO 线程执行，失败返回 null */
     suspend fun loadSubtitle(path: String?): SubtitleLoadSuccessResult? {
@@ -51,16 +48,18 @@ object SubtitleLoader {
     @Throws(IOException::class, FatalParsingException::class)
     private fun loadFromRemote(remotePath: String): SubtitleLoadSuccessResult? {
         val url = remotePath.split("#").first()
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+        val remoteUrl = URL(url)
+        val conn = (remoteUrl.openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
             readTimeout = 15_000
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", AppConstants.UA_DESKTOP)
-            val referer = when {
-                remotePath.contains("alicloud") || remotePath.contains("aliyundrive") ->
-                    "https://www.aliyundrive.com/"
-                remotePath.contains("assrt.net") -> "https://secure.assrt.net/"
-                else -> ""
+            // assrt 字幕下载需要防盗链 Referer，跟随实际下载域名；URL 无主机名时不设，避免构造出无效 Referer
+            val refererHost = remoteUrl.host
+            val referer = if (remotePath.contains("assrt.net") && refererHost.isNotEmpty()) {
+                "https://$refererHost/"
+            } else {
+                ""
             }
             if (referer.isNotEmpty()) setRequestProperty("Referer", referer)
         }

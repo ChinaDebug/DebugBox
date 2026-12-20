@@ -24,6 +24,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -43,6 +45,8 @@ fun PolarisBottomBar(
     selectedPage: String = "",
     historyChecking: Boolean = false,
     historyHasUpdate: Boolean = false,
+    /** 首页按钮的焦点请求器：宿主从内嵌页返回首页时用它把焦点同步到「首页」 */
+    homeFocusRequester: FocusRequester? = null,
     onHome: () -> Unit,
     onHistory: () -> Unit,
     onLive: () -> Unit,
@@ -74,6 +78,7 @@ fun PolarisBottomBar(
                 // 首页时 selectedPage 为空串，需要一并视为首页选中
                 selectedPage.isEmpty() || selectedPage == "home",
                 onHome,
+                focusRequester = homeFocusRequester,
             )
             val spin = rememberInfiniteTransition(label = "bottom_history_check")
             val checkAngle by spin.animateFloat(
@@ -127,6 +132,7 @@ private fun BottomNavItem(
     onClick: () -> Unit,
     iconRotation: Float = 0f,
     showDot: Boolean = false,
+    focusRequester: FocusRequester? = null,
 ) {
     val shape = RoundedCornerShape(16.dp)
     // 外层不裁剪，小红点可贴在按钮右上角
@@ -138,6 +144,7 @@ private fun BottomNavItem(
                     if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent,
                     shape,
                 )
+                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                 .polarisFocus(shape = shape, scale = 1.06f, onClick = onClick)
                 .clip(shape),
             contentAlignment = Alignment.Center,

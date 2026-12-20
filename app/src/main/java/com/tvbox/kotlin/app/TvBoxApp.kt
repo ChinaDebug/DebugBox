@@ -11,6 +11,7 @@ import com.tvbox.kotlin.core.common.AppConstants
 import com.tvbox.kotlin.core.common.LOG
 import com.tvbox.kotlin.core.common.util.AppPreferences
 import com.tvbox.kotlin.core.common.util.AppPreferencesHolder
+import com.tvbox.kotlin.core.design.window.PolarisDevice
 import com.tvbox.kotlin.core.network.OkHttpHelper
 import com.tvbox.kotlin.core.player.MediaSources
 import com.tvbox.kotlin.core.server.cast.CastBridge
@@ -55,6 +56,8 @@ class TvBoxApp : Application(), coil3.SingletonImageLoader.Factory {
         val okHttpHelper = okHttpProvider.get()
         // 注册 core/ui 全局 Context（雷鸟/荐片等后台线程读取字符串资源需要，缺失会 IllegalStateException）
         UiResources.install(this)
+        // 设备形态（电视/无触摸）只判定一次：Compose 与 View 层共用，避免两处口径不一致
+        PolarisDevice.install(this)
         // 注册全局共享偏好实例，供 Activity 基类等非注入场景同步读取
         AppPreferences.setShared(preferences)
         // 注册 Holder 静态入口，供 Bean/工具类（HawkListHelper 等）静态访问偏好

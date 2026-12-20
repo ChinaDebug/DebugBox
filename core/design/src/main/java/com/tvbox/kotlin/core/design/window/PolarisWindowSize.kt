@@ -1,10 +1,10 @@
 package com.tvbox.kotlin.core.design.window
 
+import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalConfiguration
@@ -90,30 +90,103 @@ fun PolarisWindowSize.landscapeDesignWidth(): Float =
     if (this == PolarisWindowSize.Medium) MEDIUM_DESIGN_WIDTH_DP else LANDSCAPE_DESIGN_WIDTH_DP
 
 /**
- * View 层读取的设计基准快照：Compose 侧 [ProvideWindowSize] 写入，
- * View 层（播放器控制层、Toast）按同一档位换算像素。
+ * 设备形态快照：Compose 与 View 层共用同一份判定结果。
  *
- * 仅全屏窗口的 [ProvideWindowSize] 可写入；非全屏弹窗窗口若也写入会污染页面档位。
+ * 由 Application 启动时写入；未初始化时按非电视处理，保证首帧与旧行为一致。
  */
-object PolarisDesignSpec {
+object PolarisDevice {
 
     @Volatile
-    var windowSize: PolarisWindowSize = PolarisWindowSize.Expanded
+    var isTelevision: Boolean = false
         private set
 
-    fun update(size: PolarisWindowSize) {
-        windowSize = size
+    /** uiMode 为电视、具备 Leanback（电视/盒子标配）或无触摸能力，都按大屏处理，
+     * 避免 1080p 电视 960×540dp 的短边被误判为手机横屏 */
+    fun install(context: Context) {
+        val uiType = context.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK
+        isTelevision = uiType == Configuration.UI_MODE_TYPE_TELEVISION ||
+            context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
+            !context.packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
     }
+}
 
-    /** 当前横屏画布宽（竖屏仍按 720 设计稿宽折算） */
-    fun landscapeDesignWidth(): Float = windowSize.landscapeDesignWidth()
+/** 一次横竖屏换算的完整结果，Compose 与 View 层读同一份 */
+data class PolarisLayout(
+    val size: PolarisWindowSize,
+    val portrait: Boolean,
+    /** 逻辑宽折算到设计基准宽的倍率，1 表示窗口恰好等于设计基准 */
+    val zoom: Float,
+    /** 字号系数：已包含竖屏半档与窄横屏窗口的下限补偿 */
+    val textScale: Float,
+)
+
+/**
+ * 横竖屏换算的唯一入口。
+ *
+ * 方向只认 [Configuration.orientation]：窗口容器尺寸在旋转瞬间可能仍停在旧方向，
+ * 用它判断方向会出现「布局已横屏、字号仍按竖屏折算」的中间态，这正是切换后字号不一致的根源。
+ * 像素宽高按长短边取用，即使容器尺寸尚未交换宽高，也能得到正确的画布尺寸。
+ */
+object PolarisLayoutMath {
+
+    fun resolve(
+        configuration: Configuration,
+        density: Float,
+        widthPx: Int,
+        heightPx: Int,
+        isTelevision: Boolean,
+    ): PolarisLayout {
+        if (widthPx <= 0 || heightPx <= 0) {
+            // 首帧窗口尺寸尚未就绪：按横屏标准档兜底，避免按 0 宽度算出异常缩放
+            return PolarisLayout(
+                PolarisWindowSize.Expanded,
+                portrait = false,
+                zoom = 1f,
+                textScale = AppTextScale.effectiveScale(portrait = false),
+            )
+        }
+        val portrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+        val shortSide = minOf(widthPx, heightPx).toFloat()
+        val longSide = maxOf(widthPx, heightPx).toFloat()
+        // 竖屏宽取短边、横屏宽取长边，容忍容器尺寸滞后一帧未交换宽高
+        val width = if (portrait) shortSide else longSide
+        val height = if (portrait) longSide else shortSide
+        val safeDensity = if (density > 0f) density else 1f
+        val logicalWidth = width / safeDensity
+        val logicalHeight = height / safeDensity
+        val size = when {
+            portrait -> PolarisWindowSize.Compact
+            isTelevision || shortSide / safeDensity >= PHONE_SHORT_SIDE_DP ->
+                PolarisWindowSize.Expanded
+            else -> PolarisWindowSize.Medium
+        }
+        val zoom = if (portrait) {
+            (logicalWidth / PORTRAIT_DESIGN_WIDTH_DP)
+                .coerceIn(PORTRAIT_MIN_ZOOM, PORTRAIT_MAX_ZOOM)
+        } else {
+            val baseZoom = logicalWidth / size.landscapeDesignWidth()
+            // 超扁窗口（分屏、超宽比例）按宽度折算会把纵向内容挤到一屏只剩半行，用画布最小高度反推上限
+            val heightCap = if (logicalHeight > 0f) {
+                logicalHeight / MIN_LANDSCAPE_CANVAS_HEIGHT_DP
+            } else {
+                LANDSCAPE_MAX_ZOOM
+            }
+            min(baseZoom, heightCap).coerceIn(LANDSCAPE_MIN_ZOOM, LANDSCAPE_MAX_ZOOM)
+        }
+        // 字号系数独立于布局缩放：只影响 sp 换算，不改变 dp 排布；
+        // 竖屏只取半档增强（单排按钮等固定布局宽度紧），横屏全量生效
+        val textScale = AppTextScale.effectiveScale(portrait)
+        val effectiveTextScale = if (size == PolarisWindowSize.Compact || zoom >= LANDSCAPE_TEXT_FLOOR_ZOOM) {
+            textScale
+        } else {
+            (textScale * LANDSCAPE_TEXT_FLOOR_ZOOM / zoom).coerceAtMost(TEXT_SCALE_MAX)
+        }
+        return PolarisLayout(size, portrait, zoom, effectiveTextScale)
+    }
 }
 
 /**
  * 按设备真实形态提供断点，并统一折算设计基准密度。
- *
- * 方向判断直接使用窗口真实像素尺寸（[LocalWindowInfo.containerSize]，不受 density 影响），
- * 竖屏走紧凑布局；横屏再按输入方式与最短边区分手机与平板/电视。
  *
  * 竖屏密度折算：Compose 使用系统原始密度，相同的 dp 值在逻辑宽不等于设计基准时会整体偏小或偏大。
  * 这里按 [PORTRAIT_DESIGN_WIDTH_DP] 反算密度并同步缩放 [Configuration] 的逻辑宽高，
@@ -132,139 +205,51 @@ fun ProvideWindowSize(content: @Composable () -> Unit) {
     val containerSize = LocalWindowInfo.current.containerSize
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
-    val hasContainer = containerSize.width > 0 && containerSize.height > 0
-    val hasConfig = configuration.screenWidthDp > 0 && configuration.screenHeightDp > 0
-    // 方向切换瞬间（如播放器退出全屏）窗口容器尺寸仍停在旧方向且不会立即刷新，
-    // 此处与系统配置的方向矛盾时以配置为准，否则整页会继续按横屏排版
-    val directionConflict = hasContainer && hasConfig &&
-        (containerSize.width < containerSize.height) !=
-        (configuration.screenWidthDp < configuration.screenHeightDp)
-    // 电视与触摸屏共存的双端判定：uiMode 为电视、具备 Leanback（电视/盒子标配）或无触摸能力，
-    // 都按大屏处理，避免 1080p 电视 960×540dp 的短边被误判为手机横屏
-    val isTelevision = remember(context) {
-        val uiType = context.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK
-        uiType == Configuration.UI_MODE_TYPE_TELEVISION ||
-            context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
-            !context.packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
-    }
-    val size = remember(
-        containerSize,
-        configuration.screenWidthDp,
-        configuration.screenHeightDp,
+    val fallbackWidth = (configuration.screenWidthDp * density.density).roundToInt()
+    val fallbackHeight = (configuration.screenHeightDp * density.density).roundToInt()
+    val widthPx = if (containerSize.width > 0) containerSize.width else fallbackWidth
+    val heightPx = if (containerSize.height > 0) containerSize.height else fallbackHeight
+    val isTelevision = PolarisDevice.isTelevision
+    // 字号档位是可变状态：必须参与 remember key，否则切换档位时窗口尺寸未变，
+    // layout 不会重算，字号设置看起来失效
+    val textScaleOption = AppTextScale.scale
+    val layout = remember(
+        configuration,
         density.density,
+        widthPx,
+        heightPx,
         isTelevision,
+        textScaleOption,
     ) {
-        val useContainer = hasContainer && !directionConflict
-        val portrait = if (useContainer) {
-            containerSize.width < containerSize.height
-        } else {
-            configuration.screenWidthDp < configuration.screenHeightDp
-        }
-        if (portrait) {
-            PolarisWindowSize.Compact
-        } else {
-            val widthPx = if (useContainer) {
-                containerSize.width.toFloat()
-            } else {
-                configuration.screenWidthDp * density.density
-            }
-            val heightPx = if (useContainer) {
-                containerSize.height.toFloat()
-            } else {
-                configuration.screenHeightDp * density.density
-            }
-            val shortSideDp = if (density.density > 0f) {
-                min(widthPx, heightPx) / density.density
-            } else {
-                0f
-            }
-            when {
-                isTelevision || shortSideDp >= PHONE_SHORT_SIDE_DP -> PolarisWindowSize.Expanded
-                else -> PolarisWindowSize.Medium
-            }
-        }
+        PolarisLayoutMath.resolve(configuration, density.density, widthPx, heightPx, isTelevision)
     }
-    val zoom = remember(
-        size,
-        hasContainer,
-        containerSize,
-        configuration.screenWidthDp,
-        configuration.screenHeightDp,
-        density.density,
-    ) {
-        if (density.density <= 0f) {
-            1f
-        } else {
-            val widthPx = if (hasContainer && !directionConflict) {
-                containerSize.width.toFloat()
-            } else {
-                configuration.screenWidthDp * density.density
-            }
-            val heightPx = if (hasContainer && !directionConflict) {
-                containerSize.height.toFloat()
-            } else {
-                configuration.screenHeightDp * density.density
-            }
-            // 逻辑宽 = 像素宽 / 应用密度；各档分别折算到自己的设计基准，
-            // 否则手机横屏会停留在物理 dp（如 640dp）而按大画布渲染，元素被整体缩小
-            val logicalWidthDp = widthPx / density.density
-            val logicalHeightDp = heightPx / density.density
-            if (size == PolarisWindowSize.Compact) {
-                (logicalWidthDp / PORTRAIT_DESIGN_WIDTH_DP)
-                    .coerceIn(PORTRAIT_MIN_ZOOM, PORTRAIT_MAX_ZOOM)
-            } else {
-                val baseZoom = logicalWidthDp / size.landscapeDesignWidth()
-                // 超扁窗口（分屏、超宽比例）按宽度折算会把纵向内容挤到一屏只剩半行，
-                // 此处用画布最小高度反推上限兜底
-                val heightCap = if (logicalHeightDp > 0f) {
-                    logicalHeightDp / MIN_LANDSCAPE_CANVAS_HEIGHT_DP
-                } else {
-                    LANDSCAPE_MAX_ZOOM
-                }
-                min(baseZoom, heightCap)
-                    .coerceIn(LANDSCAPE_MIN_ZOOM, LANDSCAPE_MAX_ZOOM)
-            }
-        }
-    }
-    // 字号系数独立于布局缩放：只影响 sp 换算，不改变 dp 排布；
-    // 竖屏只取半档增强（单排按钮等固定布局宽度紧），横屏全量生效
-    val textScale = AppTextScale.effectiveScale(size == PolarisWindowSize.Compact)
-    val effectiveTextScale = remember(textScale, zoom, size) {
-        if (size == PolarisWindowSize.Compact || zoom >= LANDSCAPE_TEXT_FLOOR_ZOOM) {
-            textScale
-        } else {
-            (textScale * LANDSCAPE_TEXT_FLOOR_ZOOM / zoom).coerceAtMost(TEXT_SCALE_MAX)
-        }
-    }
+    val scaled = abs(layout.zoom - 1f) >= 0.001f
+    val textScaled = abs(layout.textScale - 1f) >= 0.001f
     // 始终保持同一组 CompositionLocal 槽位：竖屏缩放与横屏不缩放若走不同代码分支，
     // 旋转时 Compose 会判定内容调用点变化而重建整棵子树（AndroidView 宿主被重建，
     // 详情页预览 Fragment 仍挂在旧容器上，表现为全屏黑屏、返回后小窗消失）。
-    val scaled = abs(zoom - 1f) >= 0.001f
-    val textScaled = abs(effectiveTextScale - 1f) >= 0.001f
-    val effectiveDensity = remember(density, zoom, effectiveTextScale) {
+    val effectiveDensity = remember(density, layout.zoom, layout.textScale) {
         if (!scaled && !textScaled) {
             density
         } else {
             // fontScale 保留系统字体缩放，再叠加应用内字号档位，实现"字号可独立调整"
-            Density(density.density * zoom, density.fontScale * effectiveTextScale)
+            Density(density.density * layout.zoom, density.fontScale * layout.textScale)
         }
     }
-    val effectiveConfiguration = remember(configuration, zoom) {
+    val effectiveConfiguration = remember(configuration, layout.zoom) {
         if (!scaled) {
             configuration
         } else {
             Configuration(configuration).apply {
-                screenWidthDp = (configuration.screenWidthDp / zoom).roundToInt()
-                screenHeightDp = (configuration.screenHeightDp / zoom).roundToInt()
-                smallestScreenWidthDp = (configuration.smallestScreenWidthDp / zoom).roundToInt()
-                densityDpi = (configuration.densityDpi * zoom).roundToInt()
+                screenWidthDp = (configuration.screenWidthDp / layout.zoom).roundToInt()
+                screenHeightDp = (configuration.screenHeightDp / layout.zoom).roundToInt()
+                smallestScreenWidthDp = (configuration.smallestScreenWidthDp / layout.zoom).roundToInt()
+                densityDpi = (configuration.densityDpi * layout.zoom).roundToInt()
             }
         }
     }
-    // View 层（播放器控制层、Toast）不含 Compose 上下文，需要同步档位快照才能用同一画布宽换算
-    SideEffect { PolarisDesignSpec.update(size) }
     CompositionLocalProvider(
-        LocalWindowSize provides size,
+        LocalWindowSize provides layout.size,
         LocalDensity provides effectiveDensity,
         LocalConfiguration provides effectiveConfiguration,
         content = content,

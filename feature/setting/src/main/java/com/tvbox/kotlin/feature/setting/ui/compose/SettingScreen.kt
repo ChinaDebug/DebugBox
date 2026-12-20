@@ -104,7 +104,6 @@ import com.tvbox.kotlin.core.design.theme.PolarisThemeState
 import com.tvbox.kotlin.core.design.theme.PolarisThemeStore
 import com.tvbox.kotlin.core.design.window.LocalWindowSize
 import com.tvbox.kotlin.core.design.window.PolarisWindowSize
-import com.tvbox.kotlin.core.spider.ApiConfig
 import com.tvbox.kotlin.core.ui.R as uiR
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisComposeDialog
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisDialogBorder
@@ -136,7 +135,6 @@ class SettingActions(
     val openApi: () -> Unit = {},
     val openApiHistory: () -> Unit = {},
     val openApiLine: () -> Unit = {},
-    val pickHomeApi: (onSelected: (String) -> Unit) -> Unit = {},
     val toggleHomeShowSource: () -> Unit = {},
     val pickHomeRec: () -> Unit = {},
     val pickSearchView: () -> Unit = {},
@@ -173,7 +171,6 @@ class SettingActions(
 @Composable
 fun SettingScreen(
     viewModel: SettingViewModel,
-    apiConfig: ApiConfig,
     preferences: AppPreferences,
     actions: SettingActions,
     navigator: com.tvbox.kotlin.core.ui.AppNavigator? = null,
@@ -203,7 +200,6 @@ fun SettingScreen(
     val selected = remember(selectedName) {
         SettingCategory.entries.firstOrNull { it.name == selectedName } ?: SettingCategory.Home
     }
-    var homeApiName by remember { mutableStateOf(apiConfig.homeSourceBean.name) }
     var themeConfig by remember { mutableStateOf(PolarisThemeStore.read(context)) }
     var showThemeDialog by remember { mutableStateOf(false) }
     var castEnabled by remember {
@@ -401,11 +397,6 @@ fun SettingScreen(
                 ) {
                     when (selected) {
                         SettingCategory.Home -> {
-                            SettingRow(
-                                label = stringResource(uiR.string.mn_home),
-                                value = homeApiName,
-                                onClick = { actions.pickHomeApi { homeApiName = it } },
-                            )
                             SettingRow(
                                 label = stringResource(uiR.string.mn_home_show),
                                 value = if (homeShowSource) onValue else offValue,

@@ -51,13 +51,18 @@ class SubtitleRepository @Inject constructor(
     }
 
     private fun htmlRequest(url: String): Request {
+        // Referer 跟随实际请求域名：搜索/详情/下载可能落在不同候选域名上
+        val requestHost = url.toHttpUrlOrNull()?.host ?: activeHost
         return Request.Builder()
             .url(url)
             .get()
             .addHeader("User-Agent", AppConstants.UA_DESKTOP)
-            .addHeader("Referer", "$activeBase/")
+            .addHeader("Referer", "https://$requestHost/")
             .addHeader("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8")
             .addHeader("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
+            // 站点响应可能带较长缓存头：搜索结果按关键词区分，命中旧缓存会一直拿到空页面
+            .addHeader("Cache-Control", "no-cache")
+            .addHeader("Pragma", "no-cache")
             .build()
     }
 
@@ -71,11 +76,24 @@ class SubtitleRepository @Inject constructor(
             return
         }
         if (page == 1) pagesTotal = -1
-        searchByHost(activeHost, title, page, callback, retried = false)
+        searchByHosts(candidateHosts(), 0, title, page, callback)
     }
 
-    /** 指定 host 发起搜索，失败时自动切换到备用域名重试一次并记录生效域名 */
-    private fun searchByHost(host: String, title: String, page: Int, callback: (SubtitleData) -> Unit, retried: Boolean) {
+    /** 候选域名：当前生效域名优先，其余按预设顺序补充 */
+    private fun candidateHosts(): List<String> =
+        listOf(activeHost) + HOST_CANDIDATES.filter { it != activeHost }
+
+    /**
+     * 依次尝试候选域名搜索。
+     * 全部失败才上报错误；页面被重定向到首页等非搜索页时继续尝试下一个域名，
+     * 明确的无结果页面则直接返回空列表（避免把"没搜到"误报成网络错误）。
+     */
+    private fun searchByHosts(hosts: List<String>, index: Int, title: String, page: Int, callback: (SubtitleData) -> Unit) {
+        if (index >= hosts.size) {
+            post { callback(SubtitleData().apply { isNew = page <= 1; isZip = true; subtitleList = null }) }
+            return
+        }
+        val host = hosts[index]
         val url = HttpUrl.Builder()
             .scheme("https")
             .host(host)
@@ -87,30 +105,24 @@ class SubtitleRepository @Inject constructor(
             .build()
         okHttpHelper.client().newCall(htmlRequest(url.toString())).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
-                if (!retried) {
-                    // 主域名不可达：切换备用域名重试，并记录生效域名供后续详情/下载请求使用
-                    switchToFallback()
-                    searchByHost(ASSRT_HOST_FALLBACK, title, page, callback, retried = true)
-                } else {
-                    post { callback(SubtitleData().apply { isNew = page <= 1; isZip = true; subtitleList = null }) }
-                }
+                searchByHosts(hosts, index + 1, title, page, callback)
             }
 
             override fun onResponse(call: Call, response: Response) {
-                // 主域名返回非成功状态码（403/5xx 等）同样视为不可用，切换到备用域名重试
+                // 非成功状态码（403/5xx 等）视为该域名不可用，继续尝试下一个
                 if (!response.isSuccessful) {
                     response.close()
-                    if (!retried) {
-                        switchToFallback()
-                        searchByHost(ASSRT_HOST_FALLBACK, title, page, callback, retried = true)
-                    } else {
-                        post { callback(SubtitleData().apply { isNew = page <= 1; isZip = true; subtitleList = null }) }
-                    }
+                    searchByHosts(hosts, index + 1, title, page, callback)
                     return
                 }
                 try {
                     val content = response.body.string()
                     val doc = Jsoup.parse(content)
+                    if (!isSearchPage(doc)) {
+                        // 被重定向/风控到首页等页面，换域名继续尝试
+                        searchByHosts(hosts, index + 1, title, page, callback)
+                        return
+                    }
                     val data = mutableListOf<SubtitleBean>()
                     val items = doc.select(".resultcard .sublist_box_title a.introtitle")
                     for (item in items) {
@@ -119,10 +131,17 @@ class SubtitleRepository @Inject constructor(
                         if (href.isEmpty()) continue
                         data.add(SubtitleBean().apply {
                             name = title
-                            this.url = if (href.startsWith("http")) href else "$activeBase$href"
+                            this.url = if (href.startsWith("http")) href else "https://$host$href"
                             isZip = true
                         })
                     }
+                    if (data.isEmpty()) {
+                        // 无结果页面：保留当前域名，避免后续翻页继续换域名
+                        activeHost = host
+                        post { callback(SubtitleData().apply { isNew = page <= 1; isZip = true; subtitleList = emptyList() }) }
+                        return
+                    }
+                    activeHost = host
                     // 解析分页总数，供后续翻页提前结束
                     val pages = doc.select(".pagelinkcard a")
                     val lastPage = pages.lastOrNull()?.text().orEmpty()
@@ -132,21 +151,15 @@ class SubtitleRepository @Inject constructor(
                     }
                     post { callback(SubtitleData().apply { isNew = page <= 1; isZip = true; subtitleList = data }) }
                 } catch (e: Throwable) {
-                    if (!retried) {
-                        switchToFallback()
-                        searchByHost(ASSRT_HOST_FALLBACK, title, page, callback, retried = true)
-                    } else {
-                        post { callback(SubtitleData().apply { isNew = page <= 1; isZip = true; subtitleList = null }) }
-                    }
+                    searchByHosts(hosts, index + 1, title, page, callback)
                 }
             }
         })
     }
 
-    /** 切换并记录备用域名，后续详情页/下载请求跟随该域名，避免主站失效后链路全部落空 */
-    private fun switchToFallback() {
-        activeHost = ASSRT_HOST_FALLBACK
-    }
+    /** 是否为字幕站搜索页（无结果页也带结果容器；首页等重定向页面不满足） */
+    private fun isSearchPage(doc: org.jsoup.nodes.Document): Boolean =
+        doc.select(".resultcard, .pagelinkcard").isNotEmpty()
 
     private val regexShooterFileOnclick = Pattern.compile("onthefly\\(\"(\\d+)\",\"(\\d+)\",\"([\\s\\S]*)\"\\)")
 
@@ -174,6 +187,10 @@ class SubtitleRepository @Inject constructor(
                     return
                 }
                 try {
+                    // 详情页所在域名即为可用域名：下载地址需按该域名拼接，避免落到不可用的镜像；
+                    // 仅接受候选域名，搜索结果里的绝对地址可能指向 CDN，不能拿来当搜索域名
+                    pageUrl.toHttpUrlOrNull()?.host?.takeIf { it in HOST_CANDIDATES }
+                        ?.let { activeHost = it }
                     val content = response.body.string()
                     val doc = Jsoup.parse(content)
                     val data = mutableListOf<SubtitleBean>()
@@ -227,13 +244,19 @@ class SubtitleRepository @Inject constructor(
      * [onGiveUp] 在重试后仍失败或无法替换（已在备用域名上失败）时调用。
      */
     private fun retryWithFallbackUrl(url: String, retried: Boolean, onGiveUp: () -> Unit) {
-        val fallbackUrl = subtitleUrlWithHost(url, ASSRT_HOST_FALLBACK)
-        if (!retried && fallbackUrl != url) {
-            switchToFallback()
-            requestDetailPage(fallbackUrl, { onGiveUp() }, retried = true)
+        val alternateHost = alternateHostFor(url)
+        if (!retried && alternateHost != null) {
+            activeHost = alternateHost
+            requestDetailPage(subtitleUrlWithHost(url, alternateHost), { onGiveUp() }, retried = true)
         } else {
             onGiveUp()
         }
+    }
+
+    /** 与当前 URL 主机不同的候选域名：当前生效域名优先，失败时换到其它候选域名 */
+    private fun alternateHostFor(url: String): String? {
+        val current = url.toHttpUrlOrNull()?.host
+        return candidateHosts().firstOrNull { it != current }
     }
 
     /** 将 URL 主机替换为目标域名，解析失败或已为目标域名时原样返回 */
@@ -259,8 +282,9 @@ class SubtitleRepository @Inject constructor(
 
             override fun onResponse(call: Call, response: Response) {
                 val location = response.header("location")
+                // 只取跳转地址，响应体不参与解析，取到后立即释放连接
+                response.close()
                 if (location.isNullOrEmpty()) {
-                    response.close()
                     retryDownloadLocation(url, subtitle, loader, retried)
                     return
                 }
@@ -272,18 +296,22 @@ class SubtitleRepository @Inject constructor(
 
     /** 下载地址请求失败兜底：主机替换为备用域名重试一次，仍失败则上报地址解析失败 */
     private fun retryDownloadLocation(url: String, subtitle: SubtitleBean, loader: SearchSubtitleDialog.SubtitleLoader, retried: Boolean) {
-        val fallbackUrl = subtitleUrlWithHost(url, ASSRT_HOST_FALLBACK)
-        if (!retried && fallbackUrl != url) {
-            switchToFallback()
-            requestDownloadLocation(fallbackUrl, subtitle, loader, retried = true)
+        val alternateHost = alternateHostFor(url)
+        if (!retried && alternateHost != null) {
+            activeHost = alternateHost
+            requestDownloadLocation(subtitleUrlWithHost(url, alternateHost), subtitle, loader, retried = true)
         } else {
             post { loader.onLoadError(context.getString(uiR.string.subtitle_dl_addr_failed)) }
         }
     }
 
     companion object {
-        /** 主搜索域名，部分网络无法访问时自动切换到 [ASSRT_HOST_FALLBACK] 重试 */
+        /** 主搜索域名；不可达时按 [HOST_CANDIDATES] 顺序切换其它镜像 */
         private const val ASSRT_HOST = "2.assrt.net"
-        private const val ASSRT_HOST_FALLBACK = "www.assrt.net"
+        private const val ASSRT_HOST_MAIN = "assrt.net"
+        private const val ASSRT_HOST_SECURE = "secure.assrt.net"
+
+        /** 候选镜像域名：www.assrt.net 已返回 404，不再作为备用域名 */
+        private val HOST_CANDIDATES = listOf(ASSRT_HOST, ASSRT_HOST_MAIN, ASSRT_HOST_SECURE)
     }
 }

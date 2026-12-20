@@ -60,6 +60,10 @@ class OkHttpHelper @Inject constructor(
     @Volatile
     private var http11Client: OkHttpClient? = null
 
+    /** 订阅配置专用 client（收紧超时），随 [rebuildClients] 一并重建 */
+    @Volatile
+    private var configClient: OkHttpClient? = null
+
     /** 弹幕专用 client（放宽读超时），随 [rebuildClients] 一并重建 */
     @Volatile
     private var danmuClient: OkHttpClient? = null
@@ -126,6 +130,20 @@ class OkHttpHelper @Inject constructor(
         http11Client ?: buildClient(followRedirects = true, http11 = true).also { http11Client = it }
     }
 
+    /**
+     * 订阅配置专用：在 [http11Client] 基础上收紧超时。
+     * 拉取配置只是一份文本，失败时应尽快回退本地缓存，不能让用户等满两个全局超时周期。
+     */
+    fun configClient(): OkHttpClient = synchronized(this) {
+        configClient ?: http11Client().newBuilder()
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .callTimeout(20, TimeUnit.SECONDS)
+            .build()
+            .also { configClient = it }
+    }
+
     /** 重建全部客户端实例（DoH 等客户端级配置变更后调用，使新配置立即生效） */
     fun rebuildClients() {
         synchronized(this) {
@@ -133,6 +151,7 @@ class OkHttpHelper @Inject constructor(
             noRedirectClient = null
             checkApiClient = null
             http11Client = null
+            configClient = null
             danmuClient = null
             danmuClientReadTimeoutMs = 0L
         }

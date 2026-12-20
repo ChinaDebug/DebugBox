@@ -3,7 +3,6 @@ package com.tvbox.kotlin.core.spider
 import android.util.Base64
 import com.thoughtworks.xstream.XStream
 import com.thoughtworks.xstream.io.xml.DomDriver
-import com.tvbox.kotlin.core.common.LOG
 import com.tvbox.kotlin.core.common.bean.Movie
 import com.tvbox.kotlin.core.common.bean.SourceBean
 import com.tvbox.kotlin.core.common.util.DefaultConfig
@@ -178,9 +177,7 @@ class CmsApi @Inject constructor(
     fun homeContentJson(source: SourceBean): String {
         val api = source.api ?: return ""
         if (api.isBlank()) return ""
-        val result = fetchXmlClasses(api).ifEmpty { fetchJsonClasses(api) }
-        if (result.isEmpty()) LOG.w("采集站首页分类为空: ${source.name} $api")
-        return result
+        return fetchXmlClasses(api).ifEmpty { fetchJsonClasses(api) }
     }
 
     /** 请求 CMS XML 列表接口，解析 `<class><ty id="x">名称</ty></class>` 分类 */
@@ -486,18 +483,22 @@ internal fun isWebPage(text: String): Boolean {
 
 /**
  * 判断订阅内容是否像配置：
- * 订阅接口只会返回 JSON，部分源返回 base64 编码后的 JSON。
+ * 订阅接口只会返回 JSON，部分源返回 base64 编码后的 JSON（含 URL-safe 变体）。
  * 被重定向到作者网页、防盗链提示页或纯文本错误页（例如 "Not Found"、JS 跳转说明）时
  * 一律判为非配置，避免把网页内容当成配置解析并写入缓存。
+ * 必须在 [ApiConfig.findResult] 解密/解隐写之后调用，否则加密订阅会被误判。
  */
 internal fun looksLikeConfigContent(text: String): Boolean {
     val trimmed = text.trimStart('\uFEFF', ' ', '\t', '\r', '\n')
     if (trimmed.startsWith("{")) return true
-    // base64 编码的订阅：去空白后解码，解出 JSON 才算有效
+    // base64 编码的订阅：去空白后解码，解出 JSON 才算有效；URL_SAFE 兼容 -/_ 变体
     val compact = trimmed.filterNot { it.isWhitespace() }
     if (compact.length < 16) return false
     val decoded = runCatching {
-        String(Base64.decode(compact, Base64.DEFAULT), Charsets.UTF_8)
+        String(
+            Base64.decode(compact, Base64.DEFAULT or Base64.URL_SAFE or Base64.NO_WRAP),
+            Charsets.UTF_8
+        )
             .trimStart('\uFEFF', ' ', '\t', '\r', '\n')
     }.getOrNull()
     return decoded?.startsWith("{") == true

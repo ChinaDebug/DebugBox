@@ -221,13 +221,14 @@ class ApiConfig @Inject constructor(
                     .header("User-Agent", USER_AGENT)
                     .header("Accept", REQUEST_ACCEPT)
                     .build()
-                return okHttpHelper.http11Client().newCall(request).execute().use { response ->
+                return okHttpHelper.configClient().newCall(request).execute().use { response ->
                     if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
                     var result = response.body.string()
                     if (result.isBlank()) throw IOException("empty config response")
-                    // 被重定向到作者网页、防盗链提示页或纯文本错误页时 200 也不是配置，不能当配置解析
-                    if (!looksLikeConfigContent(result)) throw IOException("config response is not a config")
                     result = findResult(result, configKey)
+                    // 解密/解隐写后再判定内容形状：被重定向到作者网页、防盗链提示页或纯文本错误页时
+                    // 200 也不是配置；提前判定会把加密与 base64 订阅一并误杀
+                    if (!looksLikeConfigContent(result)) throw IOException("config response is not a config")
                     if (apiUrl.startsWith("clan")) {
                         result = clanContentFix(clanToAddress(apiUrl), result)
                     }
@@ -236,17 +237,31 @@ class ApiConfig @Inject constructor(
             } catch (e: Throwable) {
                 lastError = e
                 LOG.e(e)
+                // 超时说明该地址本身响应慢，重试只会让用户再等一个完整超时周期
+                if (e is java.io.InterruptedIOException) throw e
             }
         }
         throw lastError ?: IOException("empty config response")
     }
 
-    /** 订阅失败原因归类：TLS/解析/超时给中文可读提示，其余保留原始异常信息便于排查 */
+    /** 订阅失败原因归类：把网络层异常与原始提示转成可读中文 */
     private fun configErrorMessage(e: Throwable): String = when (e) {
         is javax.net.ssl.SSLException, is java.security.cert.CertificateException ->
             context.getString(R.string.config_err_tls)
         is java.net.UnknownHostException -> context.getString(R.string.config_err_dns)
-        is java.net.SocketTimeoutException -> context.getString(R.string.config_err_timeout)
+        // InterruptedIOException 同时覆盖连接/读取超时与 callTimeout，统一按超时提示
+        is java.io.InterruptedIOException -> context.getString(R.string.config_err_timeout)
+        is java.io.IOException -> {
+            val raw = e.message.orEmpty()
+            when {
+                raw.contains("not a config") -> context.getString(R.string.config_err_not_config)
+                raw.startsWith("HTTP ") ->
+                    context.getString(R.string.config_err_http, raw.removePrefix("HTTP ").trim())
+                raw.contains("empty config response") ->
+                    context.getString(R.string.config_err_empty_content)
+                else -> context.getString(R.string.config_err_network)
+            }
+        }
         else -> context.getString(R.string.config_err_fetch, e.message ?: "")
     }
 
@@ -441,36 +456,40 @@ class ApiConfig @Inject constructor(
         } catch (_: Throwable) {
             null
         }
-        synchronized(sourceBeanList) {
-            for (opt in sites ?: emptyList()) {
-                // 非对象元素跳过，避免 asJsonObject 抛异常中断整份配置解析
-                val obj = opt.takeIf { it.isJsonObject }?.asJsonObject ?: continue
-                // key/name/type/api 均为必填字段，用安全读取避免缺字段或值为 null 时 getAsString/getAsInt 抛 NPE
-                val siteKey = DefaultConfig.safeJsonString(obj, "key", "").trim()
-                if (siteKey.isEmpty()) continue
-                val sb = SourceBean()
-                sb.key = siteKey
-                sb.name = DefaultConfig.safeJsonString(obj, "name", siteKey).trim()
-                sb.type = DefaultConfig.safeJsonInt(obj, "type", 0)
-                sb.api = DefaultConfig.safeJsonString(obj, "api", "").trim()
-                sb.searchable = DefaultConfig.safeJsonInt(obj, "searchable", 1)
-                sb.quickSearch = DefaultConfig.safeJsonInt(obj, "quickSearch", 1)
-                if (siteKey.startsWith("py_")) {
-                    sb.filterable = 1
-                } else {
-                    sb.filterable = DefaultConfig.safeJsonInt(obj, "filterable", 1)
-                }
-                sb.hide = DefaultConfig.safeJsonInt(obj, "hide", 0)
-                sb.playerUrl = DefaultConfig.safeJsonString(obj, "playUrl", "")
-                sb.ext = DefaultConfig.safeJsonString(obj, "ext", "")
-                sb.jar = DefaultConfig.safeJsonString(obj, "jar", "")
-                sb.playerType = DefaultConfig.safeJsonInt(obj, "playerType", -1)
-                sb.categories = DefaultConfig.safeJsonStringList(obj, "categories")
-                sb.clickSelector = DefaultConfig.safeJsonString(obj, "click", "")
-                sb.style = DefaultConfig.safeJsonString(obj, "style", "")
-                if (firstSite == null && sb.hide == 0) firstSite = sb
-                sourceBeanList[siteKey] = sb
+        // 先解析到临时表，整份配置解析成功后再替换，避免解析失败时清掉原站点列表
+        val parsedSites = LinkedHashMap<String, SourceBean>()
+        for (opt in sites ?: emptyList()) {
+            // 非对象元素跳过，避免 asJsonObject 抛异常中断整份配置解析
+            val obj = opt.takeIf { it.isJsonObject }?.asJsonObject ?: continue
+            // key/name/type/api 均为必填字段，用安全读取避免缺字段或值为 null 时 getAsString/getAsInt 抛 NPE
+            val siteKey = DefaultConfig.safeJsonString(obj, "key", "").trim()
+            if (siteKey.isEmpty()) continue
+            val sb = SourceBean()
+            sb.key = siteKey
+            sb.name = DefaultConfig.safeJsonString(obj, "name", siteKey).trim()
+            sb.type = DefaultConfig.safeJsonInt(obj, "type", 0)
+            sb.api = DefaultConfig.safeJsonString(obj, "api", "").trim()
+            sb.searchable = DefaultConfig.safeJsonInt(obj, "searchable", 1)
+            sb.quickSearch = DefaultConfig.safeJsonInt(obj, "quickSearch", 1)
+            if (siteKey.startsWith("py_")) {
+                sb.filterable = 1
+            } else {
+                sb.filterable = DefaultConfig.safeJsonInt(obj, "filterable", 1)
             }
+            sb.hide = DefaultConfig.safeJsonInt(obj, "hide", 0)
+            sb.playerUrl = DefaultConfig.safeJsonString(obj, "playUrl", "")
+            sb.ext = DefaultConfig.safeJsonString(obj, "ext", "")
+            sb.jar = DefaultConfig.safeJsonString(obj, "jar", "")
+            sb.playerType = DefaultConfig.safeJsonInt(obj, "playerType", -1)
+            sb.categories = DefaultConfig.safeJsonStringList(obj, "categories")
+            sb.clickSelector = DefaultConfig.safeJsonString(obj, "click", "")
+            sb.style = DefaultConfig.safeJsonString(obj, "style", "")
+            if (firstSite == null && sb.hide == 0) firstSite = sb
+            parsedSites[siteKey] = sb
+        }
+        synchronized(sourceBeanList) {
+            sourceBeanList.clear()
+            sourceBeanList.putAll(parsedSites)
             if (sourceBeanList.isNotEmpty()) {
                 val home = appPreferences.getString(AppConstants.HOME_API, "")
                 val sh = getSource(home)
@@ -1504,8 +1523,11 @@ class ApiConfig @Inject constructor(
         }
     }
 
-    /** 清理全部缓存：爬虫加载器、jar 缓存目录、配置缓存，并重置首页源 */
-    fun clearAllCache() {
+    /**
+     * 切换订阅前清理加载器与磁盘缓存，保留内存中的站点、解析与首页状态：
+     * 新订阅加载失败时首页仍能打开原站点列表，不会因列表被清空而卡死。
+     */
+    fun clearSourceCache() {
         try {
             clearLoader()
             File(context.filesDir, "csp").takeIf { it.exists() }?.deleteRecursively()
@@ -1522,6 +1544,15 @@ class ApiConfig @Inject constructor(
             if (apiUrl.isNotEmpty()) {
                 File(context.filesDir, MD5.string2MD5(apiUrl) ?: "").takeIf { it.exists() }?.delete()
             }
+        } catch (e: Exception) {
+            LOG.e("清理爬虫缓存失败: ${e.message}")
+        }
+    }
+
+    /** 清理全部缓存：爬虫加载器、jar 缓存目录、配置缓存，并重置首页源 */
+    fun clearAllCache() {
+        clearSourceCache()
+        try {
             scope.launch { appPreferences.put(AppConstants.HOME_API, "") }
             synchronized(sourceBeanList) { sourceBeanList.clear() }
             synchronized(liveChannelGroupList) { liveChannelGroupList.clear() }

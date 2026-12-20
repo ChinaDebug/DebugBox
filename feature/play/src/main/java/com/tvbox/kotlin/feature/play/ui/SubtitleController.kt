@@ -56,6 +56,9 @@ class SubtitleController(
 
     /** 播放器准备完成后初始化字幕（当前仅支持外置字幕，内置轨道待底层接入） */
     fun initSubtitle() {
+        // 换集/重播后字幕视图会按布局默认值重建，先恢复用户保存的字号、颜色、描边、粗细与时间轴偏移
+        applySubtitleStyle()
+        host.subtitleView?.setSubtitleDelay(SubtitleHelper.getTimeDelay())
         // 绑定播放器：字幕引擎刷新任务需读取播放位置，
         // 不绑定会导致 DefaultSubtitleEngine.start() 因 mediaPlayer 为空而无法刷新字幕
         host.subtitleView?.bindToPlayer(host.videoView)
@@ -99,7 +102,7 @@ class SubtitleController(
     /** 应用字幕样式（字号/颜色/描边/粗细）到字幕视图，与设置界面预览保持一致 */
     fun applySubtitleStyle() {
         val view = host.subtitleView ?: return
-        host.activity?.let { view.setTextSize(SubtitleHelper.getTextSize(it).toFloat()) }
+        view.setTextSize(SubtitleHelper.getTextSize(host.context).toFloat())
         view.setTextColor(SubtitleHelper.getTextColor())
         view.setBackGroundTextColor(SubtitleHelper.getStrokeColor())
         view.setShadowLayer(0f, 0f, 0f, 0)
@@ -201,6 +204,8 @@ class SubtitleController(
         host.subtitleView?.setPlaySubtitleCacheKey(subtitleCacheKey)
         host.subtitleView?.setSubtitlePath(path)
         host.subtitleView?.visibility = View.VISIBLE
+        // 新字幕沿用用户已保存的样式，避免显示为布局默认字号
+        applySubtitleStyle()
     }
 
     /** 显示在线搜索字幕弹窗 */

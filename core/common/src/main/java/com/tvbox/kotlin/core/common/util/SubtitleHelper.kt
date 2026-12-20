@@ -1,6 +1,6 @@
 package com.tvbox.kotlin.core.common.util
 
-import android.app.Activity
+import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import com.tvbox.kotlin.core.common.AppConstants
@@ -8,7 +8,7 @@ import com.tvbox.kotlin.core.common.AppConstants
 /** 字幕偏好与样式常量 */
 object SubtitleHelper {
 
-    /** 无 Activity 可用时的默认字幕字号（sp） */
+    /** 默认字幕字号（sp）：屏幕宽度无法判断或取不到 Context 时使用 */
     const val DEFAULT_TEXT_SIZE = 18
 
     @JvmField
@@ -44,8 +44,8 @@ object SubtitleHelper {
     val STROKE_COLOR_NAMES = arrayOf("黑边", "白边", "黄边", "绿边", "青边", "红边", "橙边", "无边")
 
     /** 根据屏幕宽度自适应字幕字号 */
-    fun getSubtitleTextAutoSize(activity: Activity): Int {
-        val cfg = activity.resources.configuration
+    fun getSubtitleTextAutoSize(context: Context): Int {
+        val cfg = context.resources.configuration
         val smallestScreenWidthDp = cfg.smallestScreenWidthDp
         return when {
             smallestScreenWidthDp >= 960 -> 28
@@ -54,8 +54,13 @@ object SubtitleHelper {
         }
     }
 
-    fun getTextSize(activity: Activity): Int =
-        AppPreferencesHolder.getInt(AppConstants.SUBTITLE_TEXT_SIZE, getSubtitleTextAutoSize(activity))
+    /**
+     * 读取字幕字号。
+     * 入参用 Context 而非 Activity：播放器换集/重播时宿主可能只有包装过的 Context，
+     * 依赖 Activity 会取不到值而回落到默认字号，表现为设置保存后仍变回 18。
+     */
+    fun getTextSize(context: Context): Int =
+        AppPreferencesHolder.getInt(AppConstants.SUBTITLE_TEXT_SIZE, getSubtitleTextAutoSize(context))
 
     // 写入统一走同步缓存更新（putSync），保证写入后立即 get 读到新值，
     // 否则异步写盘竞态会导致字幕设置界面预览显示上一次的颜色/描边/粗细
@@ -104,9 +109,9 @@ object SubtitleHelper {
     }
 
     /** 重置所有字幕设置（同步更新缓存，保证重置后立即读取生效）。
-     * 无 Activity 时字号回退到默认预设 18。 */
-    fun resetSettings(activity: Activity?) {
-        val defaultSize = activity?.let { getSubtitleTextAutoSize(it) } ?: DEFAULT_TEXT_SIZE
+     * 字号按屏幕宽度自适应；无 Context 时回退到 [DEFAULT_TEXT_SIZE]。 */
+    fun resetSettings(context: Context?) {
+        val defaultSize = context?.let { getSubtitleTextAutoSize(it) } ?: DEFAULT_TEXT_SIZE
         AppPreferencesHolder.putIntSync(AppConstants.SUBTITLE_TEXT_SIZE, defaultSize)
         AppPreferencesHolder.putIntSync(AppConstants.SUBTITLE_TEXT_COLOR, Color.WHITE)
         AppPreferencesHolder.putIntSync(AppConstants.SUBTITLE_STROKE_COLOR, Color.BLACK)
@@ -117,6 +122,4 @@ object SubtitleHelper {
     /** 样式预览文本 */
     fun getStylePreviewText(): String =
         TEXT_COLOR_NAMES[getTextColorIndex()] + STROKE_COLOR_NAMES[getStrokeColorIndex()]
-
-    fun getStyleName(index: Int): String = getStylePreviewText()
 }

@@ -1,6 +1,5 @@
 package com.tvbox.kotlin.feature.play.ui
 
-import android.app.Activity
 import android.content.Context
 import android.graphics.Typeface
 import androidx.compose.foundation.background
@@ -59,12 +58,7 @@ class PlaySubtitleDialog(
     private var styleChangeListener: (() -> Unit)? = null
     private var timeDelayListener: ((milliseconds: Int) -> Unit)? = null
 
-    private val hostActivity: Activity?
-        get() = context as? Activity
-
-    private var textSize by mutableIntStateOf(
-        hostActivity?.let { SubtitleHelper.getTextSize(it) } ?: SubtitleHelper.DEFAULT_TEXT_SIZE
-    )
+    private var textSize by mutableIntStateOf(SubtitleHelper.getTextSize(context))
     private var textColorIndex by mutableIntStateOf(SubtitleHelper.getTextColorIndex())
     private var strokeColorIndex by mutableIntStateOf(SubtitleHelper.getStrokeColorIndex())
     private var boldIndex by mutableIntStateOf(currentBoldIndex())
@@ -266,8 +260,8 @@ class PlaySubtitleDialog(
     }
 
     private fun resetSettings() {
-        SubtitleHelper.resetSettings(hostActivity)
-        textSize = hostActivity?.let { SubtitleHelper.getTextSize(it) } ?: SubtitleHelper.DEFAULT_TEXT_SIZE
+        SubtitleHelper.resetSettings(context)
+        textSize = SubtitleHelper.getTextSize(context)
         textColorIndex = SubtitleHelper.getTextColorIndex()
         strokeColorIndex = SubtitleHelper.getStrokeColorIndex()
         boldIndex = currentBoldIndex()

@@ -6,9 +6,13 @@
     <string name="config_err_tls">Secure connection failed\nCheck device time and try again</string>
     <string name="config_err_dns">Failed to resolve host\nCheck network or change DNS</string>
     <string name="config_err_timeout">Connection timed out\nPlease try again later</string>
-    <string name="config_err_cache_jar">Failed to load jar from cache</string>
-    <string name="config_err_net_jar_empty">Network jar data is empty</string>
-    <string name="config_err_img_jar_empty">Img jar data is empty</string>
-    <string name="config_err_jar_write">Failed to load jar after writing to cache</string>
-    <string name="config_err_jar_net">Failed to load jar from network: %1$s</string>
+    <string name="config_err_not_config">The subscription is not a valid config\nIt may redirect to a web page, please check the address</string>
+    <string name="config_err_http">Server returned HTTP %1$s\nPlease retry later or use another subscription</string>
+    <string name="config_err_empty_content">Subscription content is empty\nPlease check whether the address is valid</string>
+    <string name="config_err_network">Subscription request failed\nPlease check your network and retry</string>
+    <string name="config_err_cache_jar">Spider component cache is corrupted\nPlease clear cache and retry</string>
+    <string name="config_err_net_jar_empty">Spider component download is empty\nPlease check network or change subscription</string>
+    <string name="config_err_img_jar_empty">Spider component could not be parsed\nPlease change subscription address</string>
+    <string name="config_err_jar_write">Spider component is invalid or corrupted\nPlease change subscription or contact the source author</string>
+    <string name="config_err_jar_net">Failed to download spider component\n%1$s</string>
 </resources>

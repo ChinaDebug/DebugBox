@@ -64,7 +64,6 @@
 
     // Settings Menu Page //
     <string name="mn_config">订阅地址</string>
-    <string name="mn_home">站点</string>
     <string name="mn_home_show">站点显示</string>
     <string name="mn_home_type">推荐</string>
     <string name="mn_home_rec_style">首页多行</string>
