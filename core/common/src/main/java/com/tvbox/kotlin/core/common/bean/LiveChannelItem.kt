@@ -22,6 +22,9 @@ class LiveChannelItem {
             sourceNum = value?.size ?: 0
         }
 
+    /** 与 [channelUrls] 一一对应的线路 UA（m3u 源 `#EXTVLCOPT:http-user-agent`），无配置为 null */
+    var channelUserAgents: ArrayList<String?>? = null
+
     var sourceIndex: Int = 0
     var sourceNum: Int = 0
     var include_back: Boolean = false
@@ -41,6 +44,9 @@ class LiveChannelItem {
 
     fun getUrl(): String? = channelUrls?.getOrNull(sourceIndex)
 
+    /** 当前线路的 UA；m3u 源通过 `#EXTVLCOPT:http-user-agent` 指定 */
+    fun getUserAgent(): String? = channelUserAgents?.getOrNull(sourceIndex)?.takeIf { it.isNotBlank() }
+
     fun getSourceName(): String? = channelSourceNames?.getOrNull(sourceIndex)
 
     /** 浅拷贝：换源复用同一对象时 StateFlow 引用相等不发射，拷贝新实例用于强制发射刷新 UI */
@@ -51,6 +57,7 @@ class LiveChannelItem {
         tvgLogo = this@LiveChannelItem.tvgLogo
         channelSourceNames = this@LiveChannelItem.channelSourceNames
         channelUrls = this@LiveChannelItem.channelUrls
+        channelUserAgents = this@LiveChannelItem.channelUserAgents
         sourceIndex = this@LiveChannelItem.sourceIndex
         sourceNum = this@LiveChannelItem.sourceNum
         include_back = this@LiveChannelItem.include_back

@@ -1042,7 +1042,8 @@ class ApiConfig @Inject constructor(
      * 解析 m3u/m3u8 直播源文本（#EXTM3U/#EXTINF 格式）为频道分组列表。
      * - `#EXTINF` 行的 `group-title` 属性作为分组名（兼容 `分组,#genre#` 转 txt 风格后缀），无分组归入"直播"；
      * - 逗号后为频道名，其后连续的 URL 行作为该频道多线路源；
-     * - URL 可携带 `$源名`，其他 `#` 开头行（#EXTM3U/#EXTVLCOPT 等）视为注释忽略。
+     * - `#EXTVLCOPT:http-user-agent=xxx` 作为之后 URL 的线路 UA（可出现在 #EXTINF 前或 URL 前）；
+     * - URL 可携带 `$源名`，其他 `#` 开头行视为注释忽略。
      */
     private fun parseM3uLiveGroups(content: String): List<LiveChannelGroup> {
         val groups = ArrayList<LiveChannelGroup>()
@@ -1051,6 +1052,11 @@ class ApiConfig @Inject constructor(
         var pendingName: String? = null
         var pendingTvgLogo: String? = null
         val pendingUrls = ArrayList<String>()
+        val pendingUas = ArrayList<String?>()
+        // 当前待绑定的线路 UA：写入 URL 后标记已使用，遇到下一个 #EXTINF 时清掉；
+        // 若 UA 写在 URL 之后（属于下一条频道）则保留给下一条使用
+        var pendingUa: String? = null
+        var pendingUaUsed = false
         var channelNum = 0
 
         fun groupOf(name: String): LiveChannelGroup {
@@ -1071,11 +1077,25 @@ class ApiConfig @Inject constructor(
             val tvgLogo = pendingTvgLogo
             pendingTvgLogo = null
             val urls = pendingUrls.toList()
+            val uas = pendingUas.toList()
             pendingUrls.clear()
-            val validUrls = urls
-                .flatMap { it.split("#") }
-                .map { it.trim() }
-                .filter { it.isNotEmpty() && it.startsWith("http") }
+            pendingUas.clear()
+            val validUrls = ArrayList<String>()
+            val validUas = ArrayList<String?>()
+            urls.forEachIndexed { index, raw ->
+                val ua = uas.getOrNull(index)
+                raw.split("#")
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() && it.startsWith("http") }
+                    .forEach {
+                        validUrls.add(it)
+                        validUas.add(ua)
+                    }
+            }
+            if (pendingUaUsed) {
+                pendingUa = null
+                pendingUaUsed = false
+            }
             if (validUrls.isEmpty()) return
             val group = currentGroup ?: groupOf("直播")
             val channels = group.getLiveChannels() ?: ArrayList<LiveChannelItem>().also {
@@ -1084,7 +1104,7 @@ class ApiConfig @Inject constructor(
             // 同组内同名频道合并为一个条目，URL 追加为多线路源
             val existing = channels.firstOrNull { it.channelName == name }
             if (existing != null) {
-                appendChannelSources(existing, validUrls)
+                appendChannelSources(existing, validUrls, validUas)
                 if (existing.tvgLogo.isNullOrEmpty()) existing.tvgLogo = tvgLogo
                 return
             }
@@ -1093,13 +1113,25 @@ class ApiConfig @Inject constructor(
             item.channelIndex = channels.size
             item.channelNum = ++channelNum
             item.tvgLogo = tvgLogo
-            appendChannelSources(item, validUrls)
+            appendChannelSources(item, validUrls, validUas)
             channels.add(item)
         }
 
         for (raw in content.lineSequence()) {
             val line = raw.trim()
             if (line.isEmpty()) continue
+            // 线路级 UA：VLC 语法 #EXTVLCOPT:http-user-agent=xxx
+            if (line.startsWith("#EXTVLCOPT", ignoreCase = true)) {
+                val option = line.substringAfter(':', "").trim()
+                if (option.startsWith("http-user-agent", ignoreCase = true)) {
+                    val ua = option.substringAfter('=', "").trim().trim('"', '\'')
+                    if (ua.isNotEmpty()) {
+                        pendingUa = ua
+                        pendingUaUsed = false
+                    }
+                }
+                continue
+            }
             // 老式 m3u 分组行：#EXTGRP:央视（无 group-title 属性的旧 IPTV 源）
             if (line.startsWith("#EXTGRP:", ignoreCase = true)) {
                 val groupName = line.substring(8).trim()
@@ -1121,10 +1153,16 @@ class ApiConfig @Inject constructor(
                 // 部分源把地址前缀加 # 隐藏，去掉前缀后仍按地址行处理
                 if (pendingName != null && line.startsWith("#http", ignoreCase = true)) {
                     pendingUrls.add(line.substring(1))
+                    pendingUas.add(pendingUa)
+                    if (pendingUa != null) pendingUaUsed = true
                 }
                 continue
             }
-            if (pendingName != null) pendingUrls.add(line)
+            if (pendingName != null) {
+                pendingUrls.add(line)
+                pendingUas.add(pendingUa)
+                if (pendingUa != null) pendingUaUsed = true
+            }
         }
         flushChannel()
         return groups
@@ -1232,16 +1270,32 @@ class ApiConfig @Inject constructor(
         return catchup.takeIf { it.available }
     }
 
-    /** 将 URL 列表按 `$源名` 拆分为源地址与源名，追加到频道的线路列表 */
-    private fun appendChannelSources(item: LiveChannelItem, urls: List<String>) {
+    /**
+     * 将 URL 列表按 `$源名` 拆分为源地址与源名，追加到频道的线路列表。
+     * [userAgents] 与 [urls] 一一对应，用于 m3u `#EXTVLCOPT:http-user-agent` 线路 UA。
+     */
+    private fun appendChannelSources(
+        item: LiveChannelItem,
+        urls: List<String>,
+        userAgents: List<String?>? = null,
+    ) {
         val sourceUrls = item.channelUrls ?: ArrayList<String>().also { item.channelUrls = it }
         val sourceNames = item.channelSourceNames ?: ArrayList<String>().also { item.channelSourceNames = it }
-        urls.forEach { u ->
+        val sourceUas = userAgents?.let {
+            val list = item.channelUserAgents ?: ArrayList<String?>().also { uas ->
+                item.channelUserAgents = uas
+            }
+            // 已有线路没有 UA 时补 null，保证下标与 URL 对齐
+            while (list.size < sourceUrls.size) list.add(null)
+            list
+        }
+        urls.forEachIndexed { index, u ->
             val split = u.split("\\$".toRegex(), limit = 2)
             val url = split[0]
             val srcName = if (split.size > 1) split[1] else "源${sourceUrls.size + 1}"
             sourceUrls.add(url)
             sourceNames.add(srcName)
+            sourceUas?.add(userAgents.getOrNull(index)?.trim()?.takeIf { it.isNotEmpty() })
         }
         item.sourceNum = sourceUrls.size
     }
