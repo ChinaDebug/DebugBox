@@ -2,6 +2,7 @@ package com.tvbox.kotlin.core.player
 
 import android.app.ActivityManager
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -9,11 +10,13 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.Gravity
+import android.view.PixelCopy
 import android.view.SurfaceView
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.ImageView
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Effect
@@ -134,6 +137,14 @@ class MyVideoView @JvmOverloads constructor(
     private var surfaceView: SurfaceView? = null
     private var textureView: TextureView? = null
 
+    /** 渲染分辨率：播放期间恒定，宿主尺寸变化只做缩放，Surface 不重分配也就不会重建视频管线 */
+    private var renderWidth = 0
+    private var renderHeight = 0
+
+    /** 过渡快照：重建渲染目标期间顶替显示，遮住黑场或局部残缺 */
+    private var snapshotView: ImageView? = null
+    private var snapshotBitmap: Bitmap? = null
+
     private val speedMeter = NetworkSpeedMeter()
     private var mSpeed: Float = 1f
     //endregion
@@ -163,6 +174,12 @@ class MyVideoView @JvmOverloads constructor(
     private var seekPending = false
 
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    /** 效果链重配窗口：期间没有画面输出，由快照顶替 */
+    private var effectsRebuilding = false
+
+    /** 快照兜底撤下任务 */
+    private val snapshotDismissRunnable = Runnable { hideSnapshot() }
 
     /** 上一次进度采样的播放位置与连续未推进次数：缓冲抑制下内核 isPlaying 为 false 但画面仍在推进 */
     private var lastProgressSamplePos = -1L
@@ -301,6 +318,8 @@ class MyVideoView @JvmOverloads constructor(
 
     private fun buildRenderView() {
         ratioLayout.removeAllViews()
+        // 快照层随画面层一并移除，引用同步置空（位图保留供下次冻结复用）
+        snapshotView = null
         surfaceView = null
         textureView = null
         if (renderType == PlayerConstants.RENDER_SURFACE) {
@@ -351,58 +370,168 @@ class MyVideoView @JvmOverloads constructor(
     //endregion
 
     /**
-     * 画面层尺寸变化（进出全屏、横竖屏）。
+     * 画面层尺寸变化（渲染分辨率变化：旋转、换源、片源比例变化）。
      *
-     * 画布尺寸既是效果链输出尺寸的依据，也是增强链放大倍率的依据，尺寸变了必须重建；
-     * 暂停态没有新帧进管线，重建后按原位置补一帧，让当前帧按新画布重绘。
-     * Surface 缓冲不固定尺寸：始终跟随视图，才能与链输出一一对齐，
-     * 否则缓存尺寸与合成区域不一致会出现画面错位或整块裁切。
+     * 画布尺寸既是效果链输出尺寸的依据，也是增强链放大倍率的依据，变了必须重建；
+     * 宿主窗口尺寸变化不在此列：画面层尺寸恒定，只改缩放矩阵。
      */
     private fun onLayerSizeChanged() {
         scheduleEffectsRefresh(force = true, pausedRedraw = true)
     }
 
     //region 画面比例
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        // 布局前套用缩放：否则会先出一帧画面层按旧几何居中的"小块"，下一帧才铺满
+        applyDisplayScale(right - left, bottom - top)
+        super.onLayout(changed, left, top, right, bottom)
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         applyPictureScaleLayout()
-        // 重建与缓冲同步统一由 RatioLayout 的尺寸回调处理（画面层尺寸才是链输出基准）
     }
 
     /**
-     * 按当前比例模式排列画面层。
+     * 固定画面层为渲染分辨率，再按当前比例模式计算显示缩放。
      *
-     * 适应模式让画面层取片源比例，Media3 末端的等比缩放恰好铺满该区域；
-     * 其余模式铺满宿主，取样区域由链尾效果决定。
+     * 画面层尺寸在播放期间恒定：Surface 不重新分配，Media3 就不会重建视频管线，
+     * 预览窗与全屏切换只剩显示矩阵变化，不会出现黑帧。
      */
     private fun applyPictureScaleLayout() {
+        val (rw, rh) = resolveRenderSize()
+        // 渲染分辨率变化必然重建链，先在画面仍正常时抓帧，供重建窗口顶替；直出不重建无需抓帧
+        if (renderWidth > 0 && videoEffects.isNotEmpty() &&
+            (rw != renderWidth || rh != renderHeight)
+        ) {
+            captureSnapshot()
+        }
+        renderWidth = rw
+        renderHeight = rh
+        applyDisplayScale()
         val lp = ratioLayout.layoutParams as? LayoutParams ?: return
+        if (lp.width != rw || lp.height != rh) {
+            lp.width = rw
+            lp.height = rh
+            ratioLayout.layoutParams = lp
+        }
+    }
+
+    /**
+     * 渲染分辨率：适应模式按片源比例内接屏幕，其余模式取整个屏幕。
+     *
+     * 取屏幕长边/短边而非当前方向尺寸：横竖屏共用同一渲染分辨率，
+     * 旋转时 Surface 也不会重新分配，避免重建视频管线。
+     */
+    private fun resolveRenderSize(): Pair<Int, Int> {
+        val metrics = context.resources.displayMetrics
+        val longSide = maxOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1)
+        val shortSide = minOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1)
+        val ratio = fitAspectRatio()
+        if (ratio <= 0f) return longSide to shortSide
+        return if (ratio >= longSide.toFloat() / shortSide) {
+            longSide to (longSide / ratio).roundToInt().coerceAtLeast(1)
+        } else {
+            (shortSide * ratio).roundToInt().coerceAtLeast(1) to shortSide
+        }
+    }
+
+    /** 适应模式下的片源显示比例（含非方形像素修正）；其他模式或尺寸未知返回 0 */
+    private fun fitAspectRatio(): Float {
+        if (pictureScaleMode != PictureScaleMode.Fit) return 0f
         val videoWidth = PictureScaleSettings.videoWidth()
         val videoHeight = PictureScaleSettings.videoHeight()
-        val targetRatio = if (pictureScaleMode == PictureScaleMode.Fit && videoWidth > 0 && videoHeight > 0) {
-            videoWidth * PictureScaleSettings.pixelWidthHeightRatio() / videoHeight
-        } else {
-            0f
-        }
-        val targetWidth: Int
-        val targetHeight: Int
-        if (targetRatio > 0f && width > 0 && height > 0) {
-            if (targetRatio >= width.toFloat() / height) {
-                targetWidth = width
-                targetHeight = (width / targetRatio).roundToInt().coerceAtLeast(1)
-            } else {
-                targetHeight = height
-                targetWidth = (height * targetRatio).roundToInt().coerceAtLeast(1)
-            }
-        } else {
-            targetWidth = LayoutParams.MATCH_PARENT
-            targetHeight = LayoutParams.MATCH_PARENT
-        }
-        if (lp.width == targetWidth && lp.height == targetHeight) return
-        lp.width = targetWidth
-        lp.height = targetHeight
-        ratioLayout.layoutParams = lp
+        if (videoWidth <= 0 || videoHeight <= 0) return 0f
+        return videoWidth * PictureScaleSettings.pixelWidthHeightRatio() / videoHeight
     }
+
+    /** 画面层显示目标尺寸：适应模式按片源比例内接宿主，其余模式铺满宿主 */
+    private fun resolveLayerSize(hostWidth: Int = width, hostHeight: Int = height): Pair<Int, Int> {
+        val ratio = fitAspectRatio()
+        if (ratio <= 0f || hostWidth <= 0 || hostHeight <= 0) {
+            return LayoutParams.MATCH_PARENT to LayoutParams.MATCH_PARENT
+        }
+        return if (ratio >= hostWidth.toFloat() / hostHeight) {
+            hostWidth to (hostWidth / ratio).roundToInt().coerceAtLeast(1)
+        } else {
+            (hostHeight * ratio).roundToInt().coerceAtLeast(1) to hostHeight
+        }
+    }
+
+    /** 按渲染分辨率与显示目标尺寸计算缩放矩阵，画面层自身尺寸始终不变 */
+    private fun applyDisplayScale(hostWidth: Int = width, hostHeight: Int = height) {
+        if (renderWidth <= 0 || renderHeight <= 0) return
+        if (hostWidth <= 0 || hostHeight <= 0) return
+        val (targetWidth, targetHeight) = resolveLayerSize(hostWidth, hostHeight)
+        val finalWidth = if (targetWidth == LayoutParams.MATCH_PARENT) hostWidth else targetWidth
+        val finalHeight = if (targetHeight == LayoutParams.MATCH_PARENT) hostHeight else targetHeight
+        if (finalWidth <= 0 || finalHeight <= 0) return
+        ratioLayout.pivotX = renderWidth / 2f
+        ratioLayout.pivotY = renderHeight / 2f
+        ratioLayout.scaleX = finalWidth.toFloat() / renderWidth
+        ratioLayout.scaleY = finalHeight.toFloat() / renderHeight
+    }
+
+    /**
+     * 抓一帧当前画面用于过渡遮盖。
+     *
+     * 重配效果链期间没有画面输出，播放态会黑一两帧；抓帧必须在画面仍正常时发起，
+     * 故与尺寸变化、比例切换同时触发，而不是等到开始重建。
+     * 仅覆盖 SurfaceView：纹理层内容自行持有，尺寸变化不会丢帧，无需兜底。
+     */
+    private fun captureSnapshot() {
+        val view = surfaceView ?: return
+        if (snapshotBitmap != null) return
+        // 尚未出画面时抓帧只会拿到黑图，反会盖住重建后的正常画面
+        if (playState == PlayerConstants.STATE_IDLE || playState == PlayerConstants.STATE_PREPARING) return
+        val w = view.width
+        val h = view.height
+        if (w <= 0 || h <= 0) return
+        val bitmap = runCatching { Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) }.getOrNull() ?: return
+        runCatching {
+            PixelCopy.request(
+                view.holder.surface,
+                bitmap,
+                { result ->
+                    if (result == PixelCopy.SUCCESS) {
+                        snapshotBitmap = bitmap
+                        if (effectsRebuilding) showSnapshot()
+                    } else {
+                        bitmap.recycle()
+                    }
+                },
+                mainHandler,
+            )
+        }.onFailure { bitmap.recycle() }
+    }
+
+    /** 显示快照：与画面层同一几何与缩放，视觉上完全贴合最后一帧 */
+    private fun showSnapshot() {
+        val bitmap = snapshotBitmap?.takeIf { !it.isRecycled } ?: return
+        if (snapshotView != null) return
+        val view = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.FIT_XY
+            setImageBitmap(bitmap)
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        }
+        ratioLayout.addView(view)
+        snapshotView = view
+        // 兜底：个别机型不出首帧回调时，避免快照长期盖住画面
+        mainHandler.removeCallbacks(snapshotDismissRunnable)
+        mainHandler.postDelayed(snapshotDismissRunnable, SNAPSHOT_HOLD_MS)
+    }
+
+    /** 撤下快照并回收位图：新帧已出，或该帧已失去使用场景 */
+    private fun hideSnapshot() {
+        mainHandler.removeCallbacks(snapshotDismissRunnable)
+        effectsRebuilding = false
+        snapshotView?.let { ratioLayout.removeView(it) }
+        snapshotView = null
+        snapshotBitmap?.takeIf { !it.isRecycled }?.recycle()
+        snapshotBitmap = null
+    }
+
+    /** 彻底释放快照位图（换源、释放视图时调用，避免残留旧片源画面与内存占用） */
+    private fun releaseSnapshot() = hideSnapshot()
 
     /**
      * 切换画面比例：重排画面层后重建效果管线。
@@ -413,6 +542,7 @@ class MyVideoView @JvmOverloads constructor(
         val previous = pictureScaleMode
         pictureScaleMode = mode
         PictureScaleSettings.set(context, mode)
+        // 比例模式决定渲染分辨率与显示目标，需重排后按新几何处理
         applyPictureScaleLayout()
         if (previous == PictureScaleMode.Fit || mode == PictureScaleMode.Fit) {
             // 适应模式不插入比例 pass、输出尺寸也不同，进出适应必须重建链
@@ -428,6 +558,8 @@ class MyVideoView @JvmOverloads constructor(
      *
      * 重配效果链会让内核短暂离开 READY，此时无法补帧，改为记下标记，
      * 等内核重新就绪后再补，否则画面会停在旧尺寸的缓冲上（只显示一块）。
+     * 目标位置必须前移 1ms：同位置 seek 会被内核判定为位置未变而直接跳过，补帧等于空操作；
+     * 1ms 不足一帧间隔，取到的仍是当前帧。
      */
     private fun redrawPausedFrame() {
         val player = exoPlayer ?: return
@@ -439,7 +571,10 @@ class MyVideoView @JvmOverloads constructor(
         }
         awaitingPausedRedraw = false
         val position = player.currentPosition
-        runCatching { player.seekTo(position) }
+        val duration = player.duration
+        // 片尾前移会越界，此时画面本就停在最后一帧，无需补
+        if (duration > 0 && position + 1 >= duration) return
+        runCatching { player.seekTo(position + 1) }
     }
 
     /** 暂停态待补帧：重配效果链期间内核不就绪时置位 */
@@ -463,12 +598,22 @@ class MyVideoView @JvmOverloads constructor(
      */
     private fun scheduleEffectsRefresh(force: Boolean, pausedRedraw: Boolean = false) {
         if (videoEffects.isEmpty() || exoPlayer == null) return
-        if (playState == PlayerConstants.STATE_IDLE || playState == PlayerConstants.STATE_PREPARING) return
         if (!force && pictureScaleMode == PictureScaleMode.Fit) return
+        if (playState == PlayerConstants.STATE_IDLE || playState == PlayerConstants.STATE_PREPARING) {
+            // 链在 prepare 前按上一轮画布装配，此时画布已变，就绪后补一次
+            if (force) effectsRefreshPending = true
+            return
+        }
         mainHandler.removeCallbacks(scaleEffectsRunnable)
         if (pausedRedraw) pendingPausedRedraw = true
+        // 重配期间没有画面输出，先用手上的快照顶住，避免播放中黑闪
+        effectsRebuilding = true
+        showSnapshot()
         mainHandler.postDelayed(scaleEffectsRunnable, SCALE_REBUILD_DELAY)
     }
+
+    /** 内核未就绪时的待重建标记：就绪后按当时的渲染分辨率补一次 */
+    private var effectsRefreshPending = false
 
     /**
      * 把重建后的效果链下发给渲染器。
@@ -481,7 +626,12 @@ class MyVideoView @JvmOverloads constructor(
         if (videoEffects.isEmpty()) return
         val effects = Anime4kEffects.build(context)
         videoEffects = effects
-        if (runCatching { player.setVideoEffects(effects) }.isFailure) return
+        if (runCatching { player.setVideoEffects(effects) }.isFailure) {
+            // 下发失败不会再有新帧，立即撤下快照，避免长期挂一张静态图
+            effectsRebuilding = false
+            hideSnapshot()
+            return
+        }
         if (pausedRedraw) redrawPausedFrame()
     }
 
@@ -523,6 +673,12 @@ class MyVideoView @JvmOverloads constructor(
                     if (!preparedNotified) {
                         preparedNotified = true
                         onPreparedInternal()
+                        if (effectsRefreshPending) {
+                            effectsRefreshPending = false
+                            // 首帧已出，按片源比例补一次重建，同时抓帧遮住重建窗口
+                            captureSnapshot()
+                            scheduleEffectsRefresh(force = true)
+                        }
                     } else if (playState != PlayerConstants.STATE_PAUSED &&
                         playState != PlayerConstants.STATE_PLAYBACK_COMPLETED
                     ) {
@@ -565,6 +721,9 @@ class MyVideoView @JvmOverloads constructor(
         }
 
         override fun onRenderedFirstFrame() {
+            // 内核已出画面：重建窗口结束，快照使命结束（含 Surface 重建后的首帧与暂停态补帧）
+            effectsRebuilding = false
+            hideSnapshot()
             if (playState != PlayerConstants.STATE_PAUSED) {
                 setPlayState(PlayerConstants.STATE_PLAYING)
             }
@@ -636,9 +795,11 @@ class MyVideoView @JvmOverloads constructor(
         // 新片源重新判定 HDR，避免沿用上一部片源的摘链状态
         tenBitHdrTracks = false
         effectsSuppressedByHdr = false
+        effectsRefreshPending = false
         Anime4kStatus.resetHdrSource()
         // 换源到尺寸上报前先回退铺满，避免短暂沿用上一部的画面层比例
         PictureScaleSettings.updateVideo(0, 0, 1f)
+        releaseSnapshot()
         applyPictureScaleLayout()
         // 丢弃空值请求头（空头会被部分 CDN 拒绝）
         val filtered = headers
@@ -925,6 +1086,7 @@ class MyVideoView @JvmOverloads constructor(
     fun release() {
         stopProgressLoop()
         mainHandler.removeCallbacks(scaleEffectsRunnable)
+        releaseSnapshot()
         danmuView?.release()
         danmuClockBaseMs = 0L
         danmuClockBaseUptime = 0L
@@ -1134,6 +1296,9 @@ class MyVideoView @JvmOverloads constructor(
 
         /** 连续未推进的进度采样次数（每次 300ms）：达到即认定画面停住，不再推进弹幕时钟 */
         private const val DANMU_STALL_TOLERANCE = 2
+
+        /** 过渡快照最长滞留时间：兜底避免个别机型不出首帧回调时快照常驻 */
+        private const val SNAPSHOT_HOLD_MS = 800L
 
         /** 画面层尺寸变化后重建效果链的防抖延迟 */
         private const val SCALE_REBUILD_DELAY = 64L
