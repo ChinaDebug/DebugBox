@@ -508,6 +508,7 @@
     <string name="toast_no_live_history">No live history</string>
     <string name="toast_no_epg_history">No EPG history</string>
     <string name="api_scan_hint">Scan the QR code with your phone/PC or open the address in a browser:\n%1$s</string>
+    <string name="api_url_switch_hint">Live and EPG addresses do not change when switching the subscription address; they are only recorded in each address history.</string>
     <string name="confirm_reset_app">Reset the app?</string>
     <string name="toast_all_cleared">All data cleared</string>
     <string name="toast_backup_ok">Backup successful, restarting the app...</string>

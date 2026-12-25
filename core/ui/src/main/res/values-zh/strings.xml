@@ -489,6 +489,7 @@
     <string name="toast_no_live_history">暂无直播历史配置</string>
     <string name="toast_no_epg_history">暂无EPG历史配置</string>
     <string name="api_scan_hint">手机/电脑扫描上方二维码或者直接浏览器访问地址\n%1$s</string>
+    <string name="api_url_switch_hint">直播和EPG地址不会随着切换订阅地址变动，只会记录在各项地址的历史记录中</string>
     <string name="confirm_reset_app">确定重置应用吗？</string>
     <string name="toast_all_cleared">所有数据已清理完成</string>
     <string name="toast_backup_ok">备份成功,即将自动重启应用!</string>

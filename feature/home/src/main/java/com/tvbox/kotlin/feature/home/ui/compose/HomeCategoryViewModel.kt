@@ -83,7 +83,10 @@ class HomeCategoryViewModel @Inject constructor(
     }
 
     fun applyFilter(sort: MovieSort.SortData, filterKey: String, value: String) {
-        sort.filterSelect[filterKey] = value
+        // 空值即「全部」：移除该筛选键而不是写入空串，
+        // 否则空参数会被采集站当成有效筛选条件，返回空列表显示“暂无内容”
+        if (value.isEmpty()) sort.filterSelect.remove(filterKey)
+        else sort.filterSelect[filterKey] = value
         loadFirst(sort.id ?: return, sort)
     }
 
@@ -175,7 +178,9 @@ class HomeCategoryViewModel @Inject constructor(
         page: Int,
         append: Boolean,
     ) {
-        val extend = HashMap(sort.filterSelect)
+        // 空值筛选键等同不筛选，必须过滤后再传给站点，
+        // 否则采集站的 f 参数会带上 {"area":""} 这类空条件并返回空列表
+        val extend = HashMap<String, String>(sort.filterSelect.filterValues { it.isNotBlank() })
         val result = runCatching {
             val isSpider = apiConfig.homeSourceBean.type == 3
             withContext(Dispatchers.IO) {

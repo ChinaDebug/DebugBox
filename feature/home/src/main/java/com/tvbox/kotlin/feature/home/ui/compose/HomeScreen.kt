@@ -50,6 +50,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -141,6 +142,7 @@ import com.tvbox.kotlin.core.ui.dialog.compose.PolarisComposeDialog
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogActions
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogButton
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogCard
+import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogInitialFocus
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisGridSelectPanel
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
 import com.tvbox.kotlin.feature.home.R
@@ -2040,6 +2042,10 @@ private class HomeFilterDialog(
     init {
         setDialogContent { close ->
             val dialogHeight = (LocalConfiguration.current.screenHeightDp * 0.78f).dp
+            // 默认焦点交给最上方筛选项的首个选项，避免进入弹窗即落在底部“清除筛选”上
+            val initialFocus = remember { FocusRequester() }
+            PolarisDialogInitialFocus(initialFocus)
+            val firstFocusGroup = remember(sort) { sort.filters.indexOfFirst { !it.key.isNullOrEmpty() } }
             Surface(
                 modifier = Modifier.polarisGlass(
                     shape = RoundedCornerShape(16.dp),
@@ -2058,11 +2064,17 @@ private class HomeFilterDialog(
                         .heightIn(max = dialogHeight)
                         .padding(20.dp)
                 ) {
-                    Text(stringResource(R.string.home_filter), style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        stringResource(R.string.home_filter),
+                        style = MaterialTheme.typography.titleLarge,
+                        // 弹窗根没有 Material 容器提供的默认内容色，必须显式取主题色，
+                        // 否则深色模式下标题仍是黑色
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
                     Spacer(Modifier.height(8.dp))
                     LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
-                        items(sort.filters) { filter ->
-                            val filterKey = filter.key ?: return@items
+                        itemsIndexed(sort.filters) { index, filter ->
+                            val filterKey = filter.key ?: return@itemsIndexed
                             Text(
                                 filter.name ?: filterKey,
                                 style = MaterialTheme.typography.titleSmall,
@@ -2076,6 +2088,11 @@ private class HomeFilterDialog(
                                 PolarisChip(
                                     text = stringResource(R.string.home_all),
                                     selected = sort.filterSelect[filterKey].isNullOrEmpty(),
+                                    modifier = if (index == firstFocusGroup) {
+                                        Modifier.focusRequester(initialFocus)
+                                    } else {
+                                        Modifier
+                                    },
                                     onClick = {
                                         close()
                                         onSelect(filterKey, "")

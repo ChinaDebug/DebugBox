@@ -159,7 +159,18 @@ class ApiDialog(
                                     onEpgClear = { epgState.value = "" },
                                 )
                                 Spacer(Modifier.height(polarisVs(10)))
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    // 说明文字靠左，确定按钮固定宽在右，不改变原有按钮交互
+                                    Text(
+                                        text = stringResource(uiR.string.api_url_switch_hint),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Spacer(Modifier.width(polarisVs(12)))
                                     PolarisDialogButton(
                                         text = context.getString(uiR.string.dialog_confirm),
                                         modifier = Modifier.width(polarisVs(120)),
@@ -212,7 +223,18 @@ class ApiDialog(
                             onEpgClear = { epgState.value = "" },
                         )
                         Spacer(Modifier.height(polarisVs(10)))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            // 说明文字靠左，确定按钮固定宽在右，不改变原有按钮交互
+                            Text(
+                                text = stringResource(uiR.string.api_url_switch_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(Modifier.width(polarisVs(12)))
                             PolarisDialogButton(
                                 text = context.getString(uiR.string.dialog_confirm),
                                 modifier = Modifier.width(polarisVs(120)),
