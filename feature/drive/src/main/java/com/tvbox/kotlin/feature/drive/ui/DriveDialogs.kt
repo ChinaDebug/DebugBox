@@ -84,5 +84,5 @@ internal fun showDriveSortDialog(activity: Activity, viewModel: DriveViewModel) 
     ) { _, pos ->
         prefs.putSync(AppConstants.STORAGE_DRIVE_SORT, pos)
         viewModel.setSortType(pos)
-    }
+    }.show()
 }

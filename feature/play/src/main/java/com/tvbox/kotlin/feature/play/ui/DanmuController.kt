@@ -13,6 +13,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import master.flame.danmaku.danmaku.model.android.DanmakuContext
+import kotlin.math.abs
 
 /**
  * 弹幕加载与管理控制器，屏蔽 PlayFragment/PlayActivity 的宿主差异。
@@ -68,6 +69,9 @@ class DanmuController(private val host: PlayHost) {
     private var lastVideoPosition = -1L
     private var lastRecoverAt = 0L
 
+    /** 上次自愈时的弹幕时间：再次检查仍未越过它说明 resume 未生效，需要升级为重新启动绘制 */
+    private var lastRecoverDanmuTime = -1L
+
     init {
         host.scope.launch {
             while (isActive) {
@@ -79,32 +83,48 @@ class DanmuController(private val host: PlayHost) {
 
     /**
      * 偶发卡住自愈：缓冲/切集时可能只执行了 pause 而漏掉 resume，
-     * 或弹幕时钟不再推进；视频仍在播放时按当前进度重新同步并恢复渲染。
+     * 或弹幕时钟不再推进；视频仍在推进时按当前进度重新同步并恢复渲染。
+     *
+     * 判定不依赖 DanmakuView.isPaused()（它取的是 DFM 内部 quitFlag，部分时序下并不可靠），
+     * 而是以"渲染时钟是否跟随视频位置"为准：时钟停住或与视频位置明显失步都视为异常。
      */
     private fun recoverDanmakuClockIfStalled() {
         val view = host.danmakuView ?: return
         if (!danmuLoaded || !view.isPrepared) return
-        if (!AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false) || !host.videoView.isPlaying) {
+        // 视频暂停/真正停住时弹幕本就该静止，此时不介入（isDanmuClockRunning 已含画面推进判定）
+        if (!AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false) || !host.videoView.isDanmuClockRunning) {
             lastDanmuTime = -1L
             lastVideoPosition = -1L
             return
         }
-        val videoPosition = host.videoView.danmuStartPosition()
+        val videoPosition = host.videoView.currentPosition
         val danmuTime = view.getCurrentTime()
+        val advanced = lastVideoPosition >= 0 &&
+            videoPosition - lastVideoPosition >= STALL_POSITION_THRESHOLD_MS
         val stalled = view.isPaused() ||
-            (
-                lastDanmuTime >= 0 &&
-                    danmuTime <= lastDanmuTime &&
-                    videoPosition - lastVideoPosition >= STALL_POSITION_THRESHOLD_MS
-                )
+            (advanced && lastDanmuTime >= 0 && danmuTime <= lastDanmuTime) ||
+            (advanced && abs(danmuTime - videoPosition) > DANMU_DRIFT_THRESHOLD_MS)
         if (stalled) {
             val now = SystemClock.elapsedRealtime()
             // 限制自愈频率，避免视图状态异常时每秒反复 seek 造成抖动
             if (now - lastRecoverAt >= RECOVER_COOLDOWN_MS) {
+                // 上次自愈后弹幕时间仍未前进：说明 resume 未真正恢复渲染，升级为重新启动绘制
+                val escalate = lastRecoverDanmuTime >= 0 && danmuTime <= lastRecoverDanmuTime
                 lastRecoverAt = now
-                view.resume()
-                view.seekTo(videoPosition)
+                lastRecoverDanmuTime = danmuTime
+                // 先按真实位置重建时钟基准：否则 seek 后下一帧仍会被冻结的基准拉回，自愈无效
+                host.videoView.resyncDanmuClock(videoPosition)
+                if (escalate) {
+                    // start 会重建绘制任务并按位置重新起播，是 resume 失效时唯一可靠的恢复手段
+                    view.start(videoPosition)
+                } else {
+                    view.resume()
+                    view.seekTo(videoPosition)
+                }
             }
+        } else if (advanced) {
+            // 已跟随视频正常推进：清空升级标记，避免历史自愈记录影响后续判定
+            lastRecoverDanmuTime = -1L
         }
         lastDanmuTime = view.getCurrentTime()
         lastVideoPosition = videoPosition
@@ -202,6 +222,10 @@ class DanmuController(private val host: PlayHost) {
      *  @param notifyFailure 拉取失败时是否提示；自动加载为 false，仅用户主动操作提示 */
     private fun loadDanmuIfNeeded(showToast: Boolean = true, notifyFailure: Boolean = false) {
         val view = host.danmakuView ?: return
+        // 时间轴即将重建，清空自愈采样，避免旧弹幕时间与新视图比较触发一次无谓自愈
+        lastDanmuTime = -1L
+        lastVideoPosition = -1L
+        lastRecoverDanmuTime = -1L
         // 登记本次加载的弹幕源，供 checkDanmu 按同源跳过，避免重复 release+prepare
         currentDanmuSource = host.viewModel.getDanmu()
         // 优先解析缓存内容，避免重复网络请求
@@ -236,7 +260,9 @@ class DanmuController(private val host: PlayHost) {
                     view,
                     context = danmakuContext,
                     startPosition = { host.videoView.danmuStartPosition() },
-                    videoPlaying = { host.videoView.isPlaying },
+                    // 以“内核在播或弹幕时钟已推进”判定：缓冲抑制下 isPlaying 为 false，
+                    // 但画面仍在推进，此时不应把刚加载完成的弹幕按暂停处理
+                    videoPlaying = { host.videoView.isPlaying || host.videoView.isDanmuClockRunning },
                     // 每帧弹幕时钟校准源：线程安全的播放位置推算（倍速同步），
                     // 不直接访问内核，避免弹幕线程触发 Media3 线程校验
                     clockPosition = { host.videoView.danmuClockPosition() },
@@ -437,6 +463,9 @@ class DanmuController(private val host: PlayHost) {
 
         /** 视频进度推进超过该值（毫秒）而弹幕时间未变化时判定为时钟停滞 */
         private const val STALL_POSITION_THRESHOLD_MS = 1_000L
+
+        /** 弹幕时间与视频位置偏差超过该值判定为失步（缓冲/换源后时钟未被拉回） */
+        private const val DANMU_DRIFT_THRESHOLD_MS = 2_000L
 
         /** 自愈最小间隔（毫秒），避免异常状态下反复 seek */
         private const val RECOVER_COOLDOWN_MS = 3_000L

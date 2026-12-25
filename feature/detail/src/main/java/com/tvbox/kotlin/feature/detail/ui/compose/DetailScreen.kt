@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,7 +40,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -67,6 +65,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -83,6 +82,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -97,11 +97,12 @@ import com.tvbox.kotlin.core.design.component.PolarisEmpty
 import com.tvbox.kotlin.core.design.component.PolarisError
 import com.tvbox.kotlin.core.design.component.PolarisImmersiveBackdrop
 import com.tvbox.kotlin.core.design.component.PolarisLoading
+import com.tvbox.kotlin.core.design.component.PolarisPreviewMask
 import com.tvbox.kotlin.core.design.component.PolarisWallpaperBackdrop
 import com.tvbox.kotlin.core.design.component.rememberPosterRegionLuminances
 import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.design.icon.PolarisIcons
-import com.tvbox.kotlin.core.design.scaffold.legacyStatusBarHeightPx
+import com.tvbox.kotlin.core.design.scaffold.rememberStableStatusBarTopPx
 import com.tvbox.kotlin.core.design.window.LocalWindowSize
 import com.tvbox.kotlin.core.design.window.PolarisWindowSize
 import com.tvbox.kotlin.core.ui.R as uiR
@@ -142,6 +143,9 @@ fun DetailScreen(
     ApplyImmersive(fullScreen)
     var previewBounds by remember { mutableStateOf<Rect?>(null) }
     val density = LocalDensity.current
+    // 竖屏顶部避让的稳定值：退出全屏时系统栏以动画显示，insets 会被逐帧更新，
+    // 预览窗会跟着上下移动；统一取「状态栏可见」的稳定高度，位置一次到位
+    val stableStatusTop = rememberStableStatusBarTopPx()
     // 遥控焦点入口：加载完成后聚焦首个操作按钮，保证 D-pad 可直接导航
     val playFocusRequester = remember { FocusRequester() }
     LaunchedEffect(loadState) {
@@ -153,16 +157,6 @@ fun DetailScreen(
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         if (!fullScreen) {
-            // 横屏统一使用壁纸背景；竖屏保留当前影片海报 + 取色沉浸背景
-            if (LocalWindowSize.current == PolarisWindowSize.Compact) {
-                // 竖屏：优先用高清竖版海报铺满，源图是裁剪缩略图时由豆瓣大图接管
-                PolarisImmersiveBackdrop(
-                    pic = posterPic ?: info?.pic,
-                    posterAlpha = 1f,
-                )
-            } else {
-                PolarisWallpaperBackdrop(fallback = painterResource(uiR.drawable.app_bg))
-            }
             val portraitLayout = LocalConfiguration.current.let {
                 it.screenWidthDp < it.screenHeightDp
             }
@@ -183,12 +177,19 @@ fun DetailScreen(
             Column(
                 Modifier
                     .fillMaxSize()
+                    // 页面内容必须绘制在背景遮罩层之上
+                    .zIndex(1f)
                     .windowInsetsPadding(
                         // 竖屏避让状态栏与顶部挖孔；横屏只避让左右挖孔，壁纸背景仍铺满
                         if (portraitLayout) {
-                            WindowInsets.systemBars
-                                .union(WindowInsets.displayCutout.only(WindowInsetsSides.Top))
-                                .union(WindowInsets(0, legacyStatusBarHeightPx(), 0, 0))
+                            val layoutDirection = LocalLayoutDirection.current
+                            val systemBars = WindowInsets.systemBars
+                            WindowInsets(
+                                left = systemBars.getLeft(density, layoutDirection),
+                                top = stableStatusTop,
+                                right = systemBars.getRight(density, layoutDirection),
+                                bottom = systemBars.getBottom(density),
+                            ).union(WindowInsets.displayCutout.only(WindowInsetsSides.Top))
                         } else {
                             landscapeSideInsets
                         }
@@ -252,12 +253,27 @@ fun DetailScreen(
             }
             else -> Modifier.size(0.dp)
         }
-        // 全屏不加 clip：clip 会把 AndroidView 包进图形层，SurfaceView 在层内可能首帧不上屏
-        // （表现为进入全屏黑屏，任意操作后才恢复）。小窗仍按 12dp 裁剪出圆角
-        Box(if (fullScreen) hostModifier else hostModifier.clip(RoundedCornerShape(12.dp))) {
+        // 不使用 Compose clip：clip 会把 AndroidView 包进图形层，SurfaceView 在层内首帧可能不上屏，
+        // 且失去独立层直出（HDR 元数据不直通）。预览窗的圆角由上层遮罩让出像素实现。
+        Box(hostModifier) {
             previewHost(Modifier.fillMaxSize())
         }
 
+        // 背景兼圆角遮罩：全页背景只渲染这一份，清出预览窗圆角洞后由宿主与画面填充
+        if (!fullScreen) {
+            PolarisPreviewMask(
+                bounds = previewBounds.takeIf { showPreview },
+                cornerRadius = 10.dp,
+            ) {
+                if (LocalWindowSize.current == PolarisWindowSize.Compact) {
+                    PolarisImmersiveBackdrop(pic = posterPic ?: info?.pic, posterAlpha = 1f)
+                } else {
+                    PolarisWallpaperBackdrop(fallback = painterResource(uiR.drawable.app_bg))
+                }
+            }
+        }
+
+        // 预览窗触摸层：点击进全屏，不参与焦点体系
         if (!fullScreen && showPreview && previewBounds != null) {
             val b = previewBounds!!
             Box(
@@ -272,8 +288,33 @@ fun DetailScreen(
             )
         }
 
-        if (fullScreen) {
-            // 全屏时不再叠加返回按钮，退出全屏统一走系统返回键，避免遮挡画面
+        // 竖屏预览窗右下角全屏入口：常显图标提示可点，点击由下方触摸层统一处理
+        if (!fullScreen && showPreview && previewBounds != null &&
+            LocalWindowSize.current == PolarisWindowSize.Compact
+        ) {
+            val b = previewBounds!!
+            // 与直播竖屏预览窗的入口保持同一尺寸与落点：图标 20dp，中心距窗右 29dp、距窗底 23dp
+            val iconSize = with(density) { 20.dp.toPx() }
+            val centerRight = with(density) { 29.dp.toPx() }
+            val centerBottom = with(density) { 23.dp.toPx() }
+            Box(
+                Modifier
+                    .offset {
+                        IntOffset(
+                            (b.right - centerRight - iconSize / 2).roundToInt(),
+                            (b.bottom - centerBottom - iconSize / 2).roundToInt(),
+                        )
+                    }
+                    .size(20.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = PolarisIcons.Fullscreen,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
     }
 }
@@ -425,7 +466,11 @@ private fun PreviewPlaceholder(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(if (visible) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
+            // 预览开启时该区域由播放器宿主占用：占位卡片不能留不透明底色，
+            // 否则页面内容层（zIndex 高于宿主）会把预览画面整块盖住，表现为预览窗只剩背景
+            .background(
+                if (visible && !showPreview) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent
+            )
             .onGloballyPositioned { onPreviewBounds(it.boundsInRoot()) },
     ) {
         if (visible && !showPreview) {
@@ -552,6 +597,8 @@ private fun InfoPanel(
             // 全屏 / 快搜 / 推送 / 简介 / 收藏 / 复制链接，单行紧凑排列
             DetailActionButton(
                 text = if (showPreview) stringResource(R.string.detail_fullscreen) else stringResource(uiR.string.det_play),
+                // 有预览窗时是进入全屏的入口，用全屏图标与预览窗右下角入口对应
+                trailingIcon = if (showPreview) PolarisIcons.Fullscreen else null,
                 primary = false,
                 width = buttonWidth,
                 onClick = onPlayOrFullscreen,
@@ -612,6 +659,7 @@ private fun DetailActionButton(
     width: Dp?,
     primary: Boolean = false,
     selected: Boolean = false,
+    trailingIcon: ImageVector? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -626,6 +674,7 @@ private fun DetailActionButton(
         },
         width = width,
         height = 34.dp,
+        trailingIcon = trailingIcon,
         // 横屏按内容自适应时恢复标准左右内边距；竖屏固定宽度内保持紧凑内边距以塞进单排
         contentPadding = PaddingValues(horizontal = if (width == null) 14.dp else 3.dp),
     )

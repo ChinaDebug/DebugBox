@@ -17,6 +17,7 @@ import android.widget.FrameLayout
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Effect
+import androidx.media3.common.Format
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
@@ -24,6 +25,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import com.tvbox.kotlin.core.common.util.StorageDriveType
 import com.tvbox.kotlin.core.player.effect.anime4k.Anime4kEffects
 import com.tvbox.kotlin.core.player.effect.anime4k.Anime4kSettings
 import com.tvbox.kotlin.core.player.effect.anime4k.Anime4kStatus
@@ -113,20 +115,8 @@ class MyVideoView @JvmOverloads constructor(
     /** 当前是否为直播流：直播与点播使用不同的缓冲目标，直播偏低延迟、点播偏高容错 */
     var isLiveStream: Boolean = false
 
-    /** 渲染类型（[PlayerConstants.RENDER_SURFACE]/[PlayerConstants.RENDER_TEXTURE]） */
+    /** 渲染类型（[PlayerConstants.RENDER_SURFACE]/[PlayerConstants.RENDER_TEXTURE]），全局跟随播放设置 */
     private var renderType: Int = PlayerConstants.RENDER_SURFACE
-
-    /**
-     * 预览小窗模式：强制使用纹理渲染层。
-     * SurfaceView 在独立窗口层渲染，不受宿主圆角裁剪约束（小窗会出现锯齿与边缘黑线），
-     * 详情页预览时置 true，外部（播放设置）再调用 [setRenderType] 也会被强制为纹理层。
-     */
-    var previewWindowMode: Boolean = false
-        set(value) {
-            if (field == value) return
-            field = value
-            setRenderType(if (value) PlayerConstants.RENDER_TEXTURE else PlayerConstants.RENDER_SURFACE)
-        }
 
     /** 渲染宿主：承载按比例缩放的画面层 */
     private val renderHost: FrameLayout
@@ -174,6 +164,10 @@ class MyVideoView @JvmOverloads constructor(
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    /** 上一次进度采样的播放位置与连续未推进次数：缓冲抑制下内核 isPlaying 为 false 但画面仍在推进 */
+    private var lastProgressSamplePos = -1L
+    private var progressStalledSamples = 0
+
     private val progressRunnable = object : Runnable {
         override fun run() {
             // 网速独立于播放进度刷新：加载/缓冲阶段也能拿到实时速率
@@ -193,7 +187,15 @@ class MyVideoView @JvmOverloads constructor(
                 if (rawPos >= lastSeekTarget || lastSeekTarget > dur) {
                     seekPending = false
                 }
-                refreshDanmuClock(pos)
+                // 位置是否仍在变化（含回退 seek）+ 内核自报在播共同判定：
+                // 低端设备进度上报颗粒度粗时连续多次采样可能读到同一位置，不能据此认定画面停住
+                if (rawPos != lastProgressSamplePos || isPlaying) {
+                    progressStalledSamples = 0
+                } else {
+                    progressStalledSamples = (progressStalledSamples + 1).coerceAtMost(3)
+                }
+                lastProgressSamplePos = rawPos
+                refreshDanmuClock(pos, shouldAdvanceDanmuClock())
                 onProgressChange?.invoke(dur, pos)
                 onBufferedChange?.invoke(bufferedPercent())
             }
@@ -321,10 +323,9 @@ class MyVideoView @JvmOverloads constructor(
         }
     }
 
-    /** 设置渲染类型（Surface/Texture），切换时重建画面层；预览小窗模式强制纹理层 */
+    /** 设置渲染类型（Surface/Texture），切换时重建画面层 */
     fun setRenderType(type: Int) {
-        val desired = if (previewWindowMode) PlayerConstants.RENDER_TEXTURE else type
-        val normalized = if (desired == PlayerConstants.RENDER_SURFACE) {
+        val normalized = if (type == PlayerConstants.RENDER_SURFACE) {
             PlayerConstants.RENDER_SURFACE
         } else {
             PlayerConstants.RENDER_TEXTURE
@@ -344,16 +345,28 @@ class MyVideoView @JvmOverloads constructor(
             super.onSizeChanged(w, h, oldw, oldh)
             // 向 Anime4K 提供画布尺寸：决定是否需要 2x 放大链
             EffectCanvas.set(w, h)
+            post { onLayerSizeChanged() }
         }
     }
     //endregion
+
+    /**
+     * 画面层尺寸变化（进出全屏、横竖屏）。
+     *
+     * 画布尺寸既是效果链输出尺寸的依据，也是增强链放大倍率的依据，尺寸变了必须重建；
+     * 暂停态没有新帧进管线，重建后按原位置补一帧，让当前帧按新画布重绘。
+     * Surface 缓冲不固定尺寸：始终跟随视图，才能与链输出一一对齐，
+     * 否则缓存尺寸与合成区域不一致会出现画面错位或整块裁切。
+     */
+    private fun onLayerSizeChanged() {
+        scheduleEffectsRefresh(force = true, pausedRedraw = true)
+    }
 
     //region 画面比例
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         applyPictureScaleLayout()
-        // 非适应模式的输出尺寸在效果链配置阶段固化，窗口变化后需重新下发才能对齐新的画面层
-        if (oldw > 0 && oldh > 0) scheduleEffectsRefresh(force = false)
+        // 重建与缓冲同步统一由 RatioLayout 的尺寸回调处理（画面层尺寸才是链输出基准）
     }
 
     /**
@@ -397,44 +410,79 @@ class MyVideoView @JvmOverloads constructor(
      */
     fun setPictureScaleMode(mode: PictureScaleMode) {
         if (pictureScaleMode == mode) return
+        val previous = pictureScaleMode
         pictureScaleMode = mode
         PictureScaleSettings.set(context, mode)
         applyPictureScaleLayout()
-        scheduleEffectsRefresh(force = true)
+        if (previous == PictureScaleMode.Fit || mode == PictureScaleMode.Fit) {
+            // 适应模式不插入比例 pass、输出尺寸也不同，进出适应必须重建链
+            scheduleEffectsRefresh(force = true, pausedRedraw = true)
+        } else {
+            // 填充/拉伸/原始之间只差逐帧 uv，链结构不变，暂停态补一帧即可
+            redrawPausedFrame()
+        }
     }
 
-    private val scaleEffectsRunnable = Runnable { reapplyPictureScale() }
+    /**
+     * 暂停态补一帧：链内容或画布变化后没有新帧进管线，按原位置重解当前帧触发重绘。
+     *
+     * 重配效果链会让内核短暂离开 READY，此时无法补帧，改为记下标记，
+     * 等内核重新就绪后再补，否则画面会停在旧尺寸的缓冲上（只显示一块）。
+     */
+    private fun redrawPausedFrame() {
+        val player = exoPlayer ?: return
+        if (videoEffects.isEmpty()) return
+        if (player.isPlaying) return
+        if (player.playbackState != Player.STATE_READY) {
+            awaitingPausedRedraw = true
+            return
+        }
+        awaitingPausedRedraw = false
+        val position = player.currentPosition
+        runCatching { player.seekTo(position) }
+    }
+
+    /** 暂停态待补帧：重配效果链期间内核不就绪时置位 */
+    private var awaitingPausedRedraw = false
+
+    private var pendingPausedRedraw = false
+
+    private val scaleEffectsRunnable = Runnable {
+        val redraw = pendingPausedRedraw
+        pendingPausedRedraw = false
+        reapplyPictureScale(redraw)
+    }
 
     /**
      * 重新下发效果链。
      *
      * 比例切换必然需要重发，否则旧链会继续按上一个模式裁切或拉伸；
-     * 窗口尺寸变化只有非适应模式需要，适应模式的输出尺寸不依赖画布，
-     * Media3 末端的等比缩放会自适应新的画面层。
+     * 窗口尺寸变化同样需要重发：画布尺寸决定链输出尺寸与增强放大倍率。
+     *
+     * [pausedRedraw] 置 true 时暂停态补一帧，让当前画面按新链重绘（原位置 seek，不换帧）。
      */
-    private fun scheduleEffectsRefresh(force: Boolean) {
+    private fun scheduleEffectsRefresh(force: Boolean, pausedRedraw: Boolean = false) {
         if (videoEffects.isEmpty() || exoPlayer == null) return
         if (playState == PlayerConstants.STATE_IDLE || playState == PlayerConstants.STATE_PREPARING) return
         if (!force && pictureScaleMode == PictureScaleMode.Fit) return
         mainHandler.removeCallbacks(scaleEffectsRunnable)
+        if (pausedRedraw) pendingPausedRedraw = true
         mainHandler.postDelayed(scaleEffectsRunnable, SCALE_REBUILD_DELAY)
     }
 
     /**
      * 把重建后的效果链下发给渲染器。
      *
-     * 效果链输出尺寸在 VideoFrameProcessor 配置阶段确定，比例变化只需重建效果管线，
-     * 不重载媒体源；暂停态补一次微 seek 让当前帧按新比例重绘。
+     * 效果链输出尺寸在 VideoFrameProcessor 配置阶段确定，比例或画布变化只需重建效果管线，
+     * 不重载媒体源；[pausedRedraw] 为 true 时暂停态补一帧，让当前画面按新链重绘。
      */
-    private fun reapplyPictureScale() {
+    private fun reapplyPictureScale(pausedRedraw: Boolean = false) {
         val player = exoPlayer ?: return
         if (videoEffects.isEmpty()) return
         val effects = Anime4kEffects.build(context)
         videoEffects = effects
         if (runCatching { player.setVideoEffects(effects) }.isFailure) return
-        if (!player.isPlaying && player.playbackState == Player.STATE_READY) {
-            runCatching { player.seekTo((player.currentPosition - 1).coerceAtLeast(0)) }
-        }
+        if (pausedRedraw) redrawPausedFrame()
     }
 
     /**
@@ -470,6 +518,8 @@ class MyVideoView @JvmOverloads constructor(
                     }
                 }
                 Player.STATE_READY -> {
+                    // 暂停态重配效果链后内核才回到就绪，此时补帧让当前画面按新画布重绘
+                    if (awaitingPausedRedraw && exoPlayer?.isPlaying != true) redrawPausedFrame()
                     if (!preparedNotified) {
                         preparedNotified = true
                         onPreparedInternal()
@@ -499,12 +549,15 @@ class MyVideoView @JvmOverloads constructor(
             }
             // 投屏等外部直接控制内核时不会走 pause()/resume()，这里按内核播放状态同步弹幕时钟与渲染，
             // 恢复时按视频位置重新同步，避免弹幕停在暂停点或持续走钟导致错位
-            refreshDanmuClock()
+            // 判定取"内核在播或画面仍在推进"：缓冲/音频焦点抑制下内核 isPlaying 为 false，
+            // 若直接按 isPlaying 暂停渲染，弹幕会一直停到下一次状态变化（偶发卡住的主要来源）
+            val advance = shouldAdvanceDanmuClock()
+            refreshDanmuClock(playing = advance)
             if (haveDanmu()) {
-                if (isPlaying) {
+                if (advance) {
                     danmuView?.resume()
                     danmuView?.seekTo(currentPosition)
-                    refreshDanmuClock()
+                    refreshDanmuClock(playing = true)
                 } else {
                     danmuView?.pause()
                 }
@@ -574,6 +627,12 @@ class MyVideoView @JvmOverloads constructor(
         preparedNotified = false
         speedMeter.reset()
         setAudioMode(isAudioFileUrl(url))
+        // 新片源重置弹幕时钟与推进采样，避免上一部片源的基准把弹幕时间轴拉到旧位置
+        danmuClockBaseMs = 0L
+        danmuClockBaseUptime = 0L
+        danmuClockPlaying = false
+        lastProgressSamplePos = -1L
+        progressStalledSamples = 0
         // 新片源重新判定 HDR，避免沿用上一部片源的摘链状态
         tenBitHdrTracks = false
         effectsSuppressedByHdr = false
@@ -641,34 +700,51 @@ class MyVideoView @JvmOverloads constructor(
     }
 
     /**
-     * 视频轨是否为 10bit HDR（PQ/HLG），仅这一类需要跳过 GL 效果链。
-     * 位深取自 codecs 串：HEVC Main10/Main 4:4:4 10 为 profile 2/6，AV1 与 VP9 另有独立位深段；
-     * 无法解析时按 8bit 处理，避免误伤可正常播放的片源。
+     * 视频轨是否需要直出（10bit 或 HDR）。
+     *
+     * 10bit 经 GL 处理时中间纹理为 16F，4K 下显存带宽翻倍，弱 GPU 直接掉帧。
+     * 判定不再按 isTrackSupported 过滤：开启超限选择后，4K 10bit HDR 轨常被判不支持，
+     * 过滤会让这类片源漏摘链，继续走 GL 管线掉帧。
      */
     private fun isTenBitHdrTracks(tracks: Tracks): Boolean {
         for (group in tracks.groups) {
             if (group.type != C.TRACK_TYPE_VIDEO) continue
             for (i in 0 until group.length) {
-                if (!group.isTrackSupported(i)) continue
-                val format = group.getTrackFormat(i)
-                val transfer = format.colorInfo?.colorTransfer
-                if (transfer != C.COLOR_TRANSFER_ST2084 && transfer != C.COLOR_TRANSFER_HLG) continue
-                val codecs = format.codecs ?: continue
-                val tenBit = when {
-                    codecs.startsWith("hvc1", true) || codecs.startsWith("hev1", true) -> {
-                        val profile = codecs.split('.').getOrNull(1)?.firstOrNull()
-                        profile == '2' || profile == '6'
-                    }
-                    codecs.startsWith("av01", true) ->
-                        (codecs.split('.').getOrNull(3)?.toIntOrNull() ?: 8) >= 10
-                    codecs.startsWith("vp09", true) ->
-                        (codecs.split('.').getOrNull(2)?.toIntOrNull() ?: 8) >= 10
-                    else -> false
-                }
-                if (tenBit) return true
+                if (isTenBitCodecFormat(group.getTrackFormat(i))) return true
             }
         }
         return false
+    }
+
+    /**
+     * 单轨 10bit 判定：位深明确 10bit 直接摘链；位深不可解析时按 HDR 传输函数兜底。
+     * 部分容器只给到 hvc1/hev1 不带 profile，或 MKV/HLS 缺失 colorInfo，
+     * 此时若靠"解析失败按 8bit"会漏掉 4K HDR10 片源。
+     */
+    private fun isTenBitCodecFormat(format: Format): Boolean {
+        val transfer = format.colorInfo?.colorTransfer
+        val hdr = transfer == C.COLOR_TRANSFER_ST2084 || transfer == C.COLOR_TRANSFER_HLG
+        return when (parseTenBitDepth(format.codecs)) {
+            true -> true
+            null -> hdr
+            false -> false
+        }
+    }
+
+    /** 解析编解码串位深：true=10bit，false=8bit，null=无法判断（缺失或无 profile 段） */
+    private fun parseTenBitDepth(codecs: String?): Boolean? {
+        if (codecs.isNullOrEmpty()) return null
+        return when {
+            codecs.startsWith("hvc1", true) || codecs.startsWith("hev1", true) -> {
+                val profile = codecs.split('.').getOrNull(1)?.firstOrNull()
+                if (profile == null) null else profile == '2' || profile == '6'
+            }
+            codecs.startsWith("av01", true) ->
+                codecs.split('.').getOrNull(3)?.toIntOrNull()?.let { it >= 10 }
+            codecs.startsWith("vp09", true) ->
+                codecs.split('.').getOrNull(2)?.toIntOrNull()?.let { it >= 10 }
+            else -> null
+        }
     }
 
     /**
@@ -700,7 +776,7 @@ class MyVideoView @JvmOverloads constructor(
         if (playState != PlayerConstants.STATE_IDLE && playState != PlayerConstants.STATE_ERROR) {
             setPlayState(PlayerConstants.STATE_PAUSED)
         }
-        refreshDanmuClock()
+        refreshDanmuClock(playing = false)
         if (haveDanmu()) danmuView?.pause()
     }
 
@@ -711,12 +787,12 @@ class MyVideoView @JvmOverloads constructor(
         }
         player.play()
         setPlayState(PlayerConstants.STATE_PLAYING)
-        refreshDanmuClock()
+        refreshDanmuClock(playing = true)
         if (haveDanmu()) {
             // 暂停期间弹幕时钟已停走，恢复时必须按视频位置重新同步，否则投屏暂停后弹幕会卡住/错位
             danmuView?.resume()
             danmuView?.seekTo(currentPosition)
-            refreshDanmuClock()
+            refreshDanmuClock(playing = true)
         }
     }
 
@@ -736,7 +812,7 @@ class MyVideoView @JvmOverloads constructor(
         if (pendingStartPosition > 0 && pos != pendingStartPosition) {
             pendingStartPosition = 0
         }
-        refreshDanmuClock(pos)
+        refreshDanmuClock(pos, shouldAdvanceDanmuClock())
         if (haveDanmu()) {
             danmuView?.seekTo(pos)
             if (playState == PlayerConstants.STATE_PAUSED) {
@@ -797,7 +873,7 @@ class MyVideoView @JvmOverloads constructor(
         mSpeed = speed
         exoPlayer?.setPlaybackSpeed(speed)
         // 倍速变更：按当前真实位置重建弹幕时钟基准
-        refreshDanmuClock()
+        refreshDanmuClock(playing = shouldAdvanceDanmuClock())
     }
 
     fun getSpeed(): Float = mSpeed
@@ -997,8 +1073,29 @@ class MyVideoView @JvmOverloads constructor(
         return danmuClockBaseMs + (elapsed * mSpeed).toLong()
     }
 
+    /**
+     * 弹幕时钟是否应推进。
+     *
+     * 不能只看内核 isPlaying：网络抖动/音频焦点抑制时内核处于 BUFFERING，isPlaying 为 false，
+     * 但画面与播放位置仍在推进，此时若冻结弹幕时钟并暂停渲染，弹幕会一直停在原处
+     * （自愈虽能唤醒渲染，但时钟基准仍是冻结值，下一帧又被拉回，表现为偶发卡住）。
+     * 因此以"内核在播，或未暂停且位置仍在推进"作为推进判据。
+     */
+    private fun shouldAdvanceDanmuClock(): Boolean =
+        isPlaying || (playState != PlayerConstants.STATE_PAUSED && progressStalledSamples < DANMU_STALL_TOLERANCE)
+
+    /** 弹幕时钟当前是否推进中（供弹幕自愈判断是否需要介入，避免暂停期误触发） */
+    val isDanmuClockRunning: Boolean get() = danmuClockPlaying
+
+    /** 按指定位置重建弹幕时钟基准（需主线程），供弹幕自愈在重新同步渲染前调用 */
+    fun resyncDanmuClock(position: Long) {
+        if (Looper.myLooper() != Looper.getMainLooper()) return
+        danmuClockBaseMs = position
+        danmuClockBaseUptime = SystemClock.uptimeMillis()
+    }
+
     /** 刷新弹幕时钟基准（需主线程） */
-    private fun refreshDanmuClock(position: Long? = null) {
+    private fun refreshDanmuClock(position: Long? = null, playing: Boolean) {
         if (Looper.myLooper() != Looper.getMainLooper()) return
         if (playState == PlayerConstants.STATE_IDLE ||
             playState == PlayerConstants.STATE_PREPARING
@@ -1007,7 +1104,7 @@ class MyVideoView @JvmOverloads constructor(
         }
         danmuClockBaseMs = position ?: currentPosition
         danmuClockBaseUptime = SystemClock.uptimeMillis()
-        danmuClockPlaying = isPlaying
+        danmuClockPlaying = playing
     }
     //endregion
 
@@ -1035,19 +1132,18 @@ class MyVideoView @JvmOverloads constructor(
         private const val DANMU_SEEK_REPAUSE_DELAY = 80L
         private const val AUDIO_MODE_CHECK_DELAY_MS = 500L
 
+        /** 连续未推进的进度采样次数（每次 300ms）：达到即认定画面停住，不再推进弹幕时钟 */
+        private const val DANMU_STALL_TOLERANCE = 2
+
         /** 画面层尺寸变化后重建效果链的防抖延迟 */
-        private const val SCALE_REBUILD_DELAY = 300L
+        private const val SCALE_REBUILD_DELAY = 64L
 
-        /** 纯音频扩展名：命中即按纯音频模式播放 */
-        private val AUDIO_EXTS = setOf(
-            "mp3", "flac", "wav", "m4a", "aac", "ogg", "oga", "opus", "ape", "wma", "mka", "amr"
-        )
-
-        /** 判断 URL 是否为纯音频文件（按路径扩展名），query 参数不影响判定 */
+        /** 判断 URL 是否为纯音频文件（按路径扩展名），query 与 fragment 参数不影响判定 */
         fun isAudioFileUrl(url: String): Boolean {
             val path = runCatching { Uri.parse(url).path }.getOrNull()
-                ?: return AUDIO_EXTS.any { url.lowercase().contains(".$it") }
-            return AUDIO_EXTS.any { path.lowercase().endsWith(".$it") }
+                ?: url.substringBefore('?').substringBefore('#')
+            val fileName = path.substringAfterLast('/')
+            return StorageDriveType.isAudioType(fileName.substringAfterLast('.', ""))
         }
     }
 }

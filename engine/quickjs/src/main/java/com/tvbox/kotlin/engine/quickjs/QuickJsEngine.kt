@@ -2,7 +2,7 @@ package com.tvbox.kotlin.engine.quickjs
 
 import android.content.Context
 import android.util.Base64
-import com.tvbox.kotlin.core.common.LOG
+import android.util.Log
 import com.whl.quickjs.wrapper.ContextSetter
 import com.whl.quickjs.wrapper.Function
 import com.whl.quickjs.wrapper.JSCallFunction
@@ -97,7 +97,7 @@ class QuickJsEngine {
         appContext = context.applicationContext
         // 初始化 QuickJS 原生库，必须在 QuickJSContext.create() 之前调用，仅需一次
         runCatching { com.whl.quickjs.android.QuickJSLoader.init() }
-            .onFailure { LOG.e(TAG, "QuickJSLoader.init 失败: ${it.message}") }
+            .onFailure { Log.e(TAG, "QuickJSLoader.init 失败: ${it.message}") }
         initialized = true
     }
 
@@ -120,7 +120,7 @@ class QuickJsEngine {
     ): SpiderHandle? {
         handles[key]?.let { return it }
         val context = appContext ?: run {
-            LOG.w(TAG, "QuickJsEngine 未初始化，跳过 loadSpider")
+            Log.w(TAG, "QuickJsEngine 未初始化，跳过 loadSpider")
             return null
         }
         val executor = Executors.newSingleThreadExecutor(jsThreadFactory)
@@ -129,7 +129,7 @@ class QuickJsEngine {
                 doLoad(context, key, api, ext, classLoader, bridge, executor)
             }.get()
         } catch (e: Throwable) {
-            LOG.e(TAG, "JS 爬虫加载失败: key=$key, error=${e.message}")
+            Log.e(TAG, "JS 爬虫加载失败: key=$key, error=${e.message}")
             executor.shutdownNow()
             null
         }
@@ -159,7 +159,7 @@ class QuickJsEngine {
                 val arg = buildInitArg(handle.context, handle.key, ext, handle.isCat)
                 fn.call(arg)
             } catch (e: Throwable) {
-                LOG.e(TAG, "JS init 调用失败: key=${handle.key}, error=${e.message}")
+                Log.e(TAG, "JS init 调用失败: key=${handle.key}, error=${e.message}")
             }
         }
     }
@@ -203,7 +203,7 @@ class QuickJsEngine {
         executor: ExecutorService
     ): SpiderHandle? {
         val raw = loadScriptContent(api) ?: run {
-            LOG.e(TAG, "JS 脚本加载失败: $api")
+            Log.e(TAG, "JS 脚本加载失败: $api")
             return null
         }
         val ctx = try {
@@ -223,14 +223,14 @@ class QuickJsEngine {
                 ?: global.getJSObject("SPIDER")
                 ?: global.getJSObject("Spider")
                 ?: run {
-                    LOG.e(TAG, "JS 脚本未定义全局 Spider 对象: key=$key")
+                    Log.e(TAG, "JS 脚本未定义全局 Spider 对象: key=$key")
                     return null
                 }
             val handle = SpiderHandle(key, ctx, spiderObj, executor, isCat)
             handles[key] = handle
             return handle
         } catch (e: Throwable) {
-            LOG.e(TAG, "JS 爬虫加载失败: key=$key, error=${e.message}")
+            Log.e(TAG, "JS 爬虫加载失败: key=$key, error=${e.message}")
             runCatching { ctx.destroy() }
             executor.shutdownNow()
             return null
@@ -260,7 +260,7 @@ class QuickJsEngine {
                     future.complete(result)
                 }
             } catch (e: Throwable) {
-                LOG.e(TAG, "JS 方法调用失败: $methodName, error=${e.message}")
+                Log.e(TAG, "JS 方法调用失败: $methodName, error=${e.message}")
                 future.complete(null)
             }
         }
@@ -306,7 +306,7 @@ class QuickJsEngine {
             }
 
             override fun error(s: String) {
-                LOG.e(TAG, s)
+                Log.e(TAG, s)
             }
         })
     }
@@ -371,7 +371,7 @@ class QuickJsEngine {
                 }
             }
         } catch (e: Throwable) {
-            LOG.e(TAG, "jsapi 绑定失败: ${e.message}")
+            Log.e(TAG, "jsapi 绑定失败: ${e.message}")
         }
     }
 
@@ -392,7 +392,7 @@ class QuickJsEngine {
                 try {
                     method.invoke(receiver, *args)
                 } catch (e: Throwable) {
-                    LOG.w(TAG, "桥接方法调用失败: $name, error=${e.message}")
+                    Log.w(TAG, "桥接方法调用失败: $name, error=${e.message}")
                     null
                 }
             })

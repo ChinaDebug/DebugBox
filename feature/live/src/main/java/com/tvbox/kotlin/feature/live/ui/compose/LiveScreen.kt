@@ -1,10 +1,7 @@
 package com.tvbox.kotlin.feature.live.ui.compose
 
-import android.graphics.Outline
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
-import android.view.View
-import android.view.ViewOutlineProvider
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -64,6 +61,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -87,7 +85,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -97,18 +94,21 @@ import com.tvbox.kotlin.core.common.util.DeviceUtils
 import com.tvbox.kotlin.core.common.bean.LiveChannelGroup
 import com.tvbox.kotlin.core.common.bean.LiveChannelItem
 import com.tvbox.kotlin.core.design.component.PolarisBackdropState
+import com.tvbox.kotlin.core.design.component.PolarisBlurredPosterBackdrop
 import com.tvbox.kotlin.core.design.component.PolarisChip
-import com.tvbox.kotlin.core.design.component.PolarisImmersiveBackdrop
+import com.tvbox.kotlin.core.design.component.PolarisPreviewMask
 import com.tvbox.kotlin.core.design.component.PolarisWallpaperBackdrop
 import com.tvbox.kotlin.core.design.component.polarisGlass
 import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.design.icon.PolarisIcons
 import com.tvbox.kotlin.core.design.scaffold.legacyStatusBarHeightPx
+import com.tvbox.kotlin.core.design.scaffold.rememberStableStatusBarTopPx
 import com.tvbox.kotlin.core.player.MyVideoView
 import com.tvbox.kotlin.core.ui.R as uiR
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.delay
 import java.util.Date
 import kotlin.math.PI
@@ -275,69 +275,69 @@ fun LiveScreen(
             .union(cutoutInsets)
             .union(WindowInsets(0, legacyStatusBarHeightPx(), 0, 0))
             .asPaddingValues()
-        val topInset = barPadding.calculateTopPadding()
+        // 顶部避让取状态栏可见时的稳定高度：系统栏显隐动画期间 insets 逐帧变化，
+        // 预览窗会跟着上下移动；底部导航栏避让仍跟随实时值
+        val stableTopPx = rememberStableStatusBarTopPx()
+        val topInset = maxOf(
+            barPadding.calculateTopPadding(),
+            with(LocalDensity.current) { stableTopPx.toDp() },
+        )
         val bottomInset = barPadding.calculateBottomPadding()
-        // 竖屏播放窗按 16:9 且左右留边，四角圆角裁剪
+        // 竖屏播放窗按 16:9 且左右留边，圆角由背景遮罩清出
         val previewWidth = maxWidth - 20.dp
         val previewHeight = previewWidth * 9f / 16f
         val previewTop = topInset + 8.dp
-
-        if (compact) {
-            // 快照尚未取色时（如横屏冷启动直接进直播）回退壁纸背景，避免旋转到竖屏后背景显示为黑
-            val snapshotColor = PolarisBackdropState.color
-            if (PolarisBackdropState.picUrl == null && snapshotColor.luminance() < 0.15f) {
-                PolarisWallpaperBackdrop(fallback = painterResource(uiR.drawable.app_bg))
-            } else {
-                PolarisImmersiveBackdrop(
-                    pic = PolarisBackdropState.picUrl,
-                    color = snapshotColor,
-                    posterAlpha = 0f,
-                )
-            }
+        val previewBounds = with(LocalDensity.current) {
+            val left = (maxWidth - previewWidth) / 2
+            Rect(
+                left = left.toPx(),
+                top = previewTop.toPx(),
+                right = (left + previewWidth).toPx(),
+                bottom = (previewTop + previewHeight).toPx(),
+            )
         }
 
-        // 播放视图：竖屏为顶部 16:9 预览窗（纹理层 + 圆角裁剪），横屏铺满全屏
-        // 圆角半径按 Compose 侧（已折算设计基准）密度换算，与 clip 的 12dp 保持一致，
-        // 否则 View 层按系统密度算出的半径更大，四角会出现两条错位的圆弧
-        val cornerRadius = with(LocalDensity.current) { 12.dp.toPx() }
+        // 播放视图：竖屏为顶部 16:9 预览窗，横屏铺满全屏；渲染层统一跟随播放设置（Surface/Texture），
+        // 圆角由上层背景遮罩让出，画面层保持直角直出
         AndroidView(
-            factory = {
-                videoView.apply {
-                    // 首帧挂载即按当前布局选择渲染层，避免竖屏先建 Surface 再切换纹理造成黑屏
-                    previewWindowMode = compact
-                    outlineProvider = PreviewOutlineProvider(cornerRadius)
-                }
-            },
+            factory = { videoView },
             modifier = if (compact) {
                 Modifier
                     .width(previewWidth)
                     .height(previewHeight)
                     .offset(y = previewTop)
-                    .clip(RoundedCornerShape(12.dp))
                     // 预览窗固定常显：未播放时显示黑底占位，不隐藏也不透出背景
                     .background(Color.Black)
                     .align(Alignment.TopCenter)
             } else {
                 Modifier.fillMaxSize().background(Color.Black)
             },
-            update = { view ->
-                // 竖屏小窗用纹理渲染层才能裁出平滑圆角；横屏全屏恢复 SurfaceView 不裁剪
-                view.previewWindowMode = compact
-                val provider = view.outlineProvider as? PreviewOutlineProvider
-                if (provider != null && provider.radius != cornerRadius) {
-                    provider.radius = cornerRadius
-                    view.invalidateOutline()
-                }
-                view.clipToOutline = compact
-            },
+            update = { },
         )
 
+        // 竖屏背景兼预览窗圆角遮罩：背景只渲染一份，圆角洞露出下层画面
         if (compact) {
-            // 竖屏播放窗右上角：设置 / 全屏入口
+            PolarisPreviewMask(bounds = previewBounds, cornerRadius = 10.dp) {
+                // 快照尚未取色时（如横屏冷启动直接进直播）回退壁纸背景，避免旋转到竖屏后背景显示为黑
+                val snapshotColor = PolarisBackdropState.color
+                if (PolarisBackdropState.picUrl == null && snapshotColor.luminance() < 0.15f) {
+                    PolarisWallpaperBackdrop(fallback = painterResource(uiR.drawable.app_bg))
+                } else {
+                    // 与首页同源取色，背景叠加虚化海报
+                    PolarisBlurredPosterBackdrop(
+                        pic = PolarisBackdropState.picUrl,
+                        color = snapshotColor,
+                    )
+                }
+            }
+        }
+
+        if (compact) {
+            // 竖屏播放窗右下角：设置 / 全屏入口，不压画面主体
             Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = previewTop + 6.dp, end = 22.dp),
+                    .padding(top = previewTop + previewHeight - 34.dp - 6.dp, end = 22.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 PortraitOverlayButton(
@@ -493,25 +493,19 @@ private fun PortraitOverlayButton(
     active: Boolean,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(50)
+    // 浮层入口不铺底色：避免在画面上压出圆形色块，仅用图标与焦点态提示
+    val shape = RoundedCornerShape(8.dp)
     Box(
         modifier = Modifier
             .size(34.dp)
-            .clip(shape)
-            .background(
-                if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
-                else Color.Black.copy(alpha = 0.35f)
-            )
-            // 玻璃高光描边，与项目其他浮层按钮保持同一质感
-            .polarisGlass(shape, sheenOnly = true)
             .polarisFocus(shape = shape, scale = 1.06f, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = Color.White,
-            modifier = Modifier.size(18.dp),
+            tint = if (active) MaterialTheme.colorScheme.primary else Color.White,
+            modifier = Modifier.size(20.dp),
         )
     }
 }
@@ -1780,11 +1774,4 @@ private fun itemBackground(selected: Boolean, focused: Boolean): Color = when {
     focused -> MaterialTheme.colorScheme.primary.copy(alpha = 0.40f)
     selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
     else -> Color.Transparent
-}
-
-/** 可动态调整半径的圆角 outline：预览窗旋转/密度变化后与 Compose clip 保持同一半径 */
-private class PreviewOutlineProvider(var radius: Float) : ViewOutlineProvider() {
-    override fun getOutline(view: View, outline: Outline) {
-        outline.setRoundRect(0, 0, view.width, view.height, radius)
-    }
 }

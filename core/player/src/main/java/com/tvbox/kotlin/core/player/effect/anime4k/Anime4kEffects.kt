@@ -63,13 +63,13 @@ object Anime4kEffects {
 
     /**
      * 暂停态没有新帧进管线，参数变化不会重绘。
-     * 这里把位置回退 1ms 再解码一帧，强制走一遍新效果，便于暂停时来回比对；
-     * 播放中不打扰（下一帧自然生效）。
+     * 这里把位置前移 1ms 再解码一帧，强制走一遍新效果，便于暂停时来回比对；
+     * 1ms 不足一帧间隔不会换帧，播放中不打扰（下一帧自然生效）。
      */
     private fun refreshPausedFrame(videoView: MyVideoView, player: ExoPlayer?) {
         if (player == null || videoView.videoEffects.isEmpty()) return
         if (player.isPlaying || player.playbackState != Player.STATE_READY) return
         val position = player.currentPosition
-        runCatching { player.seekTo(if (position > 0) position - 1 else 0) }
+        runCatching { player.seekTo(position + 1) }
     }
 }

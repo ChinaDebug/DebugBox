@@ -24,7 +24,6 @@ dependencies {
     // QuickJS 引擎
     api("wang.harlon.quickjs:wrapper-android:3.2.3")
     api("wang.harlon.quickjs:wrapper-java:3.2.3")
-    implementation(project(":core:common"))
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 }
 

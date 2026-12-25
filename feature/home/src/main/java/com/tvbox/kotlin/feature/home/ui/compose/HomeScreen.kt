@@ -6,7 +6,6 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
-import android.os.Build
 import android.widget.Toast
 import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.activity.compose.BackHandler
@@ -116,6 +115,7 @@ import com.tvbox.kotlin.core.design.component.PolarisBackdropState
 import com.tvbox.kotlin.core.design.component.PolarisChip
 import com.tvbox.kotlin.core.ui.component.PolarisBottomBar
 import com.tvbox.kotlin.core.design.component.PolarisAsyncImage
+import com.tvbox.kotlin.core.design.component.PolarisBlurredPosterBackdrop
 import com.tvbox.kotlin.core.design.component.PolarisImmersiveBackdrop
 import com.tvbox.kotlin.core.design.component.PolarisEmpty
 import com.tvbox.kotlin.core.design.component.PolarisError
@@ -487,12 +487,17 @@ fun HomeScreen(
                     PolarisBackdropState.picUrl = heroPic
                     PolarisBackdropState.color = heroColor
                 }
-                PolarisImmersiveBackdrop(
-                    pic = pic,
-                    color = heroColor,
-                    posterAlpha = 0f,
-                    animateColor = false,
-                )
+                // 内嵌页（历史/收藏/文件/推送）沿用同一份取色，背景改为虚化海报
+                if (embeddedPage.isEmpty()) {
+                    PolarisImmersiveBackdrop(
+                        pic = pic,
+                        color = heroColor,
+                        posterAlpha = 0f,
+                        animateColor = false,
+                    )
+                } else {
+                    PolarisBlurredPosterBackdrop(pic = heroPic, color = heroColor)
+                }
             }
         },
         // 竖屏 Hero 贯穿状态栏，顶栏悬浮其上（竖屏沉浸式设计）

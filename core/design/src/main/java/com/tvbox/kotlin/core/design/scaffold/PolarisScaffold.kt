@@ -23,7 +23,12 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
@@ -34,6 +39,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -222,6 +228,29 @@ fun legacyStatusBarHeightPx(): Int {
     if (configuration.screenWidthDp >= configuration.screenHeightDp) return 0
     if (WindowInsets.statusBars.getTop(density) > 0) return 0
     return remember(context, view, configuration) { resolveStatusBarHeightPx(context, view) }
+}
+
+/**
+ * 状态栏高度的稳定值（px）：取「状态栏可见」的 insets，不随系统栏显隐动画逐帧变化。
+ * 顶部吸附的布局（预览窗等）用它避让，退出全屏时位置可一次到位。
+ */
+@Composable
+fun rememberStableStatusBarTopPx(): Int {
+    val view = LocalView.current
+    val configuration = LocalConfiguration.current
+    val legacy = legacyStatusBarHeightPx()
+    var top by remember { mutableIntStateOf(legacy) }
+    LaunchedEffect(view, configuration) {
+        // 取到非 0 后锁定：系统栏隐藏期间 insets 会读成 0（低版本没有「忽略可见性」），
+        // 若每次都覆盖，退出全屏时预览窗会先贴顶一帧再落回原位
+        if (top > 0) return@LaunchedEffect
+        // 等一帧，保证窗口已挂载并能读到窗口 insets
+        withFrameNanos { }
+        val stable = ViewCompat.getRootWindowInsets(view)
+            ?.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars())?.top ?: 0
+        if (stable > 0) top = stable
+    }
+    return top
 }
 
 @Suppress("DEPRECATION")

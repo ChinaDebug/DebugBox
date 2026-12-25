@@ -58,7 +58,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -88,7 +87,7 @@ import com.tvbox.kotlin.core.design.focus.PolarisPageInitialFocus
 import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.design.icon.PolarisIcons
 import com.tvbox.kotlin.core.design.component.PolarisBackdropState
-import com.tvbox.kotlin.core.design.component.PolarisImmersiveBackdrop
+import com.tvbox.kotlin.core.design.component.PolarisBlurredPosterBackdrop
 import com.tvbox.kotlin.core.design.component.PolarisWallpaperBackdrop
 import com.tvbox.kotlin.core.design.component.polarisGlass
 import com.tvbox.kotlin.core.design.scaffold.PolarisScaffold
@@ -106,7 +105,6 @@ import com.tvbox.kotlin.core.design.window.LocalWindowSize
 import com.tvbox.kotlin.core.design.window.PolarisWindowSize
 import com.tvbox.kotlin.core.ui.R as uiR
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisComposeDialog
-import com.tvbox.kotlin.core.ui.dialog.compose.polarisDialogBorder
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
 import com.tvbox.kotlin.core.ui.input.polarisClearInputFocusOnBlankTap
 import com.tvbox.kotlin.core.ui.input.polarisTextFieldBorder
@@ -279,10 +277,10 @@ fun SettingScreen(
         backdrop = {
             // 竖屏复用首页/历史/收藏的同一份取色沉浸背景（全局快照），不显示横屏默认壁纸
             if (compact) {
-                PolarisImmersiveBackdrop(
+                // 竖屏复用首页/历史/收藏的同一份取色快照，背景叠加虚化海报
+                PolarisBlurredPosterBackdrop(
                     pic = PolarisBackdropState.picUrl,
                     color = PolarisBackdropState.color,
-                    posterAlpha = 0f,
                 )
             } else {
                 PolarisWallpaperBackdrop(fallback = painterResource(uiR.drawable.app_bg))

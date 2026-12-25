@@ -5,7 +5,6 @@ import com.tvbox.kotlin.core.common.AppConstants
 import com.tvbox.kotlin.core.common.bean.DriveFolderFile
 import com.tvbox.kotlin.core.common.util.AppPreferences
 import com.tvbox.kotlin.core.common.util.StorageDriveType
-import com.tvbox.kotlin.core.data.entity.StorageDrive
 import com.tvbox.kotlin.core.data.repo.RoomDataManger
 import com.tvbox.kotlin.core.ui.BaseViewModel
 import com.tvbox.kotlin.core.ui.DriveBrowser
@@ -102,14 +101,16 @@ class DriveViewModel @Inject constructor(
     /** 按当前排序方式重排列表 */
     private fun sort(list: List<DriveFolderFile>): List<DriveFolderFile> {
         if (list.isEmpty()) return list
+        // 中文排序器构造开销大，整个排序复用同一实例
+        val collator = Collator.getInstance(Locale.CHINESE)
         val comparator = Comparator<DriveFolderFile> { o1, o2 ->
             val n1 = o1.name.orEmpty().uppercase(Locale.CHINESE)
             val n2 = o2.name.orEmpty().uppercase(Locale.CHINESE)
             when (sortType) {
-                1 -> Collator.getInstance(Locale.CHINESE).compare(n2, n1)
+                1 -> collator.compare(n2, n1)
                 2 -> (o1.lastModifiedDate ?: 0L).compareTo(o2.lastModifiedDate ?: 0L)
                 3 -> (o2.lastModifiedDate ?: 0L).compareTo(o1.lastModifiedDate ?: 0L)
-                else -> Collator.getInstance(Locale.CHINESE).compare(n1, n2)
+                else -> collator.compare(n1, n2)
             }
         }
         return list.sortedWith(comparator)

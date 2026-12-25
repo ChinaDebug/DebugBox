@@ -53,9 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -79,7 +77,7 @@ import com.tvbox.kotlin.core.design.component.PolarisEmpty
 import com.tvbox.kotlin.core.design.component.PolarisError
 import com.tvbox.kotlin.core.design.component.PolarisLoading
 import com.tvbox.kotlin.core.design.component.PolarisBackdropState
-import com.tvbox.kotlin.core.design.component.PolarisImmersiveBackdrop
+import com.tvbox.kotlin.core.design.component.PolarisBlurredPosterBackdrop
 import com.tvbox.kotlin.core.design.component.PolarisWallpaperBackdrop
 import com.tvbox.kotlin.core.design.component.PosterCard
 import com.tvbox.kotlin.core.design.component.PosterGridContentPadding
@@ -308,11 +306,10 @@ fun SearchScreen(
     PolarisScaffold(
         backdrop = {
             if (compact) {
-                // 竖屏：复用首页/历史/收藏的同一份取色沉浸背景，不随搜索结果变化
-                PolarisImmersiveBackdrop(
+                // 竖屏：复用首页/历史/收藏的同一份取色快照，背景叠加虚化海报，不随搜索结果变化
+                PolarisBlurredPosterBackdrop(
                     pic = PolarisBackdropState.picUrl,
                     color = PolarisBackdropState.color,
-                    posterAlpha = 0f,
                 )
             } else {
                 PolarisWallpaperBackdrop(fallback = painterResource(uiR.drawable.app_bg))

@@ -2,7 +2,7 @@ package com.tvbox.kotlin.core.common.util
 
 import java.util.Locale
 
-/** 网盘类型与视频格式判断 */
+/** 网盘类型与媒体格式判断 */
 object StorageDriveType {
 
     enum class TYPE {
@@ -15,9 +15,24 @@ object StorageDriveType {
 
     fun isVideoType(type: String?): Boolean {
         if (type.isNullOrEmpty()) return false
-        val upper = type.uppercase(Locale.ROOT).trim()
-        return videoTypes.any { it == upper }
+        return videoTypeSet.contains(type.uppercase(Locale.ROOT).trim())
     }
+
+    /** 纯音频格式：由播放器按纯音频模式播放（无画面，显示歌词面板） */
+    fun isAudioType(type: String?): Boolean {
+        if (type.isNullOrEmpty()) return false
+        return audioTypes.contains(type.uppercase(Locale.ROOT).trim())
+    }
+
+    /** 可播放类型：视频或纯音频，其余（图片/文档/压缩包等）无预览能力 */
+    fun isPlayableType(type: String?): Boolean = isVideoType(type) || isAudioType(type)
+
+    private val audioTypes = setOf(
+        "MP3", "FLAC", "WAV", "M4A", "AAC", "OGG", "OGA", "OPUS", "APE", "WMA", "MKA", "AMR"
+    )
+
+    /** 视频扩展名集合：列表项渲染会逐个判定类型，按集合查询避免逐个线性比较 */
+    private val videoTypeSet: Set<String> by lazy { videoTypes.toHashSet() }
 
     private val videoTypes = arrayOf(
         "264", "3G2", "3GP", "3GP2", "3GPP", "3GPP2", "3MM", "3P2", "60D", "787", "89",

@@ -77,8 +77,7 @@ fun PolarisActionButton(
         contentAlignment = Alignment.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            // 左侧留出与右侧图标等宽的占位，保证带图标的按钮文字仍在按钮正中
-            if (trailingIcon != null) Spacer(Modifier.width(17.dp))
+            // 文字与图标作为整体居中：不再留左侧占位，否则按钮内会出现左宽右窄的不对称内边距
             Text(
                 text = text,
                 style = MaterialTheme.typography.titleSmall,
@@ -93,7 +92,7 @@ fun PolarisActionButton(
                     imageVector = trailingIcon,
                     contentDescription = null,
                     tint = contentColor,
-                    modifier = Modifier.size(13.dp),
+                    modifier = Modifier.size(15.dp),
                 )
             }
         }

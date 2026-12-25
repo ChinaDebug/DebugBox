@@ -54,7 +54,7 @@ import com.tvbox.kotlin.core.design.component.PolarisChip
 import com.tvbox.kotlin.core.design.component.PolarisEmpty
 import com.tvbox.kotlin.core.design.component.PolarisLoading
 import com.tvbox.kotlin.core.design.component.PolarisBackdropState
-import com.tvbox.kotlin.core.design.component.PolarisImmersiveBackdrop
+import com.tvbox.kotlin.core.design.component.PolarisBlurredPosterBackdrop
 import com.tvbox.kotlin.core.design.component.PolarisWallpaperBackdrop
 import com.tvbox.kotlin.core.design.component.PosterCard
 import com.tvbox.kotlin.core.design.component.PosterGridContentPadding
@@ -170,11 +170,10 @@ fun FastSearchScreen(
     PolarisScaffold(
         backdrop = {
             if (compact) {
-                // 竖屏：复用首页/历史/收藏的同一份取色沉浸背景，不随搜索结果变化
-                PolarisImmersiveBackdrop(
+                // 竖屏：复用首页/历史/收藏的同一份取色快照，背景叠加虚化海报，不随搜索结果变化
+                PolarisBlurredPosterBackdrop(
                     pic = PolarisBackdropState.picUrl,
                     color = PolarisBackdropState.color,
-                    posterAlpha = 0f,
                 )
             } else {
                 PolarisWallpaperBackdrop(fallback = painterResource(uiR.drawable.app_bg))

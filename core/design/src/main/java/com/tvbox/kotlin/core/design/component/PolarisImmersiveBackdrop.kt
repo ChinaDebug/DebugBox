@@ -3,6 +3,7 @@ package com.tvbox.kotlin.core.design.component
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -128,4 +129,49 @@ fun PolarisImmersiveBackdrop(
         target
     }
     Box(modifier.fillMaxSize().background(background).clipToBounds())
+}
+
+/**
+ * 竖屏快照页的虚化背景（历史/收藏/文件/直播/设置/搜索）：
+ * 首页 Hero 海报一次性高斯模糊后铺满，叠加取色罩与底部收边，与首页背景同源取色。
+ * 绘制的是静态位图，模糊只在解码时做一次，不产生逐帧开销。
+ */
+@Composable
+fun PolarisBlurredPosterBackdrop(
+    pic: String?,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    var blurred by remember(pic) { mutableStateOf(peekBlurredPoster(pic)) }
+    LaunchedEffect(pic) {
+        if (pic.isNullOrBlank()) return@LaunchedEffect
+        blurred = loadBlurredPoster(context, pic)
+    }
+    Box(modifier.fillMaxSize().background(color).clipToBounds()) {
+        val image = blurred
+        if (image != null) {
+            Image(
+                bitmap = image,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            // 取色罩压平虚化图的明暗对比，保证页面文字与面板可读
+            Box(Modifier.fillMaxSize().background(color.copy(alpha = 0.35f)))
+            // 底部收边：与首页 Hero 一致的竖向渐隐，落到取色底
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.55f to color.copy(alpha = 0.30f),
+                            0.80f to color.copy(alpha = 0.70f),
+                            1f to color,
+                        )
+                    ),
+            )
+        }
+    }
 }

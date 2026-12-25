@@ -273,7 +273,7 @@
     <string name="quality_status_pending">Enabled · applies after playback resumes</string>
     <string name="quality_status_soft_decode">Software decoding · enhancement unavailable (switch to hardware)</string>
     <string name="quality_soft_decode_tip">Software decoding is active. Quality enhancement requires hardware decoding. Switch 播放 → 解码模式 to hardware and replay.</string>
-    <string name="quality_hdr_source_tip">10-bit HDR source detected. Picture adjustments are disabled. Allow them in the 10-bit HDR group.</string>
+    <string name="quality_hdr_source_tip">HDR10 source detected. Picture adjustments are disabled. Allow them in the HDR10 group.</string>
     <string name="quality_group_enhance">Enhancement</string>
     <string name="picture_scale_group">Aspect Ratio</string>
     <string name="picture_scale_fit">Fit</string>
@@ -281,8 +281,8 @@
     <string name="picture_scale_stretch">Stretch</string>
     <string name="picture_scale_original">Original</string>
     <string name="picture_scale_unavailable">Direct output mode does not support aspect ratio</string>
-    <string name="quality_group_hdr">10-bit HDR</string>
-    <string name="quality_hdr_allow">Allow picture adjustments on 10-bit HDR</string>
+    <string name="quality_group_hdr">HDR10</string>
+    <string name="quality_hdr_allow">Allow picture adjustments on HDR10</string>
     <string name="quality_hdr_allow_desc">Enable when the GPU has headroom</string>
     <string name="quality_status_failed">Unsupported, fallback to passthrough</string>
     <string name="danmu_search_title">Online Danmaku Search</string>

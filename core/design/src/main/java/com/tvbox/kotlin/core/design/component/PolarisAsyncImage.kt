@@ -13,6 +13,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
@@ -31,6 +33,7 @@ import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamicColorScheme
+import com.tvbox.kotlin.core.common.util.BlurUtils
 import com.tvbox.kotlin.core.common.util.DefaultConfig
 import com.tvbox.kotlin.core.common.util.UA
 import kotlinx.coroutines.Dispatchers
@@ -136,6 +139,50 @@ suspend fun samplePosterSurfaceColor(context: Context, rawUrl: String, dark: Boo
 /** 同步读取已缓存的取色结果：Hero 滑动切换时可立即拿到颜色，避免先闪回主题底色 */
 fun peekPosterSurfaceColor(rawUrl: String?, dark: Boolean): Color? =
     rawUrl?.let { backdropColorCache[it to dark] }
+
+/** 背景虚化图的解码宽度：虚化后放大铺满，低分辨率即可，避免整张大图参与模糊 */
+private const val BLUR_POSTER_SIZE = 160
+
+/** 虚化半径（以解码后的缩略图为基准） */
+private const val BLUR_POSTER_RADIUS = 12f
+
+/** 同时缓存的虚化背景图数量上限：海报切换不无限占用内存 */
+private const val BLUR_POSTER_CACHE_LIMIT = 6
+
+/** URL -> 虚化背景图，页面反复进出时避免重复解码与模糊 */
+private val blurredPosterCache = ConcurrentHashMap<String, ImageBitmap>()
+
+/** 同步读取已缓存的虚化背景图 */
+fun peekBlurredPoster(rawUrl: String?): ImageBitmap? = rawUrl?.let { blurredPosterCache[it] }
+
+/** 解码海报并做一次性高斯模糊，与横屏壁纸虚化共用 [BlurUtils] */
+suspend fun loadBlurredPoster(context: Context, rawUrl: String): ImageBitmap? {
+    blurredPosterCache[rawUrl]?.let { return it }
+    return withContext(Dispatchers.IO) {
+        runCatching {
+            val loader = SingletonImageLoader.get(context)
+            val sampleUrl = rawUrl
+                .replace("/l_ratio_poster/", "/s_ratio_poster/")
+                .replace("/m_ratio_poster/", "/s_ratio_poster/")
+            // 独立 memoryCacheKey：与取色/亮度采样的小图区分，避免互相命中
+            val request = buildImageRequest(context, sampleUrl, sampleSize = BLUR_POSTER_SIZE)
+                .newBuilder()
+                .memoryCacheKey("poster-blur:$sampleUrl")
+                .build()
+            val image = (loader.execute(request) as? SuccessResult)?.image ?: return@runCatching null
+            val raw = image.asDrawable(context.resources).toBitmap()
+            // Coil 默认解码为 HARDWARE bitmap，模糊需要可读写的 ARGB_8888
+            val source = raw.copy(android.graphics.Bitmap.Config.ARGB_8888, false) ?: raw
+            val blurred = BlurUtils.blurWallpaper(context, source, BLUR_POSTER_RADIUS) ?: source
+            blurred.asImageBitmap()
+        }.getOrNull().also { bitmap ->
+            if (bitmap != null) {
+                if (blurredPosterCache.size >= BLUR_POSTER_CACHE_LIMIT) blurredPosterCache.clear()
+                blurredPosterCache[rawUrl] = bitmap
+            }
+        }
+    }
+}
 
 /** 背景亮度采样用的缩略图尺寸：比取色图更大，区域均值才能反映局部明暗 */
 private const val LUMINANCE_SAMPLE_SIZE = 64

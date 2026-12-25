@@ -46,6 +46,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -1980,9 +1981,12 @@ class PlayerVodControlView @JvmOverloads constructor(
                 ),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 最小列宽而非固定列宽：字号档位放大后时间文本按内容撑开，避免被裁掉末尾
+            // 最小列宽而非固定列宽：字号档位放大后时间文本按内容撑开，避免被裁掉末尾；
+            // 宽度取最大内在宽度，否则内部 fillMaxWidth 的进度条会把整列撑到父级全宽
             Column(
-                modifier = Modifier.widthIn(min = vs(CoreUiR.dimen.vs_160) * AppTextScale.scale),
+                modifier = Modifier
+                    .width(IntrinsicSize.Max)
+                    .widthIn(min = vs(CoreUiR.dimen.vs_160) * AppTextScale.scale),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
@@ -2021,9 +2025,12 @@ class PlayerVodControlView @JvmOverloads constructor(
                 ),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 最小列宽而非固定列宽：字号档位放大后时间文本按内容撑开，避免被裁掉末尾
+            // 最小列宽而非固定列宽：字号档位放大后时间文本按内容撑开，避免被裁掉末尾；
+            // 宽度取最大内在宽度，否则内部 fillMaxWidth 的进度条会把整列撑到父级全宽
             Column(
-                modifier = Modifier.widthIn(min = vs(CoreUiR.dimen.vs_160) * AppTextScale.scale),
+                modifier = Modifier
+                    .width(IntrinsicSize.Max)
+                    .widthIn(min = vs(CoreUiR.dimen.vs_160) * AppTextScale.scale),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(

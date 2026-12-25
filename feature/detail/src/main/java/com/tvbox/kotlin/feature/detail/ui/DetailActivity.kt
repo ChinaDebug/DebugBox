@@ -25,10 +25,8 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.fragment.app.FragmentContainerView
 import androidx.lifecycle.Lifecycle
@@ -135,17 +133,8 @@ class DetailActivity : AppCompatActivity() {
                     LaunchedEffect(fullScreenState.value) {
                         val full = fullScreenState.value
                         playFragment?.setFullscreenMode(full)
-                        if (full) {
-                            playFragment?.vodController?.hideBottom()
-                            // 等宿主完成全屏布局后再从纹理层切回 SurfaceView：
-                            // 新 SurfaceView 若在小窗尺寸下创建、随后又被放大，
-                            // 首帧不会上屏，表现为进入全屏后黑屏直到任意操作触发重绘
-                            withFrameNanos { }
-                            playFragment?.setPreviewWindow(false)
-                        } else {
-                            // 小窗用纹理渲染层才能裁出平滑圆角
-                            playFragment?.setPreviewWindow(true)
-                        }
+                        // 小窗圆角由遮罩让出像素实现，渲染层始终跟随播放设置，切换窗口不重建
+                        if (full) playFragment?.vodController?.hideBottom()
                     }
 
                     DetailScreen(
@@ -247,12 +236,6 @@ class DetailActivity : AppCompatActivity() {
         val fragment = playFragment ?: return
         // 全屏播放时必须允许播放器子控件获取遥控焦点；小窗预览则屏蔽，避免抢占详情页按钮焦点
         val fullScreen = fullScreenState.value
-        // 圆角半径必须用 Compose 侧（已按设计基准折算）的密度换算：
-        // 直接用 resources.displayMetrics.density 会得到更大的半径，与 Compose clip 形成
-        // 两条错位且半径不一致的圆弧（深色背景下尤其明显）
-        val cornerRadius = with(androidx.compose.ui.platform.LocalDensity.current) {
-            PREVIEW_CORNER_DP.dp.toPx()
-        }
         AndroidView(
             modifier = modifier,
             factory = { context ->
@@ -265,9 +248,6 @@ class DetailActivity : AppCompatActivity() {
                     // 预览播放器不参与焦点体系，避免抢占遥控焦点导致页面按钮无法用 D-pad 导航
                     isFocusable = false
                     descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-                    // 小窗圆角在 View 层再裁一次：纹理层受 outline 裁剪后边缘抗锯齿更平滑，
-                    // 避免仅靠 Compose clip 时画面右下角出现锯齿与 1px 黑边
-                    outlineProvider = PreviewOutlineProvider(cornerRadius)
                     post {
                         if (isFinishing || isDestroyed) return@post
                         val fm = supportFragmentManager
@@ -278,14 +258,6 @@ class DetailActivity : AppCompatActivity() {
                 }
             },
             update = { host ->
-                // 旋转/全屏切换后密度会变化，同步刷新 outline 半径并重算裁剪区域
-                val provider = host.outlineProvider as? PreviewOutlineProvider
-                if (provider != null && provider.radius != cornerRadius) {
-                    provider.radius = cornerRadius
-                    host.invalidateOutline()
-                }
-                // 小窗：View 层圆角裁剪；全屏：关闭裁剪避免四角被切
-                host.clipToOutline = !fullScreen
                 // 全屏：允许播放器控制层获取焦点；小窗：继续屏蔽，保持详情页导航不被抢占
                 host.descendantFocusability = if (fullScreen) {
                     ViewGroup.FOCUS_AFTER_DESCENDANTS
@@ -294,13 +266,6 @@ class DetailActivity : AppCompatActivity() {
                 }
             },
         )
-    }
-
-    /** 可动态调整半径的圆角 outline，供预览宿主在小窗/旋转后刷新 */
-    private class PreviewOutlineProvider(var radius: Float) : android.view.ViewOutlineProvider() {
-        override fun getOutline(view: android.view.View, outline: android.graphics.Outline) {
-            outline.setRoundRect(0, 0, view.width, view.height, radius)
-        }
     }
 
     private fun handleBack() {
@@ -560,9 +525,6 @@ class DetailActivity : AppCompatActivity() {
     }
 
     companion object {
-        /** 预览小窗圆角（dp），必须与 DetailScreen 的 clip 半径保持一致 */
-        private const val PREVIEW_CORNER_DP = 12
-
         private const val EXTRA_VOD_ID = "vodId"
         private const val EXTRA_LEGACY_ID = "id"
         private const val EXTRA_SOURCE_KEY = "sourceKey"

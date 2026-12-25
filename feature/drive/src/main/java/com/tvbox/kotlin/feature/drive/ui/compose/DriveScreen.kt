@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -92,15 +93,27 @@ fun DriveScreen(
                     .background(MaterialTheme.colorScheme.primary),
             )
             Spacer(Modifier.width(10.dp))
-            Text(
-                text = currentFolder?.name?.takeIf { it.isNotBlank() }
-                    ?: stringResource(uiR.string.act_drive),
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = currentFolder?.name?.takeIf { it.isNotBlank() }
+                        ?: stringResource(uiR.string.act_drive),
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                // 进入子目录后给出完整路径：网盘名 / 上级目录 / 当前目录，避免只看到孤立目录名
+                val breadcrumb = remember(currentFolder) { buildBreadcrumb(currentFolder) }
+                if (breadcrumb.isNotEmpty()) {
+                    Text(
+                        text = breadcrumb,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
             if (currentFolder != null) {
                 HeaderIcon(iconRes = uiR.drawable.icon_sort, onClick = onOpenSort)
                 Spacer(Modifier.width(8.dp))
@@ -180,8 +193,8 @@ fun DriveScreenEmbedded(
                 }
             } else if (item.isDrive() || !item.isFile) {
                 viewModel.browseFolder(item)
-            } else if (StorageDriveType.isVideoType(item.fileType)) {
-                // Alist 需按文件路径换取直链，统一走异步解析
+            } else if (StorageDriveType.isPlayableType(item.fileType)) {
+                // Alist 需按文件路径换取直链，统一走异步解析；音频由播放器自动进入纯音频模式
                 viewModel.resolvePlayUrl(item) { url ->
                     if (url.isNullOrEmpty()) {
                         PolarisToast.makeText(context, uiR.string.toast_file_addr_failed, Toast.LENGTH_SHORT).show()
@@ -234,7 +247,8 @@ private fun DriveRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(62.dp)
+            // 双行列表项基准 52dp；用最小高度而非固定值，字号档位放大时随内容增高避免副标题被截断
+            .heightIn(min = 52.dp)
             .clip(shape)
             // 与全站统一：常态玻璃底，聚焦时主题色高亮
             .background(
@@ -350,3 +364,28 @@ private fun iconRes(item: DriveFolderFile): Int = when {
 
     else -> uiR.drawable.icon_folder
 }
+
+/**
+ * 目录面包屑：网盘名 / 上级目录 / 当前目录。
+ * 仅一段（当前目录即网盘根）时不显示，避免与标题重复；路径过长时保留末尾两级。
+ */
+private fun buildBreadcrumb(folder: DriveFolderFile?): String {
+    if (folder == null) return ""
+    val names = ArrayList<String>()
+    var node: DriveFolderFile? = folder
+    while (node != null) {
+        node.name?.takeIf { it.isNotBlank() }?.let { names.add(0, it) }
+        if (node.isDrive()) break
+        node = node.parentFolder
+    }
+    if (names.size <= 1) return ""
+    val full = names.joinToString(" / ")
+    return if (full.length > BREADCRUMB_MAX_LENGTH) {
+        "… / " + names.takeLast(2).joinToString(" / ")
+    } else {
+        full
+    }
+}
+
+/** 面包屑最大展示长度（字符）：超出后只显示末尾两级目录 */
+private const val BREADCRUMB_MAX_LENGTH = 48
