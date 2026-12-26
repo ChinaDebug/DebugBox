@@ -92,18 +92,6 @@ class MediaSettingDialog(context: Context) : PolarisComposeDialog(context) {
                 refreshTick++
             }
         },
-        SettingItem(context.getString(uiR.string.media_render_mode), {
-            if (appPreferences.getInt(AppConstants.PLAY_RENDER, 1) == 0) "TextureView" else "SurfaceView"
-        }) {
-            showSelect(
-                context.getString(uiR.string.media_select_render),
-                listOf("TextureView", "SurfaceView"),
-                appPreferences.getInt(AppConstants.PLAY_RENDER, 1),
-            ) { pos ->
-                scope.launch { appPreferences.put(AppConstants.PLAY_RENDER, pos) }
-                refreshTick++
-            }
-        },
     )
 
     /** Media3 解码模式等设置项：0=硬解优先、1=软解优先、2=仅硬解、3=仅软解 */

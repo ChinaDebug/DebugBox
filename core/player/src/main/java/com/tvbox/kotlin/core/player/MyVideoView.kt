@@ -12,7 +12,6 @@ import android.util.AttributeSet
 import android.view.Gravity
 import android.view.PixelCopy
 import android.view.SurfaceView
-import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -118,9 +117,6 @@ class MyVideoView @JvmOverloads constructor(
     /** 当前是否为直播流：直播与点播使用不同的缓冲目标，直播偏低延迟、点播偏高容错 */
     var isLiveStream: Boolean = false
 
-    /** 渲染类型（[PlayerConstants.RENDER_SURFACE]/[PlayerConstants.RENDER_TEXTURE]），全局跟随播放设置 */
-    private var renderType: Int = PlayerConstants.RENDER_SURFACE
-
     /** 渲染宿主：承载按比例缩放的画面层 */
     private val renderHost: FrameLayout
 
@@ -135,7 +131,6 @@ class MyVideoView @JvmOverloads constructor(
         private set
 
     private var surfaceView: SurfaceView? = null
-    private var textureView: TextureView? = null
 
     /** 渲染分辨率：播放期间恒定，宿主尺寸变化只做缩放，Surface 不重分配也就不会重建视频管线 */
     private var renderWidth = 0
@@ -274,7 +269,6 @@ class MyVideoView @JvmOverloads constructor(
 
     private fun bindRenderView(player: ExoPlayer) {
         surfaceView?.let { player.setVideoSurfaceView(it) }
-        textureView?.let { player.setVideoTextureView(it) }
     }
 
     /**
@@ -321,37 +315,18 @@ class MyVideoView @JvmOverloads constructor(
         // 快照层随画面层一并移除，引用同步置空（位图保留供下次冻结复用）
         snapshotView = null
         surfaceView = null
-        textureView = null
-        if (renderType == PlayerConstants.RENDER_SURFACE) {
-            val view = SurfaceView(context)
-            ratioLayout.addView(view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-            surfaceView = view
-        } else {
-            val view = TextureView(context)
-            ratioLayout.addView(view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-            textureView = view
-        }
+        val view = SurfaceView(context)
+        ratioLayout.addView(view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        surfaceView = view
         exoPlayer?.let { bindRenderView(it) }
         ratioLayout.requestLayout()
         // 新建的画面层需要一次完整的 layout/draw 才会真正上屏；
-        // 纹理层切到 SurfaceView 后若宿主尺寸同时在变化，可能停留在黑屏直到用户操作触发重绘
+        // 若宿主尺寸同时在变化，可能停留在黑屏直到用户操作触发重绘
         renderHost.post {
             renderHost.requestLayout()
             ratioLayout.requestLayout()
             renderHost.invalidate()
         }
-    }
-
-    /** 设置渲染类型（Surface/Texture），切换时重建画面层 */
-    fun setRenderType(type: Int) {
-        val normalized = if (type == PlayerConstants.RENDER_SURFACE) {
-            PlayerConstants.RENDER_SURFACE
-        } else {
-            PlayerConstants.RENDER_TEXTURE
-        }
-        if (renderType == normalized && (surfaceView != null || textureView != null)) return
-        renderType = normalized
-        buildRenderView()
     }
 
     /**
@@ -476,7 +451,6 @@ class MyVideoView @JvmOverloads constructor(
      *
      * 重配效果链期间没有画面输出，播放态会黑一两帧；抓帧必须在画面仍正常时发起，
      * 故与尺寸变化、比例切换同时触发，而不是等到开始重建。
-     * 仅覆盖 SurfaceView：纹理层内容自行持有，尺寸变化不会丢帧，无需兜底。
      */
     private fun captureSnapshot() {
         val view = surfaceView ?: return
@@ -814,7 +788,7 @@ class MyVideoView @JvmOverloads constructor(
             clearMediaItems()
         }
         playState = PlayerConstants.STATE_IDLE
-        // 重建渲染层：SurfaceView/TextureView 会保留上一路最后一帧，
+        // 重建渲染层：SurfaceView 会保留上一路最后一帧，
         // 切台时若只换媒体源会导致旧频道画面残留到新流首帧
         buildRenderView()
     }

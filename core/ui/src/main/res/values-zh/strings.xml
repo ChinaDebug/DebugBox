@@ -84,7 +84,6 @@
     <string name="mn_search">搜索展示</string>
     <string name="mn_bgplay">后台</string>
     <string name="mn_preview">详情页</string>
-    <string name="mn_render">渲染方式</string>
     <string name="mn_backup">数据备份还原</string>
     <string name="mn_dns">安全DNS</string>
     <string name="mn_locale">语言</string>
@@ -126,7 +125,6 @@
     <string name="dia_history_epg">EPG历史列表</string>
     <string name="dia_player">请选择默认内核</string>
     <string name="dia_search">请选择搜索视图</string>
-    <string name="dia_render">请选择默认渲染方式</string>
     <string name="screen_display_net_speed">网速显示</string>
     <string name="screen_display_seek_time">进度时间</string>
     <string name="screen_display_sys_time">系统时间</string>
@@ -553,8 +551,6 @@
     <string name="media_category_general">通用</string>
     <string name="media_vod_player_preferred">点播首选内核</string>
     <string name="media_select_player">选择内核</string>
-    <string name="media_render_mode">渲染方式</string>
-    <string name="media_select_render">选择渲染方式</string>
     <string name="media_decode_mode">解码模式</string>
     <string name="media_decode_hard">硬解优先</string>
     <string name="media_decode_soft">软解优先</string>

@@ -88,7 +88,6 @@
     <string name="mn_search">Search Display</string>
     <string name="mn_bgplay">Bgplay</string>
     <string name="mn_preview">Detail Page</string>
-    <string name="mn_render">Render</string>
     <string name="mn_backup">Backup/Restore</string>
     <string name="mn_dns">DNS</string>
     <string name="mn_locale">Language</string>
@@ -130,7 +129,6 @@
     <string name="dia_history_epg">EPG History List</string>
     <string name="dia_player">Select Default Kernel</string>
     <string name="dia_search">Select Search Mode</string>
-    <string name="dia_render">Select Render Mode</string>
     <string name="dia_bkres">Backup / Restore</string>
     <string name="dia_bkpkg">Select Backup Package</string>
     <string name="dia_dns">Select DNS</string>
@@ -572,8 +570,6 @@
     <string name="media_category_general">General</string>
     <string name="media_vod_player_preferred">Vod Kernel Preferred</string>
     <string name="media_select_player">Select Kernel</string>
-    <string name="media_render_mode">Render Mode</string>
-    <string name="media_select_render">Select Render Mode</string>
     <string name="media_decode_mode">Decode Mode</string>
     <string name="media_decode_hard">Hardware First</string>
     <string name="media_decode_soft">Software First</string>

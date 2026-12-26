@@ -59,9 +59,6 @@ class SettingViewModel @Inject constructor(
     private val _playerType = MutableStateFlow(1)
     val playerType: StateFlow<Int> = _playerType.asStateFlow()
 
-    private val _playRender = MutableStateFlow(0)
-    val playRender: StateFlow<Int> = _playRender.asStateFlow()
-
     private val _playSpeed = MutableStateFlow(1.0f)
     val playSpeed: StateFlow<Float> = _playSpeed.asStateFlow()
 
@@ -131,7 +128,6 @@ class SettingViewModel @Inject constructor(
         _epgUrl.value = appPreferences.getString(AppConstants.EPG_URL, "")
         _dohIndex.value = appPreferences.getInt(AppConstants.DOH_URL, 0)
         _playerType.value = appPreferences.getInt(AppConstants.PLAY_TYPE, 1)
-        _playRender.value = appPreferences.getInt(AppConstants.PLAY_RENDER, 1)
         _playSpeed.value = appPreferences.getFloat(AppConstants.PLAY_TIME_STEP, 1.0f)
         _themeIndex.value = appPreferences.getInt(AppConstants.THEME_SELECT, 0)
         _wallpaperUrl.value = apiConfig.wallpaper
@@ -159,7 +155,6 @@ class SettingViewModel @Inject constructor(
         epgUrl = _epgUrl.value,
         dohIndex = _dohIndex.value,
         playerType = _playerType.value,
-        playRender = _playRender.value,
         playSpeed = _playSpeed.value,
         themeIndex = _themeIndex.value,
         showPreview = _showPreview.value,
@@ -238,13 +233,6 @@ class SettingViewModel @Inject constructor(
             okHttpHelper.rebuildClients()
             EventHub.post(TypedEvent(EVENT_DOH_CHANGED))
         }
-    }
-
-    /** 保存渲染模式 */
-    suspend fun savePlayRender(render: Int) {
-        _playRender.value = render
-        appPreferences.put(AppConstants.PLAY_RENDER, render)
-        EventHub.post(TypedEvent(EVENT_PLAYER_CHANGED))
     }
 
     /** 保存倍速 */
@@ -379,7 +367,6 @@ class SettingViewModel @Inject constructor(
         val epgUrl: String = "",
         val dohIndex: Int = 0,
         val playerType: Int = 0,
-        val playRender: Int = 0,
         val playSpeed: Float = 0f,
         val themeIndex: Int = 0,
         val showPreview: Boolean = true,
