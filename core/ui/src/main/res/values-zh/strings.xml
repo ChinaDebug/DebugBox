@@ -292,6 +292,7 @@
     <string name="danmu_use_source">使用源弹幕</string>
     <string name="danmu_empty_for_episode">该剧集暂无弹幕，请换一个来源或剧集</string>
     <string name="danmu_no_source">当前源未提供弹幕</string>
+    <string name="danmu_source_empty_guide">当前订阅源没有弹幕，可在弹幕设置中在线搜索</string>
     <string name="danmu_api_title">弹幕接口</string>
     <string name="danmu_api_hint">输入兼容接口地址</string>
     <string name="danmu_api_default">恢复默认</string>

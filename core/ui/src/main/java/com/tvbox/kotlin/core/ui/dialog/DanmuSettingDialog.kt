@@ -51,8 +51,8 @@ import java.text.DecimalFormat
  * 开关、玩法（随机颜色/花式）、速度、大小、行数、透明度、弹幕接口、恢复源/在线搜索。
  * 尺寸为 vs_420 宽。
  *
- * 事件语义：开关、速度、随机颜色、花式弹幕变更需重载（needReload=true）；
- * 大小/行数/透明度仅应用设置即可生效（needReload=false）。
+ * 事件语义：随机颜色变更需重载（needReload=true）；
+ * 开关只控制显隐，速度/大小/行数/透明度/花式仅应用设置即可生效（needReload=false）。
  */
 class DanmuSettingDialog(
     context: Context,
@@ -126,7 +126,8 @@ class DanmuSettingDialog(
                         onOffIndex = position
                         val open = position == 1
                         AppPreferencesHolder.putBooleanSync(AppConstants.DANMU_OPEN, open)
-                        onChanged(open, open)
+                        // 开关只控制显隐：已解析的弹幕保留，重新开启按当前进度续播
+                        onChanged(open, false)
                     }
                     ChoiceRow(
                         label = stringResource(uiR.string.danmu_mode),
@@ -167,9 +168,10 @@ class DanmuSettingDialog(
                             else -> {
                                 fancy = !fancy
                                 AppPreferencesHolder.putBooleanSync(AppConstants.DANMU_FANCY, fancy)
+                                // 花式背景在渲染期生成，切换无需重新解析弹幕
                                 onChanged(
                                     AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false),
-                                    true,
+                                    false,
                                 )
                             }
                         }
@@ -186,9 +188,10 @@ class DanmuSettingDialog(
                     ) { position ->
                         speedIndex = position
                         AppPreferencesHolder.putFloatSync(AppConstants.DANMU_SPEED, speeds[position])
+                        // 速度由渲染层逐帧读取倍率，无需重新解析弹幕
                         onChanged(
                             AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false),
-                            true,
+                            false,
                         )
                     }
                     StepperRow(

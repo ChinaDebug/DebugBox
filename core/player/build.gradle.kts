@@ -26,9 +26,6 @@ dependencies {
     implementation(libs.bundles.coroutines)
     implementation(libs.bundles.lifecycle)
 
-    // 弹幕视图（GSY 封装已移除，播放内核为 Media3 直控）
-    api(libs.danmaku.flame.master)
-    
     implementation(libs.media3.datasource.okhttp)
     // Media3 直控内核：exoplayer 以 api 暴露，业务层（轨道选择/字幕）直接使用 ExoPlayer 类型
     api(libs.media3.exoplayer)

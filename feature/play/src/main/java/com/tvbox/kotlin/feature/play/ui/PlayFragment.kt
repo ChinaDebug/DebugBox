@@ -31,6 +31,7 @@ import com.tvbox.kotlin.core.server.ControlManager
 import com.tvbox.kotlin.core.network.OkHttpHelper
 import com.tvbox.kotlin.core.player.MyVideoView
 import com.tvbox.kotlin.core.player.PlayerConstants
+import com.tvbox.kotlin.core.player.danmaku.DanmakuView
 import com.tvbox.kotlin.core.ui.CoilUtils
 import com.tvbox.kotlin.core.ui.R as uiR
 import com.tvbox.kotlin.feature.play.databinding.FragmentPlayBinding
@@ -42,7 +43,6 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import master.flame.danmaku.ui.widget.DanmakuView
 import javax.inject.Inject
 
 /**
@@ -307,6 +307,7 @@ class PlayFragment : Fragment() {
         }
         mVideoView.setVideoController(mController)
         danmakuView?.let { mVideoView.setDanmuView(it) }
+        mVideoView.setScreenDisplay(mController.screenDisplayView)
         subtitleView = mController.subtitleView
 
         // 纯音频模式：面板注入播放器内部（渲染层与控制层之间），自动检测纯音频源后切换（小窗/全屏共用）

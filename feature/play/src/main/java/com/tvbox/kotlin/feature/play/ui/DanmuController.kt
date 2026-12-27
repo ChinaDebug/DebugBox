@@ -9,11 +9,8 @@ import com.tvbox.kotlin.core.common.util.AppPreferencesHolder
 import com.tvbox.kotlin.core.ui.dialog.DanmuSettingDialog
 import com.tvbox.kotlin.core.ui.R as uiR
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import master.flame.danmaku.danmaku.model.android.DanmakuContext
-import kotlin.math.abs
 
 /**
  * 弹幕加载与管理控制器，屏蔽 PlayFragment/PlayActivity 的宿主差异。
@@ -21,8 +18,8 @@ import kotlin.math.abs
  * 流程：
  * - [checkDanmu]：注入弹幕数据，更新弹幕视图可见性，开关开启且正在播放时主动加载；
  * - [loadDanmuWhenPlaying]：播放状态回调触发加载；
- * - [setDanmuViewSettings]：设置参数应用到共享 [danmakuContext]（单例，
- *   速度/大小/行数/透明度即时生效）；reload=true 时执行加载任务，reload=false 时仅显示并同步进度。
+ * - [setDanmuViewSettings]：设置参数应用到弹幕视图（速度/大小/行数/透明度即时生效）；
+ *   reload=true 时执行加载任务，reload=false 时仅显示并同步进度。
  *
  * 差异收敛点：Toast 用 [PlayHost.context]，协程用 [PlayHost.scope]，
  * 视图用 [PlayHost.danmakuView]，控制栏用 [PlayHost.controller]，
@@ -41,9 +38,6 @@ class DanmuController(private val host: PlayHost) {
 
     private var danmuLoadJob: Job? = null
 
-    /** 弹幕上下文（创建一次，设置变更对已加载弹幕即时生效） */
-    private val danmakuContext: DanmakuContext by lazy { DanmakuContext.create() }
-
     /**
      * 加载代际：每次强制重载递增。旧任务阻塞在 IO 中无法被协程取消，
      * 结束后凭代际判断自己已被取代，直接丢弃结果（不提示、不缓存、不操作视图），
@@ -60,75 +54,18 @@ class DanmuController(private val host: PlayHost) {
     /** 待重载请求的提示口径（沿用请求方的 showToast） */
     private var pendingReloadShowToast = true
 
+    /**
+     * 关闭弹幕期间发生的解析期设置变更（随机颜色）：
+     * 关闭时只隐藏不清数据，重新开启必须补一次重载才能体现新颜色。
+     */
+    private var settingsDirtyWhileHidden = false
+
     /** 最近一次失败提示的弹幕源与时间：同源短时间内的重复失败不再提示 */
     private var lastFailureSource = ""
     private var lastFailureToastAt = 0L
 
-    /** 弹幕卡住自愈：上次弹幕时间与视频位置 */
-    private var lastDanmuTime = -1L
-    private var lastVideoPosition = -1L
-    private var lastRecoverAt = 0L
-
-    /** 上次自愈时的弹幕时间：再次检查仍未越过它说明 resume 未生效，需要升级为重新启动绘制 */
-    private var lastRecoverDanmuTime = -1L
-
-    init {
-        host.scope.launch {
-            while (isActive) {
-                delay(DANMU_CLOCK_CHECK_INTERVAL_MS)
-                recoverDanmakuClockIfStalled()
-            }
-        }
-    }
-
-    /**
-     * 偶发卡住自愈：缓冲/切集时可能只执行了 pause 而漏掉 resume，
-     * 或弹幕时钟不再推进；视频仍在推进时按当前进度重新同步并恢复渲染。
-     *
-     * 判定不依赖 DanmakuView.isPaused()（它取的是 DFM 内部 quitFlag，部分时序下并不可靠），
-     * 而是以"渲染时钟是否跟随视频位置"为准：时钟停住或与视频位置明显失步都视为异常。
-     */
-    private fun recoverDanmakuClockIfStalled() {
-        val view = host.danmakuView ?: return
-        if (!danmuLoaded || !view.isPrepared) return
-        // 视频暂停/真正停住时弹幕本就该静止，此时不介入（isDanmuClockRunning 已含画面推进判定）
-        if (!AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false) || !host.videoView.isDanmuClockRunning) {
-            lastDanmuTime = -1L
-            lastVideoPosition = -1L
-            return
-        }
-        val videoPosition = host.videoView.currentPosition
-        val danmuTime = view.getCurrentTime()
-        val advanced = lastVideoPosition >= 0 &&
-            videoPosition - lastVideoPosition >= STALL_POSITION_THRESHOLD_MS
-        val stalled = view.isPaused() ||
-            (advanced && lastDanmuTime >= 0 && danmuTime <= lastDanmuTime) ||
-            (advanced && abs(danmuTime - videoPosition) > DANMU_DRIFT_THRESHOLD_MS)
-        if (stalled) {
-            val now = SystemClock.elapsedRealtime()
-            // 限制自愈频率，避免视图状态异常时每秒反复 seek 造成抖动
-            if (now - lastRecoverAt >= RECOVER_COOLDOWN_MS) {
-                // 上次自愈后弹幕时间仍未前进：说明 resume 未真正恢复渲染，升级为重新启动绘制
-                val escalate = lastRecoverDanmuTime >= 0 && danmuTime <= lastRecoverDanmuTime
-                lastRecoverAt = now
-                lastRecoverDanmuTime = danmuTime
-                // 先按真实位置重建时钟基准：否则 seek 后下一帧仍会被冻结的基准拉回，自愈无效
-                host.videoView.resyncDanmuClock(videoPosition)
-                if (escalate) {
-                    // start 会重建绘制任务并按位置重新起播，是 resume 失效时唯一可靠的恢复手段
-                    view.start(videoPosition)
-                } else {
-                    view.resume()
-                    view.seekTo(videoPosition)
-                }
-            }
-        } else if (advanced) {
-            // 已跟随视频正常推进：清空升级标记，避免历史自愈记录影响后续判定
-            lastRecoverDanmuTime = -1L
-        }
-        lastDanmuTime = view.getCurrentTime()
-        lastVideoPosition = videoPosition
-    }
+    /** 最近一次"无弹幕"提示时间：反复开关时不重复弹提示与搜索框 */
+    private var lastNoDanmuTipAt = 0L
 
     /**
      * 强制取消当前弹幕加载（换集/退出界面时调用）：
@@ -143,6 +80,7 @@ class DanmuController(private val host: PlayHost) {
         currentDanmuSource = ""
         sourceDanmuBackup = null
         pendingReload = false
+        settingsDirtyWhileHidden = false
         danmuLoadGeneration++
         host.danmakuView?.let { view ->
             runCatching { view.hide() }
@@ -194,38 +132,39 @@ class DanmuController(private val host: PlayHost) {
     /** 视频正常播放后加载弹幕。弹幕完全由开关驱动：关闭时不下发任何任务，不预下载。 */
     fun loadDanmuWhenPlaying(showToast: Boolean = true) {
         if (!AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false)) return
-        if (!danmuLoaded && host.danmakuView != null && host.viewModel.getDanmu().isNotEmpty()) {
-            danmuLoaded = true
-            setDanmuViewSettings(reload = true, showToast = showToast)
+        if (danmuLoaded || host.danmakuView == null) return
+        if (host.viewModel.getDanmu().isEmpty()) {
+            // 订阅源没有弹幕字段：开关打开后必须给出明确反馈，
+            // 否则用户只会看到"弹幕开了但什么都没发生"
+            notifyNoDanmu(showToast)
+            return
         }
+        danmuLoaded = true
+        setDanmuViewSettings(reload = true, showToast = showToast)
     }
 
     /**
      * 应用弹幕设置并可选重载。
-     * 大小/行数/透明度渲染期生效，速度在 prepare 时固化需重载。
+     * 速度/大小/行数/透明度全部在渲染期生效，配置变更无需重新解析弹幕内容。
      */
     private fun setDanmuViewSettings(reload: Boolean, showToast: Boolean = true) {
-        DanmuLoader.applyDanmakuSettings(danmakuContext)
         if (reload) {
             // 失败提示仅跟随用户主动操作；自动加载失败保持静默，避免与源端提示矛盾
             loadDanmuIfNeeded(showToast = showToast, notifyFailure = showToast)
         } else {
             val view = host.danmakuView ?: return
             if (AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false)) {
+                DanmuLoader.applyConfig(view)
                 view.show()
-                view.seekTo(host.videoView.currentPosition)
+                view.syncClock(host.videoView.currentPosition)
             }
         }
     }
 
-    /** 异步加载弹幕，成功后注入到 DanmakuView。
+    /** 异步加载弹幕，成功后注入到弹幕视图。
      *  @param notifyFailure 拉取失败时是否提示；自动加载为 false，仅用户主动操作提示 */
     private fun loadDanmuIfNeeded(showToast: Boolean = true, notifyFailure: Boolean = false) {
         val view = host.danmakuView ?: return
-        // 时间轴即将重建，清空自愈采样，避免旧弹幕时间与新视图比较触发一次无谓自愈
-        lastDanmuTime = -1L
-        lastVideoPosition = -1L
-        lastRecoverDanmuTime = -1L
         // 登记本次加载的弹幕源，供 checkDanmu 按同源跳过，避免重复 release+prepare
         currentDanmuSource = host.viewModel.getDanmu()
         // 优先解析缓存内容，避免重复网络请求
@@ -258,7 +197,6 @@ class DanmuController(private val host: PlayHost) {
                 val result = DanmuLoader.loadInto(
                     danmu,
                     view,
-                    context = danmakuContext,
                     startPosition = { host.videoView.danmuStartPosition() },
                     // 以“内核在播或弹幕时钟已推进”判定：缓冲抑制下 isPlaying 为 false，
                     // 但画面仍在推进，此时不应把刚加载完成的弹幕按暂停处理
@@ -294,6 +232,11 @@ class DanmuController(private val host: PlayHost) {
                         danmuLoaded = false
                         if (notifyFailure) showFailureToast(uiR.string.danmu_load_failed, Toast.LENGTH_SHORT)
                     }
+                    is DanmuLoader.DanmuLoadResult.Success -> {
+                        // 源里有弹幕字段但解析结果为空（空 XML/无法识别的格式）：
+                        // 与"源无弹幕"一样需要明确告知，否则用户会以为开关失效
+                        if (view.itemCount == 0) notifyNoDanmu(notifyFailure)
+                    }
                     else -> Unit
                 }
             } catch (_: Throwable) {
@@ -328,6 +271,24 @@ class DanmuController(private val host: PlayHost) {
         lastFailureSource = source
         lastFailureToastAt = now
         PolarisToast.makeText(host.context, host.context.getString(resId), duration).show()
+    }
+
+    /**
+     * 无弹幕提示：订阅源没有弹幕字段或解析结果为空时，向用户说明当前状态。
+     *
+     * 仅在用户主动开启（[guide] 为 true）时提示，播放过程中的自动加载保持静默，
+     * 避免每次进入播放页都打断；短时间内反复开关只提示一次。
+     */
+    private fun notifyNoDanmu(guide: Boolean) {
+        if (!guide) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastNoDanmuTipAt < NO_DANMU_TIP_INTERVAL_MS) return
+        lastNoDanmuTipAt = now
+        PolarisToast.makeText(
+            host.context,
+            host.context.getString(uiR.string.danmu_source_empty_guide),
+            Toast.LENGTH_LONG
+        ).show()
     }
 
     /** 打开弹幕设置弹窗；在线搜索使用内置弹幕库，不依赖源 jar */
@@ -430,7 +391,7 @@ class DanmuController(private val host: PlayHost) {
      * 弹幕开关/设置变更处理：
      * - 开启且已加载：needReload=true 重载，needReload=false 仅应用设置并同步进度；
      * - 开启且未加载：立即加载；
-     * - 关闭：隐藏视图、取消进行中的加载并重置加载状态，无任何提示。
+     * - 关闭：仅隐藏视图，已解析的数据与时间轴保留，重新开启接着当前进度继续。
      */
     fun handleDanmuSetting(open: Boolean, needReload: Boolean) {
         val view = host.danmakuView ?: return@handleDanmuSetting
@@ -438,19 +399,28 @@ class DanmuController(private val host: PlayHost) {
             view.visibility = View.VISIBLE
             if (danmuLoaded) {
                 // 设置变更（颜色/速度等）重载：弹幕已加载渲染，不弹"加载需要时间"提示
-                setDanmuViewSettings(reload = needReload, showToast = false)
+                setDanmuViewSettings(
+                    reload = needReload || settingsDirtyWhileHidden,
+                    showToast = false
+                )
+                settingsDirtyWhileHidden = false
             } else {
                 // 开关从关到开首次加载：弹"加载需要时间"提示
+                settingsDirtyWhileHidden = false
                 loadDanmuWhenPlaying()
             }
         } else {
-            // 关闭状态：隐藏视图、取消进行中的加载并重置加载状态（含已登记的重载），无任何提示
+            // 关闭：只隐藏视图，数据与时间轴原样保留（重新开启不重新入场）；
+            // 仍在加载中的任务必须取消并复位标记，否则再次开启会把半成品当成已加载
             view.hide()
             view.visibility = View.GONE
-            danmuLoadJob?.cancel()
-            danmuLoadJob = null
-            danmuLoaded = false
-            pendingReload = false
+            if (needReload) settingsDirtyWhileHidden = true
+            if (danmuLoadJob?.isActive == true) {
+                danmuLoadJob?.cancel()
+                danmuLoadJob = null
+                danmuLoaded = false
+                pendingReload = false
+            }
         }
     }
 
@@ -458,17 +428,8 @@ class DanmuController(private val host: PlayHost) {
         /** 同一弹幕源失败提示的最小间隔（毫秒） */
         const val FAILURE_TOAST_INTERVAL_MS = 5_000L
 
-        /** 弹幕卡住自愈检查间隔（毫秒） */
-        private const val DANMU_CLOCK_CHECK_INTERVAL_MS = 1_000L
-
-        /** 视频进度推进超过该值（毫秒）而弹幕时间未变化时判定为时钟停滞 */
-        private const val STALL_POSITION_THRESHOLD_MS = 1_000L
-
-        /** 弹幕时间与视频位置偏差超过该值判定为失步（缓冲/换源后时钟未被拉回） */
-        private const val DANMU_DRIFT_THRESHOLD_MS = 2_000L
-
-        /** 自愈最小间隔（毫秒），避免异常状态下反复 seek */
-        private const val RECOVER_COOLDOWN_MS = 3_000L
+        /** "无弹幕"提示的最小间隔（毫秒）：来回切换开关不重复弹提示与搜索框 */
+        const val NO_DANMU_TIP_INTERVAL_MS = 10_000L
 
         /** 画质与编码标记：1080P、720i、4K、H264、x265、60fps */
         private val MEDIA_TAG_REGEX = Regex(

@@ -4,9 +4,9 @@ import android.app.Activity
 import android.content.Context
 import android.os.Handler
 import com.tvbox.kotlin.core.player.MyVideoView
+import com.tvbox.kotlin.core.player.danmaku.DanmakuView
 import com.tvbox.kotlin.core.player.subtitle.widget.SimpleSubtitleView
 import kotlinx.coroutines.CoroutineScope
-import master.flame.danmaku.ui.widget.DanmakuView
 
 /**
  * 播放宿主抽象：屏蔽 Fragment/Activity 差异，供弹幕/字幕/菜单/播放核心复用。

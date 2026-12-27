@@ -43,6 +43,7 @@ import com.tvbox.kotlin.core.network.OkHttpHelper
 import com.tvbox.kotlin.core.player.MyVideoView
 import com.tvbox.kotlin.core.player.PlayerConstants
 import com.tvbox.kotlin.core.player.PlayerHelper
+import com.tvbox.kotlin.core.player.danmaku.DanmakuView
 import com.tvbox.kotlin.core.player.subtitle.widget.SimpleSubtitleView
 import com.tvbox.kotlin.core.ui.BaseBindingActivity
 import com.tvbox.kotlin.core.ui.CoilUtils
@@ -54,7 +55,6 @@ import com.tvbox.kotlin.feature.play.ui.widget.LyricLoader
 import org.json.JSONArray
 import com.tvbox.kotlin.feature.play.ui.subtitle.SubtitleRepository
 import dagger.hilt.android.AndroidEntryPoint
-import master.flame.danmaku.ui.widget.DanmakuView
 import javax.inject.Inject
 
 /**
@@ -235,6 +235,7 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
         mController = PlayerVodControlView(this)
         mVideoView.setVideoController(mController)
         danmakuView?.let { mVideoView.setDanmuView(it) }
+        mVideoView.setScreenDisplay(mController.screenDisplayView)
         subtitleView = mController.subtitleView
 
         // 纯音频模式：面板注入播放器内部（渲染层与控制层之间），自动检测纯音频源后切换

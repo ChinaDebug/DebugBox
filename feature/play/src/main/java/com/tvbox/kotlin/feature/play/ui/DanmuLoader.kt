@@ -2,54 +2,38 @@ package com.tvbox.kotlin.feature.play.ui
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.ColorFilter
-import android.graphics.Paint
-import android.graphics.PixelFormat
-import android.graphics.drawable.Drawable
-import android.os.Handler
-import android.os.Looper
-import android.text.Layout
-import android.text.SpannableStringBuilder
-import android.text.Spanned
-import android.text.StaticLayout
-import android.text.TextPaint
-import android.text.style.ImageSpan
+import android.os.SystemClock
+import android.util.Base64
 import android.util.LruCache
 import com.tvbox.kotlin.core.common.AppConstants
 import com.tvbox.kotlin.core.common.LOG
 import com.tvbox.kotlin.core.common.bean.Danmu
 import com.tvbox.kotlin.core.common.util.AppPreferencesHolder
 import com.tvbox.kotlin.core.common.util.ColorHelper
-import java.lang.ref.SoftReference
+import com.tvbox.kotlin.core.player.danmaku.DanmakuConfig
+import com.tvbox.kotlin.core.player.danmaku.DanmakuItem
+import com.tvbox.kotlin.core.player.danmaku.DanmakuKeyframe
+import com.tvbox.kotlin.core.player.danmaku.DanmakuMetrics
+import com.tvbox.kotlin.core.player.danmaku.DanmakuMotion
+import com.tvbox.kotlin.core.player.danmaku.DanmakuSegment
+import com.tvbox.kotlin.core.player.danmaku.DanmakuType
+import com.tvbox.kotlin.core.player.danmaku.DanmakuView
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import master.flame.danmaku.controller.DrawHandler
-import master.flame.danmaku.controller.IDanmakuView
-import master.flame.danmaku.danmaku.model.BaseDanmaku
-import master.flame.danmaku.danmaku.model.IDanmakus
-import master.flame.danmaku.danmaku.model.IDisplayer
-import master.flame.danmaku.danmaku.model.android.CachingPolicy
-import master.flame.danmaku.danmaku.model.android.DanmakuContext
-import master.flame.danmaku.danmaku.model.android.DanmakuFactory
-import master.flame.danmaku.danmaku.model.android.Danmakus
-import master.flame.danmaku.danmaku.model.android.SpannedCacheStuffer
-import master.flame.danmaku.danmaku.parser.BaseDanmakuParser
-import master.flame.danmaku.danmaku.util.DanmakuUtils
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import org.json.JSONArray
-import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
-import java.util.Random
 
 /**
- * 弹幕加载与解析辅助。
+ * 弹幕加载与解析。
  *
  * 支持：
  * - HTTP/HTTPS 远程弹幕（XML 或 JSON）；
@@ -59,8 +43,10 @@ import java.util.Random
  *
  * XML 采用 B 站弹幕格式（`<d p="time,mode,size,color">text</d>`）；
  * JSON 兼容精简结构 `{"data":[{"t":..,"m":..,"c":..,"s":..,"n":..}]}` 与
- * 弹弹play 原始结构 `{"comments":[{"p":"time,mode,color,uid","m":text}]}`，
- * 解析后按播放器尺寸缩放填充到 [IDanmakuView]。
+ * 弹弹play 原始结构 `{"comments":[{"p":"time,mode,color,uid","m":text}]}`。
+ *
+ * 解析产物是平台无关的 [DanmakuItem]，渲染交给 [DanmakuView]，
+ * 解析阶段只负责数据归一化与图片预取。
  */
 object DanmuLoader {
 
@@ -69,6 +55,31 @@ object DanmuLoader {
     private const val READ_TIMEOUT_MS = 15_000
     private const val MAX_REDIRECTS = 5
     private const val UA = "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36"
+
+    /** 单次加载最多预取的表情/图片弹幕图片数 */
+    private const val MAX_PREFETCH_IMAGES = 80
+
+    /** 图片预取总预算（毫秒）：超时后剩余图片回退为纯文字，避免拖慢弹幕首帧 */
+    private const val IMAGE_PREFETCH_BUDGET_MS = 6_000L
+
+    /** data URI 内嵌图片前缀 */
+    private const val DATA_URI_PREFIX = "data:image/"
+
+    /** 外链图片地址长度上限：超长串基本不是有效链接 */
+    private const val MAX_IMAGE_URL_LENGTH = 512
+
+    /** data URI 载荷上限（base64 字符数）：约 500KB 原始数据，超出放弃该图 */
+    private const val MAX_DATA_URI_CHARS = 700_000
+
+    /** 图片解码上限（像素）：弹幕图片最终按行高缩放，超出即降采样 */
+    private const val MAX_DECODE_WIDTH = 1024
+    private const val MAX_DECODE_HEIGHT = 512
+
+    /**
+     * 未命中表情词表但确认是正文强调的标记内容：只有这些按原文保留。
+     * 表情占位符可能带标点、也可能很长，靠长度或标点都无法区分，因此用白名单控制。
+     */
+    private val KEEP_TEXT_TOKENS = setOf("前方高能")
 
     /** 无协议头但形如 host:port/path 的弹幕地址（如 127.0.0.1:9978/danmu） */
     private val HOST_PORT_PATH = Regex("^[A-Za-z0-9.\\-]+:\\d+/")
@@ -99,287 +110,242 @@ object DanmuLoader {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount.coerceAtLeast(1)
     }
 
-    /** 表情/图片弹幕异步加载线程池：解析阶段只放占位，图片后台下载不阻塞弹幕解析（避免播放卡顿） */
-    private val imageExecutor = java.util.concurrent.Executors.newFixedThreadPool(2)
+    /** 表情/图片弹幕下载线程池：解析阶段并发预取，避免串行下载拖慢加载 */
+    private val imageExecutor = Executors.newFixedThreadPool(2)
 
     /** 加载失败图片黑名单（进程内）：链接失效/网络不可用时不再重复请求，避免反复下载浪费 */
     private val failedImages = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
-    /** 主线程 Handler：图片加载完成后在主线程替换 Drawable 并刷新弹幕视图 */
-    private val mainHandler = Handler(Looper.getMainLooper())
+    /**
+     * 弹幕加载互斥锁：强制重载时旧任务可能阻塞在 IO 中无法被协程取消，
+     * 串行化避免新旧任务并发操作同一弹幕视图。
+     */
+    private val loadMutex = Mutex()
 
-    /** 待异步加载的弹幕图片：解析时记录，加载完成后更新对应 ImageSpan 的占位 Drawable 并重建弹幕缓存 */
-    private class PendingImage(
-        val url: String,
-        val span: ImageSpan,
-        val targetH: Int,
-        val danmaku: BaseDanmaku
+    /** 弹幕加载结果 */
+    sealed class DanmuLoadResult {
+        object Success : DanmuLoadResult()
+        object Empty : DanmuLoadResult()
+        object InvalidPort : DanmuLoadResult()
+        object Failed : DanmuLoadResult()
+        object Cancelled : DanmuLoadResult()
+    }
+
+    /** 读取当前弹幕偏好 */
+    fun currentConfig(): DanmakuConfig = DanmakuConfig(
+        // 行数是滚动弹幕行数：顶部固定与底部固定各额外占 1 行，不计入该值
+        maxLines = AppPreferencesHolder.getInt(AppConstants.DANMU_MAX_LINE, 3),
+        durationFactor = AppPreferencesHolder.getFloat(AppConstants.DANMU_SPEED, 1.5f),
+        alpha = AppPreferencesHolder.getFloat(AppConstants.DANMU_ALPHA, 90 / 100.0f),
+        fontScale = AppPreferencesHolder.getFloat(AppConstants.DANMU_SIZE_SCALE, 1.0f),
+        fancy = AppPreferencesHolder.getBoolean(AppConstants.DANMU_FANCY, false),
+        // 描边只用于把文字从画面里分出来，过粗会显得脏且刺眼
+        strokeWidth = 3f
     )
 
-    /**
-     * 可变图片 Drawable：弹幕表情/图片加载前以透明占位（保证布局尺寸），
-     * 后台下载完成后直接替换 [bitmap] 并更新 bounds，无需重建 ImageSpan。
-     */
-    private class ImageDrawable(bitmap: Bitmap?) : Drawable() {
-        var bitmap: Bitmap? = bitmap
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-
-        override fun draw(canvas: Canvas) {
-            bitmap?.let { canvas.drawBitmap(it, null, bounds, paint) }
-        }
-
-        override fun setAlpha(alpha: Int) {
-            paint.alpha = alpha
-        }
-
-        override fun setColorFilter(colorFilter: ColorFilter?) {
-            paint.colorFilter = colorFilter
-        }
-
-        @Deprecated("Deprecated in Java")
-        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    /** 把当前弹幕偏好应用到已加载的视图（速度/透明度/字号/行数即时生效） */
+    fun applyConfig(view: DanmakuView) {
+        view.config = currentConfig()
     }
 
     /**
-     * 图文混排缓存渲染器：为图片弹幕预留 padding 吸收 ALIGN_BASELINE 上溢（防顶部裁剪）；
-     * 花式模式（[fancyEnabled]）额外按弹幕序号确定性随机挑选部分弹幕叠加"背景+边框"。
+     * 加载弹幕并注入到目标视图。
+     *
+     * @param danmu 弹幕来源：HTTP(S) URL、proxy://、base64 字符串或纯 XML/JSON 内容
+     * @param view 目标弹幕视图
+     * @param startPosition 加载完成后弹幕起始位置（毫秒）提供器，取当时播放进度以同步弹幕与视频
+     * @param clockPosition 线程安全的播放位置推算值提供器（毫秒），用于每帧校准弹幕时钟；
+     * 返回 0 表示位置未就绪，此时退回真实时间推进
+     * @param remoteFetcher 远程内容拉取器。本地代理地址（127.0.0.1/localhost）优先使用
+     * 该拉取器（实现层直调爬虫 proxyLocal，与端口占位无关），未提供时回退 HTTP 拉取
+     * @param onContent 成功获取弹幕内容后的回调（调用方缓存内容，首次下载后保存回
+     * danmuText，后续重载直接解析缓存不再请求网络）
+     * @param isLatest 当前加载是否仍是最新请求（调用方在强制重载时递增代际）；
+     * 返回 false 表示任务已被更新的加载取代，须丢弃结果不缓存、不操作视图
+     * @param episodeHint 当前集名称/编号，用于校验检索式源弹幕候选的集数，避免匹配到其它集
+     * @return 加载结果，调用方按结果提示
      */
-    private class FancyCacheStuffer(private val fancyEnabled: Boolean) : SpannedCacheStuffer() {
-
-        /** 花式着色概率：约 35% 的弹幕加背景+边框 */
-        private val FANCY_RATIO = 0.35f
-
-        /** 背景/边框相对文字的外扩边距（px） */
-        private val FANCY_MARGIN = 6f
-
-        /** 描边宽（px）：setDanmakuPaintWidthAndHeight 仅在 paintWidth 上加描边宽，计算文字区域宽度时须减去 */
-        private val FANCY_STROKE_WIDTH = 4f
-
-        /** 文字判定：弹幕文本是否含真实文字（字母/数字/汉字）；纯 emoji/纯符号弹幕不设置背景边框 */
-        private val TEXT_CHAR = Regex("[\\p{L}\\p{N}]")
-
-        /** 高饱和调色板（红/橙/黄/绿/青/蓝/紫/粉/蓝灰） */
-        private val palette = intArrayOf(
-            0xFFE53935.toInt(), 0xFFFB8C00.toInt(), 0xFFFDD835.toInt(),
-            0xFF43A047.toInt(), 0xFF00ACC1.toInt(), 0xFF1E88E5.toInt(),
-            0xFF8E24AA.toInt(), 0xFFF06292.toInt(), 0xFF607D8B.toInt()
-        )
-
-        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 2f
-        }
-        private val radius = 6f
-
-        /** 预留 padding：图片弹幕吸收 ALIGN_BASELINE 上溢；花式文字弹幕给背景外扩留空间；
-         *  普通文字弹幕吸收描边左溢（padding=0 时左侧描边越出缓存被裁剪） */
-        override fun measure(danmaku: BaseDanmaku, paint: TextPaint, fromWorkerThread: Boolean) {
-            val text = danmaku.text?.toString() ?: ""
-            if (hasImageSpan(danmaku)) {
-                danmaku.padding = (danmaku.textSize * 0.35f).coerceIn(12f, 24f).toInt()
-            } else if (TEXT_CHAR.containsMatchIn(text)) {
-                danmaku.padding = if (fancyEnabled) {
-                    (danmaku.textSize * 0.28f).coerceIn(12f, 20f).toInt()
-                } else {
-                    4
-                }
-            }
-            super.measure(danmaku, paint, fromWorkerThread)
-            // 图片弹幕：缓存高度须容纳图片（ALIGN_BASELINE 基线、顶部可能超行高），并留余量吸收取整误差
-            if (hasImageSpan(danmaku)) {
-                val imgH = (danmaku.tag as? Number)?.toInt() ?: 0
-                val minH = imgH + danmaku.padding * 2f
-                if (danmaku.paintHeight < minH) {
-                    danmaku.paintHeight = minH
-                }
-                danmaku.paintWidth += 4f
-                danmaku.paintHeight += 4f
-            }
-        }
-
-        /** 弹幕文本是否含外链图片（[img]/[表情名] → ImageSpan） */
-        private fun hasImageSpan(danmaku: BaseDanmaku): Boolean {
-            val text = danmaku.text ?: return false
-            return text is Spanned && text.getSpans(0, text.length, ImageSpan::class.java).isNotEmpty()
-        }
-
-        /** murmur3 fmix64 强哈希：相邻整数输入哈希完全无关，避免相邻弹幕序号随机序列相关（花式背景扎堆） */
-        private fun fmix64(k: Long): Long {
-            var h = k
-            h = (h xor (h ushr 33)) * -0x61c88647L
-            h = (h xor (h ushr 33)) * -0x61c88647L
-            h = h xor (h ushr 33)
-            return h
-        }
-
-        override fun drawBackground(danmaku: BaseDanmaku, canvas: Canvas, left: Float, top: Float) {
-            if (!fancyEnabled) return
-            if (danmaku.paintWidth <= 0f || danmaku.paintHeight <= 0f) return
-            // 图片弹幕垂直几何与文字不同（图片可能高于文字行），不叠加背景，避免错位与上下行重叠
-            if (hasImageSpan(danmaku)) return
-            val text = danmaku.text?.toString() ?: return
-            if (danmaku.type == BaseDanmaku.TYPE_SPECIAL) return
-            // 判定+选色结果缓存（命中直接返回，避免每帧重建 Random/选色的 GC 压力）
-            val color = fancyColor(danmaku, text)
-            if (color == 0) return
-            // 库几何：paintWidth = 文字宽 + 2*padding + 描边宽，paintHeight = 文字高 + 2*padding，
-            // 文字起点 = (left+padding, top+padding)；文字区域宽须减去描边宽，否则背景右侧多出描边、文字偏左
-            val pad = danmaku.padding.toFloat()
-            // padding 未预留时背景外扩必然超出缓存被裁剪，不画背景
-            if (pad <= 0f) return
-            val textLeft = left + pad
-            val textTop = top + pad
-            val textW = (danmaku.paintWidth - 2f * pad - FANCY_STROKE_WIDTH).coerceAtLeast(1f)
-            val textH = (danmaku.paintHeight - 2f * pad).coerceAtLeast(1f)
-            // 背景/边框 = 文字区域均匀外扩，并限制在弹幕边界内（避免超出缓存被裁剪）
-            val l = (textLeft - FANCY_MARGIN).coerceAtLeast(left)
-            val t = (textTop - FANCY_MARGIN).coerceAtLeast(top)
-            val r = (textLeft + textW + FANCY_MARGIN).coerceAtMost(left + danmaku.paintWidth)
-            val b = (textTop + textH + FANCY_MARGIN).coerceAtMost(top + danmaku.paintHeight)
-            if (r <= l || b <= t) return
-            bgPaint.color = (color and 0x00FFFFFF) or 0x66000000
-            canvas.drawRoundRect(l, t, r, b, radius, radius, bgPaint)
-            strokePaint.color = color
-            canvas.drawRoundRect(l, t, r, b, radius, radius, strokePaint)
-        }
-
-        /** 花式背景颜色（缓存到弹幕 tag，避免每帧重建 Random/选色的 GC 压力）；0 表示不画背景 */
-        private fun fancyColor(danmaku: BaseDanmaku, text: String): Int {
-            (danmaku.tag as? Number)?.toInt()?.let { return it }
-            if (!TEXT_CHAR.containsMatchIn(text)) return 0
-            val rand = Random(fmix64(danmaku.index.toLong()))
-            if (rand.nextFloat() > FANCY_RATIO) return 0
-            val color = pickColorAvoidingText(rand, danmaku.textColor)
-            danmaku.tag = color
-            return color
-        }
-
-        /** 图文混排弹幕的描边：库的 SpannedCacheStuffer.drawStroke 对 Spanned 弹幕不画描边，
-         *  这里用描边 paint 补画；复用库缓存的 StaticLayout，待重新测量时临时构造一次 */
-        override fun drawStroke(
-            danmaku: BaseDanmaku,
-            text: String?,
-            canvas: Canvas,
-            left: Float,
-            top: Float,
-            paint: Paint
+    suspend fun loadInto(
+        danmu: String,
+        view: DanmakuView,
+        startPosition: () -> Long = { 0L },
+        videoPlaying: () -> Boolean = { true },
+        clockPosition: () -> Long = { 0L },
+        remoteFetcher: (suspend (String) -> String?)? = null,
+        onContent: ((String) -> Unit)? = null,
+        isLatest: () -> Boolean = { true },
+        episodeHint: String = ""
+    ): DanmuLoadResult = withContext(Dispatchers.IO) {
+        // 确保表情词表就绪（进程内只拉取一次；失败由内置表兜底）
+        DanmuEmote.ensureLoaded()
+        if (danmu.isEmpty()) return@withContext DanmuLoadResult.Empty
+        // 规范化协议头（去除首尾空白、全角冒号转半角），避免源写法不标准导致误判
+        val normalized = normalizeDanmuSource(danmu)
+        if (normalized.isEmpty()) return@withContext DanmuLoadResult.Empty
+        // URL 含无效端口（爬虫未启动）时无需下载；本地代理地址由 remoteFetcher 直调爬虫，不依赖端口
+        if (normalized.startsWith("http", ignoreCase = true) && normalized.contains(":-1") &&
+            !normalized.contains("127.0.0.1") && !normalized.contains("localhost")
         ) {
-            if (danmaku.text is Spanned && paint is TextPaint) {
-                // obj 中缓存的是测量阶段构建的同一 TextPaint 布局；字体/图片变更时 requestFlags 会要求重建
-                val cached = (danmaku.obj as? SoftReference<*>)?.get() as? StaticLayout
-                val layout = if (cached != null &&
-                    (danmaku.requestFlags and BaseDanmaku.FLAG_REQUEST_REMEASURE) == 0
-                ) {
-                    cached
-                } else {
-                    StaticLayout.Builder
-                        .obtain(
-                            danmaku.text,
-                            0,
-                            danmaku.text.length,
-                            paint,
-                            danmaku.paintWidth.toInt().coerceAtLeast(1)
-                        )
-                        .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                        .setLineSpacing(0f, 1f)
-                        .setIncludePad(true)
-                        .build()
-                }
-                canvas.save()
-                canvas.translate(left, top + paint.ascent())
-                layout.draw(canvas)
-                canvas.restore()
-                return
-            }
-            super.drawStroke(danmaku, text, canvas, left, top, paint)
+            return@withContext DanmuLoadResult.InvalidPort
         }
-
-        /** 从调色板随机选色，RGB 距离过近（<300）则换一个，避免与文字颜色接近 */
-        private fun pickColorAvoidingText(rand: Random, textColor: Int): Int {
-            val tr = Color.red(textColor)
-            val tg = Color.green(textColor)
-            val tb = Color.blue(textColor)
-            for (i in 0 until palette.size) {
-                val c = palette[rand.nextInt(palette.size)]
-                val dist = kotlin.math.abs(Color.red(c) - tr) +
-                    kotlin.math.abs(Color.green(c) - tg) +
-                    kotlin.math.abs(Color.blue(c) - tb)
-                if (dist > 300) return c
+        // 网络拉取放锁外：旧任务阻塞在 HTTP 中时，新任务不必等锁
+        val content = fetchContent(normalized, remoteFetcher, episodeHint)
+        loadMutex.withLock {
+            if (!isLatest() || !coroutineContext.isActive) return@withLock DanmuLoadResult.Cancelled
+            if (content.isNullOrEmpty()) return@withLock DanmuLoadResult.Failed
+            // 成功获取后回调调用方缓存（后续重载直接解析缓存，不再请求网络）
+            onContent?.invoke(content)
+            val raws = try {
+                parseContent(content)
+            } catch (e: Throwable) {
+                LOG.e(e)
+                emptyList()
             }
-            return palette[rand.nextInt(palette.size)]
+            if (!isLatest() || !coroutineContext.isActive) return@withLock DanmuLoadResult.Cancelled
+            // 图片弹幕先预取再交给渲染层：渲染层只做纯位图绘制，不需要异步回调
+            val images = prefetchImages(collectImageUrls(raws))
+            if (!isLatest() || !coroutineContext.isActive) return@withLock DanmuLoadResult.Cancelled
+            val items = raws.mapNotNull { toItem(it, images) }
+            // 解析为空不提示失败（照常显示空弹幕）
+            withContext(Dispatchers.Main) {
+                if (!isLatest() || !coroutineContext.isActive) return@withContext DanmuLoadResult.Cancelled
+                try {
+                    view.config = currentConfig()
+                    // 每帧按播放位置校准弹幕时钟：倍速播放时随视频推进，并消化缓冲/seek 造成的偏差
+                    view.clockProvider = { clockPosition() }
+                    view.prepare(items)
+                    if (AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false)) {
+                        val pos = startPosition()
+                        view.show()
+                        view.start(pos)
+                        // 加载完成时视频处于暂停：暂停弹幕时钟并校准到暂停位置，
+                        // 避免暂停期间弹幕空跑导致恢复后与视频错位（恢复由播放回调续播）
+                        if (!videoPlaying()) {
+                            view.pause()
+                            view.seekTo(pos)
+                        }
+                    } else {
+                        view.hide()
+                    }
+                    DanmuLoadResult.Success
+                } catch (e: Throwable) {
+                    LOG.e(e)
+                    DanmuLoadResult.Failed
+                }
+            }
         }
     }
 
-    /** 后台批量下载弹幕图片并替换占位：成功更新 bounds 并重建缓存；失败移除占位 */
-    private fun loadImagesAsync(images: List<PendingImage>, view: IDanmakuView) {
-        if (images.isEmpty()) return
-        imageExecutor.execute {
-            var failed = 0
-            for (img in images) {
-                val bmp = loadImageBitmap(img.url)
-                if (bmp == null) {
-                    failed++
-                    mainHandler.post {
-                        val d = img.span.drawable
-                        if (d is ImageDrawable) {
-                            d.bitmap = null
-                            d.setBounds(0, 0, 0, 0)
-                            // 占位宽 targetH → 0，同步缩小 paintWidth 恢复为纯文字宽度
-                            img.danmaku.paintWidth -= img.targetH.toFloat()
-                            img.danmaku.measureResetFlag = img.danmaku.measureResetFlag - 1
-                            view.invalidateDanmaku(img.danmaku, true)
-                        }
-                    }
-                    continue
-                }
-                mainHandler.post {
-                    val d = img.span.drawable
-                    if (d is ImageDrawable) {
-                        d.bitmap = bmp
-                        val targetH = img.targetH
-                        val scale = targetH.toFloat() / bmp.height.coerceAtLeast(1)
-                        val targetW = (bmp.width * scale).toInt().coerceAtLeast(1)
-                        d.setBounds(0, 0, targetW, targetH)
-                        // 占位阶段 paintWidth 按占位宽 targetH 计算，图片实际宽 targetW 更大时缓存尺寸不足、
-                        // 图片右下被裁剪；立即按差值修正 paintWidth（不依赖渲染线程重测——暂停/已显示时不重测）
-                        img.danmaku.paintWidth += (targetW - targetH).toFloat()
-                        img.danmaku.measureResetFlag = img.danmaku.measureResetFlag - 1
-                        view.invalidateDanmaku(img.danmaku, true)
-                        // 缓存重建是异步的，延迟再失效一次确保按新尺寸渲染
-                        mainHandler.postDelayed({
-                            view.invalidateDanmaku(img.danmaku, true)
-                        }, 300)
-                    }
+    //region 图片预取
+    /** 收集解析结果中的图片地址（去重后按上限截断，避免大量外链拖慢加载） */
+    private fun collectImageUrls(raws: List<RawDanmaku>): List<String> {
+        if (raws.isEmpty()) return emptyList()
+        val urls = LinkedHashSet<String>()
+        for (raw in raws) {
+            for (piece in raw.pieces) {
+                if (piece is RawPiece.Image) {
+                    urls.add(piece.url)
+                    if (urls.size >= MAX_PREFETCH_IMAGES) return urls.toList()
                 }
             }
-            // 逐张失败日志会刷屏，汇总为一条；失败图已进黑名单，下次加载直接跳过
-            if (failed > 0) LOG.w(TAG, "弹幕图片加载失败: $failed/${images.size} 张，已回退纯文本")
         }
+        return urls.toList()
     }
 
     /**
-     * 下载并解码弹幕图片（带重定向跟随与内存缓存）。
-     * 弹幕解析在 IO 线程执行，同步加载可接受；同一 URL 命中缓存避免重复请求。
-     * 加载失败记入黑名单，后续直接跳过（链接失效/网络差时避免反复下载）。
-     * 失败返回 null（调用方回退为纯文本弹幕）。
+     * 预取图片：命中缓存直接复用，缺失的并发下载并按总预算等待。
+     * 超预算的请求取消，对应表情回退为纯文字（不阻塞弹幕显示）。
+     */
+    private fun prefetchImages(urls: List<String>): Map<String, Bitmap> {
+        if (urls.isEmpty()) return emptyMap()
+        val result = HashMap<String, Bitmap>(urls.size)
+        val deadline = SystemClock.elapsedRealtime() + IMAGE_PREFETCH_BUDGET_MS
+        var failed = 0
+        for (url in urls) {
+            imageCache.get(url)?.let {
+                result[url] = it
+                continue
+            }
+            if (failedImages.contains(url)) continue
+            val future = imageExecutor.submit<Bitmap?> { loadImageBitmap(url) }
+            val remaining = deadline - SystemClock.elapsedRealtime()
+            if (remaining <= 0) {
+                future.cancel(true)
+                continue
+            }
+            val bitmap = runCatching { future.get(remaining, TimeUnit.MILLISECONDS) }.getOrNull()
+            if (bitmap != null) result[url] = bitmap else failed++
+        }
+        // 逐张失败日志会刷屏，汇总为一条；失败图已进黑名单，下次加载直接跳过
+        if (failed > 0) LOG.w(TAG, "弹幕图片加载失败: $failed/${urls.size} 张，已回退纯文本")
+        return result
+    }
+
+    /**
+     * 加载并解码弹幕图片（带重定向跟随与内存缓存）。
+     * 图片加载失败记入黑名单，后续直接跳过（链接失效/网络差时避免反复下载）。
      */
     private fun loadImageBitmap(url: String): Bitmap? {
-        if (url.isBlank() || url.length > 512) return null
+        if (url.isBlank()) return null
         if (failedImages.contains(url)) return null
         imageCache.get(url)?.let { return it }
-        val bmp = try {
-            val bytes = downloadBytes(url) ?: return null
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        val bitmap = try {
+            if (url.startsWith(DATA_URI_PREFIX, ignoreCase = true)) {
+                // 内嵌图片不经过网络，长度校验交给载荷上限
+                decodeDataUri(url)
+            } else {
+                if (url.length > MAX_IMAGE_URL_LENGTH) return null
+                val bytes = downloadBytes(url) ?: return null
+                decodeBitmap(bytes)
+            }
         } catch (_: Throwable) {
             null
         }
-        if (bmp != null) {
-            imageCache.put(url, bmp)
+        if (bitmap != null) {
+            imageCache.put(url, bitmap)
         } else {
             failedImages.add(url)
         }
-        return bmp
+        return bitmap
+    }
+
+    /**
+     * 解码弹幕图片并按上限降采样。
+     * 图片在弹幕里最多占一行高，原图尺寸没有意义，全尺寸解码只会白占堆内存。
+     */
+    private fun decodeBitmap(bytes: ByteArray): Bitmap? {
+        if (bytes.isEmpty()) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = sampleSizeFor(bounds.outWidth, bounds.outHeight)
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+    }
+
+    /** 2 的幂降采样：结果宽高都不超过解码上限 */
+    private fun sampleSizeFor(width: Int, height: Int): Int {
+        var sample = 1
+        while (width / sample > MAX_DECODE_WIDTH || height / sample > MAX_DECODE_HEIGHT) {
+            sample *= 2
+        }
+        return sample
+    }
+
+    /**
+     * 解码 data URI 内嵌图片（`data:image/png;base64,...`）。
+     * 图片数据随弹幕文本下发，不经过网络；先按字符数拦截超大载荷，
+     * 避免单条弹幕把加载预算与堆内存吃掉。
+     */
+    private fun decodeDataUri(uri: String): Bitmap? {
+        val comma = uri.indexOf(',')
+        if (comma <= 0) return null
+        if (!uri.substring(0, comma).contains("base64", ignoreCase = true)) return null
+        val payload = uri.substring(comma + 1).trim()
+        if (payload.isEmpty() || payload.length > MAX_DATA_URI_CHARS) return null
+        val bytes = Base64.decode(payload, Base64.DEFAULT)
+        return decodeBitmap(bytes)
     }
 
     /** 下载字节数组，跟随重定向 */
@@ -417,176 +383,16 @@ object DanmuLoader {
         }
         return null
     }
+    //endregion
 
-    /**
-     * 弹幕加载互斥锁：强制重载时旧任务可能阻塞在 IO 中无法被协程取消，
-     * 串行化避免新旧任务并发调用爬虫互相干扰，配合 [loadInto] 的 isLatest 代际校验丢弃过期结果。
-     */
-    private val loadMutex = Mutex()
-
-    /**
-     * 加载弹幕并注入到目标视图。
-     *
-     * @param danmu 弹幕来源：HTTP(S) URL、proxy://、base64 字符串或纯 XML/JSON 内容
-     * @param view 目标 DanmakuView
-     * @param context 弹幕上下文；默认新建，传入共享实例时复用（单例语义，
-     * 速度/大小/行数/透明度等设置变更后对已加载弹幕即时生效，无需重载）
-     * @param startPosition 加载完成后弹幕起始位置（毫秒）提供器，弹幕准备完成时调用，
-     * 取当时播放进度以同步弹幕与视频
-     * @param clockPosition 线程安全的播放位置推算值提供器（毫秒），用于每帧校准弹幕时钟。
-     * DFM 自带时钟按实时 1x 推进，倍速播放会持续漂移；返回 0 表示位置未就绪，跳过本次校准
-     * @param remoteFetcher 远程内容拉取器。本地代理地址（127.0.0.1/localhost）优先使用
-     * 该拉取器（实现层直调爬虫 proxyLocal，与端口占位无关，Parser.getXmlContent），
-     * 未提供时回退 HTTP 拉取
-     * @param onContent 成功获取弹幕内容后的回调（调用方缓存内容，首次下载后保存回
-     * danmuText，后续重载直接解析缓存不再请求网络）
-     * @param isLatest 当前加载是否仍是最新请求（调用方在强制重载时递增代际）；
-     * 返回 false 表示任务已被更新的加载取代，须丢弃结果不缓存、不操作视图
-     * @param episodeHint 当前集名称/编号，用于校验检索式源弹幕候选的集数，避免匹配到其它集
-     * @return 加载结果，调用方按结果提示
-     */
-    suspend fun loadInto(
-        danmu: String,
-        view: IDanmakuView,
-        context: DanmakuContext? = null,
-        startPosition: () -> Long = { 0L },
-        videoPlaying: () -> Boolean = { true },
-        clockPosition: () -> Long = { 0L },
-        remoteFetcher: (suspend (String) -> String?)? = null,
-        onContent: ((String) -> Unit)? = null,
-        isLatest: () -> Boolean = { true },
-        episodeHint: String = ""
-    ): DanmuLoadResult = withContext(Dispatchers.IO) {
-        // 确保表情词表就绪（进程内只拉取一次；失败由内置表兜底）
-        DanmuEmote.ensureLoaded()
-        // 前置校验（纯计算，无锁）
-        if (danmu.isEmpty()) return@withContext DanmuLoadResult.Empty
-        // 规范化协议头（去除首尾空白、全角冒号转半角），避免源写法不标准导致误判
-        val normalized = normalizeDanmuSource(danmu)
-        if (normalized.isEmpty()) return@withContext DanmuLoadResult.Empty
-        // URL 含无效端口（爬虫未启动）时无需下载；本地代理地址由 remoteFetcher 直调爬虫，不依赖端口
-        if (normalized.startsWith("http", ignoreCase = true) && normalized.contains(":-1") &&
-            !normalized.contains("127.0.0.1") && !normalized.contains("localhost")
-        ) {
-            return@withContext DanmuLoadResult.InvalidPort
-        }
-        // 网络拉取放锁外：旧任务阻塞在 HTTP 中时，新任务不必等锁
-        // （否则换集后新集弹幕会被旧集未完成的网络请求阻塞最多一个超时周期）
-        val content = fetchContent(normalized, remoteFetcher, episodeHint)
-        // 解析与视图注入串行执行（避免并发操作 DanmakuView 状态）
-        loadMutex.withLock {
-            // 任务已被更新的加载取代或取消时不再继续（取消不是失败，不提示）
-            if (!isLatest() || !coroutineContext.isActive) return@withLock DanmuLoadResult.Cancelled
-            if (content.isNullOrEmpty()) return@withLock DanmuLoadResult.Failed
-            // 成功获取后回调调用方缓存（后续重载直接解析缓存，不再请求网络）
-            onContent?.invoke(content)
-            val items = try {
-                parseItems(content)
-            } catch (e: Throwable) {
-                emptyList()
-            }
-            // 解析为空不提示失败（照常显示）；任务被取代或取消时不再操作视图
-            if (!isLatest() || !coroutineContext.isActive) return@withLock DanmuLoadResult.Cancelled
-            try {
-                // 重新加载前释放旧弹幕资源
-                try {
-                    view.release()
-                } catch (_: Throwable) {
-                    // 未初始化时释放可能抛异常，忽略
-                }
-                val ctx = context ?: DanmakuContext.create()
-                applyDanmakuSettings(ctx)
-                val parser = DanmakuXmlParser(items)
-                view.setCallback(object : DrawHandler.Callback {
-                    override fun prepared() {
-                        // prepare 异步完成，此时 pendingImages 才填充完毕，在此异步加载图片
-                        loadImagesAsync(parser.pendingImages, view)
-                        // prepared 运行在弹幕渲染线程，而 startPosition/videoPlaying 会读取播放内核，
-                        // Media3 Exo 强制要求主线程访问（非主线程抛 IllegalStateException 崩溃），
-                        // 故统一切主线程执行
-                        mainHandler.post {
-                            if (!isLatest()) return@post
-                            if (AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false)) {
-                                val pos = startPosition()
-                                view.show()
-                                view.start(pos)
-                                // 加载完成时视频处于暂停：暂停弹幕时钟并校准到暂停位置，
-                                // 避免弹幕在暂停期间空跑导致恢复播放后与视频错位（恢复由 onVideoResume 续播）
-                                if (!videoPlaying()) {
-                                    view.pause()
-                                    view.seekTo(pos)
-                                }
-                            } else {
-                                view.hide()
-                            }
-                        }
-                    }
-
-                    override fun updateTimer(timer: master.flame.danmaku.danmaku.model.DanmakuTimer?) {
-                        // 每帧按播放位置校准弹幕时钟：倍速播放时弹幕随视频推进，
-                        // 并顺带消化缓冲/seek 造成的时钟偏差（位置由宿主线程安全推算，不访问内核）
-                        val pos = clockPosition()
-                        if (pos > 0L) timer?.update(pos)
-                    }
-
-                    override fun danmakuShown(danmaku: master.flame.danmaku.danmaku.model.BaseDanmaku?) = Unit
-
-                    override fun drawingFinished() = Unit
-                })
-                // 明确开启位图绘制缓存：每条弹幕只排版/绘制一次，之后逐帧仅贴图
-                view.enableDanmakuDrawingCache(true)
-                view.prepare(parser, ctx)
-                view.showFPS(false)
-                DanmuLoadResult.Success
-            } catch (e: Throwable) {
-                LOG.e(e)
-                DanmuLoadResult.Failed
-            }
-        }
-    }
-
-    /** 弹幕加载结果 */
-    sealed class DanmuLoadResult {
-        object Success : DanmuLoadResult()
-        object Empty : DanmuLoadResult()
-        object InvalidPort : DanmuLoadResult()
-        object Failed : DanmuLoadResult()
-        object Cancelled : DanmuLoadResult()
-    }
-
-    /** 将弹幕偏好应用到 [DanmakuContext] */
-    fun applyDanmakuSettings(ctx: DanmakuContext) {
-        val maxLine = AppPreferencesHolder.getInt(AppConstants.DANMU_MAX_LINE, 3)
-        val maxLines = HashMap<Int, Int>().apply {
-            put(BaseDanmaku.TYPE_FIX_TOP, maxLine)
-            put(BaseDanmaku.TYPE_SCROLL_RL, maxLine)
-            put(BaseDanmaku.TYPE_SCROLL_LR, maxLine)
-            put(BaseDanmaku.TYPE_FIX_BOTTOM, maxLine)
-            put(BaseDanmaku.TYPE_SPECIAL, maxLine)
-        }
-        val fancy = AppPreferencesHolder.getBoolean(AppConstants.DANMU_FANCY, false)
-        // 仅提高位图缓存池上限并延长回收周期：让同屏所有弹幕都能命中缓存，不丢弃任何弹幕
-        ctx.setCachingPolicy(CachingPolicy.POLICY_GREEDY)
-        ctx.setMaximumLines(maxLines)
-            .setScrollSpeedFactor(AppPreferencesHolder.getFloat(AppConstants.DANMU_SPEED, 1.5f))
-            .setDanmakuTransparency(AppPreferencesHolder.getFloat(AppConstants.DANMU_ALPHA, 90 / 100.0f))
-            .setScaleTextSize(AppPreferencesHolder.getFloat(AppConstants.DANMU_SIZE_SCALE, 1.0f))
-            // 描边宽度两种模式统一（4px），保证文字轮廓/观感一致
-            .setDanmakuStyle(IDisplayer.DANMAKU_STYLE_STROKEN, 4f)
-            .setDanmakuMargin(8)
-            // 图文混排渲染器：普通模式也走 FancyCacheStuffer（图片弹幕需 padding 防顶部裁剪），仅花式模式叠加背景
-            .setCacheStuffer(FancyCacheStuffer(fancy), null)
-    }
-
+    //region 内容获取
     /**
      * 规范化弹幕来源串：移除 BOM 与首尾空白、全角冒号转半角，并补全省略的协议头。
      *
      * 源端常见非标准写法（`http：//`、`//host/path`、`host:port/path`）若不做归一化，
      * 会被误判为 base64/纯文本，最终解析为空且不产生失败提示。
-     * 协议大小写由调用方 `startsWith(ignoreCase = true)` 兼容。
      */
     private fun normalizeDanmuSource(source: String): String {
-        // 先移除 UTF-8 BOM（部分源文件头带 BOM），再去除首尾空白、全角冒号转半角
         val s = source.removePrefix("\uFEFF").trim().replace('：', ':')
         // 协议相对地址：本机服务补 http，其余补 https
         if (PROTOCOL_RELATIVE.containsMatchIn(s)) {
@@ -606,7 +412,7 @@ object DanmuLoader {
     ): String? {
         val source = normalizeDanmuSource(danmu)
         if (source.isEmpty()) return null
-        // 本地文件（file:// 协议），Parser.getXmlContent 的 file 分支
+        // 本地文件（file:// 协议）
         if (source.startsWith("file", ignoreCase = true)) {
             return runCatching {
                 val path = URL(source).path
@@ -619,17 +425,14 @@ object DanmuLoader {
         }
         // 远程 URL：宽松判断，优先走直调拉取器（实现层用 OkHttp 更健壮），非本地代理地址失败时回退 HttpURLConnection 兜底
         if (source.startsWith("http", ignoreCase = true)) {
-            // URL 含无效端口（-1）时 HTTP 回退必然失败
             val hasInvalidPort = source.contains(":-1")
             val body = if (remoteFetcher != null) {
                 val fetched = remoteFetcher(source)
                 when {
                     !fetched.isNullOrEmpty() -> fetched
                     hasInvalidPort -> return null
-                    // /proxy 端点的 HTTP 回退与直调最终落到同一爬虫调用
-                    //（RemoteServer /proxy → ApiConfig.proxyLocal），回退只会让源 jar 被重复调用，
-                    // 造成重复抓取与源 jar 重复的加载提示，故不回退；
-                    // 其余本地地址（如弹幕服务 /danmu）回退 HTTP，避免直调失败即误判加载失败
+                    // /proxy 端点的 HTTP 回退与直调最终落到同一爬虫调用，
+                    // 回退只会让源 jar 被重复调用，造成重复抓取与重复的加载提示，故不回退
                     isLocalProxyEndpoint(source) -> return null
                     else -> fetchRemoteContent(source)
                 }
@@ -652,7 +455,7 @@ object DanmuLoader {
         if (head.startsWith("<") || head.startsWith("{") || head.startsWith("[")) return source
         // base64 编码数据（B 站弹幕常见格式）
         val decoded = try {
-            android.util.Base64.decode(source, android.util.Base64.DEFAULT)
+            Base64.decode(source, Base64.DEFAULT)
         } catch (_: Throwable) {
             null
         }
@@ -740,7 +543,7 @@ object DanmuLoader {
     }
 
     /** 拉取远程弹幕内容，跟随重定向。阻塞的 connect/read 无法被协程取消中断，
-     *  循环间隙检查 [kotlinx.coroutines.coroutineContext] 活跃状态响应取消 */
+     *  循环间隙检查协程活跃状态响应取消 */
     private suspend fun fetchRemoteContent(url: String): String? {
         var currentUrl = url
         var redirects = 0
@@ -782,26 +585,44 @@ object DanmuLoader {
         }
         return null
     }
+    //endregion
+
+    //region 解析
+    /** 解析中间产物：文本仍按片段存放，图片只保留 URL，待统一预取后再物化为 [DanmakuItem] */
+    private class RawDanmaku(
+        val timeMs: Long,
+        val type: Int,
+        val textSize: Float,
+        val color: Int,
+        val pieces: List<RawPiece>,
+        val motion: DanmakuMotion?
+    )
+
+    private sealed interface RawPiece {
+        class Text(val value: String) : RawPiece
+        class Image(val url: String) : RawPiece
+    }
 
     /**
-     * 解析弹幕内容为统一条目列表。
+     * 解析弹幕内容为中间条目列表。
      * XML（B 站格式）或 JSON 结构均可解析。
      */
-    private fun parseItems(content: String): List<DanmakuItem> {
+    private fun parseContent(content: String): List<RawDanmaku> {
         val trimmed = content.trimStart()
-        return when {
-            trimmed.startsWith("{") || trimmed.startsWith("[") -> parseJsonItems(trimmed)
-            else -> parseXmlItems(content)
+        val entries = when {
+            trimmed.startsWith("{") || trimmed.startsWith("[") -> parseJsonEntries(trimmed)
+            else -> parseXmlEntries(content)
         }
+        if (entries.isEmpty()) return emptyList()
+        val randomColor = AppPreferencesHolder.getBoolean(AppConstants.DANMU_COLOR, false)
+        return entries.mapNotNull { (param, text) -> buildRaw(param, text, randomColor) }
     }
 
     /** 解析 B 站 XML 弹幕 */
-    private fun parseXmlItems(content: String): List<DanmakuItem> {
+    private fun parseXmlEntries(content: String): List<Pair<String, String>> {
         val danmu = Danmu.fromXml(content)
         return danmu.getData().mapNotNull { data ->
-            val param = data.param
-            if (param.isBlank()) return@mapNotNull null
-            DanmakuItem(param, data.text)
+            if (data.param.isBlank()) null else data.param to data.text
         }
     }
 
@@ -810,7 +631,7 @@ object DanmuLoader {
      * - 精简结构 `{"data":[{"t":time,"m":mode,"c":color,"s":size,"n":text}]}`；
      * - 弹弹play 原始结构 `{"comments":[{"p":"time,mode,color,uid","m":text}]}`。
      */
-    private fun parseJsonItems(content: String): List<DanmakuItem> {
+    private fun parseJsonEntries(content: String): List<Pair<String, String>> {
         return try {
             val array = if (content.trimStart().startsWith("[")) {
                 JSONArray(content)
@@ -829,7 +650,7 @@ object DanmuLoader {
                     if (p.isNotEmpty()) {
                         val text = item.optText("m", "text")
                         if (text.isEmpty()) continue
-                        add(DanmakuItem(dandanplayParam(p), text))
+                        add(dandanplayParam(p) to text)
                         continue
                     }
                     val text = item.optText("n", "text")
@@ -839,7 +660,7 @@ object DanmuLoader {
                     val mode = item.optInt("m", item.optInt("mode", 1))
                     val color = item.optLong("c", item.optLong("color", 0xFFFFFFL))
                     val size = item.optString("s", item.optString("size", "25"))
-                    add(DanmakuItem("$time,$mode,$size,$color", text))
+                    add("$time,$mode,$size,$color" to text)
                 }
             }
         } catch (e: Throwable) {
@@ -861,279 +682,343 @@ object DanmuLoader {
     }
 
     /**
-     * 弹弹play p 字段格式为 `时间,模式,颜色,用户ID`，
-     * 转换为播放器解析器使用的 B 站 p 格式 `时间,模式,字号,颜色`。
+     * p 字段统一为 `时间,模式,字号,颜色`。
+     *
+     * 5 段以上按 B 站标准 p（时间,模式,字号,颜色,...）直取，
+     * 4 段按弹弹play 格式（时间,模式,颜色,用户ID）补默认字号——
+     * 两种格式的字号与颜色位置不同，混用会把字号当颜色导致整屏变色。
      */
     private fun dandanplayParam(p: String): String {
         val arr = p.split(",")
         val time = arr.getOrNull(0)?.trim()?.toFloatOrNull() ?: 0f
         val mode = arr.getOrNull(1)?.trim()?.toIntOrNull() ?: 1
-        val color = (arr.getOrNull(2)?.trim()?.toLongOrNull() ?: 0xFFFFFFL) and 0xFFFFFFL
-        return "$time,$mode,25,$color"
+        val size = if (arr.size >= 5) {
+            arr[2].trim().toFloatOrNull()?.takeIf { it > 0f } ?: DEFAULT_TEXT_SIZE
+        } else {
+            DEFAULT_TEXT_SIZE
+        }
+        val colorIndex = if (arr.size >= 5) 3 else 2
+        val color = (arr.getOrNull(colorIndex)?.trim()?.toLongOrNull() ?: 0xFFFFFFL) and 0xFFFFFFL
+        return "$time,$mode,${size.toInt()},$color"
     }
 
-    /** 单条弹幕：param 为 B 站 p 属性格式，text 为弹幕文本 */
-    private data class DanmakuItem(val param: String, val text: String)
+    /** B 站 mode → 引擎弹幕类型 */
+    private fun mapType(mode: Int): Int = when (mode) {
+        4 -> DanmakuType.BOTTOM
+        5 -> DanmakuType.TOP
+        6 -> DanmakuType.SCROLL_LR
+        7 -> DanmakuType.SPECIAL
+        // 9 为 BAS 高级弹幕（部分接口用 7 表示）
+        9 -> DanmakuType.SPECIAL
+        else -> DanmakuType.SCROLL_RL
+    }
 
-    /** 弹幕解析器：将条目列表转换为 Danmakus 集合，支持普通与高级（特殊）弹幕 */
-    private class DanmakuXmlParser(private val items: List<DanmakuItem>) : BaseDanmakuParser() {
-
-        /** 解析过程中收集的待异步加载弹幕图片，解析完成后由 loadInto 后台加载 */
-        val pendingImages = ArrayList<PendingImage>()
-
-        private var scaleX = 1f
-        private var scaleY = 1f
-        private var index = 0
-
-        override fun setDisplayer(display: IDisplayer): BaseDanmakuParser {
-            super.setDisplayer(display)
-            scaleX = mDispWidth / DanmakuFactory.BILI_PLAYER_WIDTH
-            scaleY = mDispHeight / DanmakuFactory.BILI_PLAYER_HEIGHT
-            return this
+    /** 把单条原始弹幕（p 参数 + 文本）转换为中间条目，无法渲染时返回 null */
+    private fun buildRaw(param: String, text: String, randomColor: Boolean): RawDanmaku? {
+        val values = param.split(",")
+        if (values.size < 4) return null
+        val mode = values[1].toIntOrNull() ?: return null
+        val timeMs = ((values[0].toFloatOrNull() ?: 0f) * 1000).toLong()
+        val textSize = (values[2].toFloatOrNull() ?: DEFAULT_TEXT_SIZE)
+            // 字号 0/负数会让渲染层判定不可绘制而丢弃整条弹幕，归一为默认字号
+            .takeIf { it > 0f } ?: DEFAULT_TEXT_SIZE
+        val color = if (randomColor) {
+            ColorHelper.getCN()
+        } else {
+            ((values[3].toLongOrNull() ?: 0xFFFFFFL) and 0xFFFFFFL).toInt() or 0xFF000000.toInt()
         }
-
-        override fun parse(): IDanmakus {
-            val result = Danmakus(IDanmakus.ST_BY_TIME)
-            for (item in items) {
-                val values = item.param.split(",")
-                if (values.size < 4) continue
-                val danmaku = buildDanmaku(values, item.text) ?: continue
-                synchronized(result.obtainSynchronizer()) {
-                    result.addItem(danmaku)
-                }
+        val type = mapType(mode)
+        // 去除首尾空白（XML 条目可能带换行/空格），高级弹幕 JSON 数组判定依赖首尾括号
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return null
+        val isBas = type == DanmakuType.SPECIAL && trimmed.startsWith("[") && trimmed.endsWith("]")
+        if (isBas) {
+            // BAS 文本是坐标 JSON 数组而非表情标记，先取出内嵌文本再走富文本解析
+            val parsed = parseSpecial(trimmed)
+            if (parsed != null) {
+                val pieces = parsePieces(parsed.second) ?: return null
+                return RawDanmaku(timeMs, type, textSize, color, pieces, parsed.first)
             }
-            return result
+            // 结构残缺的 BAS 不丢弃：取出内嵌文本按普通滚动弹幕呈现
+            val fallback = basFallbackText(trimmed) ?: return null
+            val pieces = parsePieces(decodeXmlString(fallback)) ?: return null
+            return RawDanmaku(timeMs, DanmakuType.SCROLL_RL, textSize, color, pieces, null)
         }
-
-        private fun buildDanmaku(values: List<String>, text: String): BaseDanmaku? {
-            val type = values[1].toIntOrNull() ?: return null
-            val time = (values[0].toFloatOrNull() ?: 0f) * 1000
-            // 弹幕字号按设计基准密度换算（横屏 1280 设计宽、竖屏 720），与页面控件同一基准；
-            // 低分辨率设备保留密度下限，避免描边糊、文字不清晰
-            val designDensity = mDispWidth / if (mDispWidth >= mDispHeight) 1280f else 720f
-            val size = (values[2].toFloatOrNull() ?: 25f) * (designDensity.coerceAtLeast(1.5f) - 0.6f)
-            val color = if (AppPreferencesHolder.getBoolean(AppConstants.DANMU_COLOR, false)) {
-                ColorHelper.getCN()
-            } else {
-                ((values[3].toLongOrNull() ?: 0xFFFFFFL) and 0xFFFFFFL).toInt() or 0xFF000000.toInt()
-            }
-            // 去除首尾空白（XML 条目可能带换行/空格），高级弹幕 JSON 数组判定依赖首尾括号，
-            // 不 trim 会导致 [..] 判定失败、SpecialDanmaku 无坐标而渲染不出来
-            val trimmedText = text.trim()
-            val item = mContext.mDanmakuFactory.createDanmaku(type, mContext)
-            item.setTime(time.toLong())
-            item.setTimer(mTimer)
-            item.textSize = size
-            item.textColor = color
-            item.textShadowColor = if (color <= Color.BLACK) Color.WHITE else Color.BLACK
-            item.flags = mContext.mGlobalFlagValues
-            item.index = index++
-            val decoded = decodeXmlString(trimmedText)
-            // BAS（mode=7）文本是坐标 JSON 数组而非表情标记，不参与富文本处理
-            val isBasArray = item.type == BaseDanmaku.TYPE_SPECIAL &&
-                trimmedText.startsWith("[") && trimmedText.endsWith("]")
-            // 富文本标记：[img]url[/img] / [img=url] 图片或 [表情名]/【表情名】/［表情名］ 表情 → ImageSpan；
-            // 未映射的标记省略；中文/全角括号同样处理（否则原文显示）
-            val hasRichToken = !isBasArray &&
-                (trimmedText.contains("[") || trimmedText.contains("【") || trimmedText.contains("［"))
-            val imageSpannable = if (hasRichToken) {
-                buildImageSpannable(item, decoded, size)
-            } else {
-                null
-            }
-            // 无渲染内容直接丢弃：纯空文本，或富文本标记全部映射失败且无文字（独立表情）——不能回退原文
-            if (imageSpannable == null && (decoded.isBlank() || hasRichToken)) return null
-            if (imageSpannable != null) {
-                DanmakuUtils.fillText(item, imageSpannable)
-            } else {
-                DanmakuUtils.fillText(item, decoded)
-            }
-            // 高级弹幕（B 站 BAS）：mode=7，文本为 [x,y,alpha,time,text,...] 形式的 JSON 数组
-            if (item.type == BaseDanmaku.TYPE_SPECIAL && trimmedText.startsWith("[") && trimmedText.endsWith("]")) {
-                applySpecial(item, trimmedText)
-            }
-            return item
+        if (type == DanmakuType.SPECIAL) {
+            // 标记为高级弹幕但不是坐标数组（部分接口复用 mode 7）：按普通滚动呈现
+            val pieces = parsePieces(decodeXmlString(trimmed)) ?: return null
+            return RawDanmaku(timeMs, DanmakuType.SCROLL_RL, textSize, color, pieces, null)
         }
+        val decoded = decodeXmlString(trimmed)
+        val pieces = parsePieces(decoded) ?: return null
+        return RawDanmaku(timeMs, type, textSize, color, pieces, null)
+    }
 
-        /**
-         * 构造图文混排弹幕：将 [img]url[/img] / [img=url] 图片标记 或 [表情名]/【表情名】/［表情名］
-         * 标记替换为 ImageSpan。采用直接扫描而非正则（正则会漏匹配嵌套/全角括号导致原文残留），
-         * 按"开括号 → 首个闭合括号"取整段处理，映射成功 → 图片，失败 → 省略为空。
-         * 图片不在此下载，仅放透明占位并收集到 [pendingImages] 由 loadInto 后台加载。
-         * 返回：含图片 → 图文混排 Spannable；仅省略标记 → 纯文本；全部省略为空 → null。
-         */
-        private fun buildImageSpannable(
-            danmaku: BaseDanmaku,
-            text: String,
-            textSize: Float
-        ): CharSequence? {
-            val sb = SpannableStringBuilder()
-            var hasImage = false
-            var last = 0
-            var i = 0
-            val len = text.length
-            // 图片高取字号 1.2 倍（偏上突出风格）；不能按缩放后字号计算，否则图片会缩小
-            val targetH = (textSize * 1.2f).coerceAtLeast(16f).toInt()
-            while (i < len) {
-                val c = text[i]
-                // 孤立闭合括号（]】］）：标记残缺/省略后的残留，直接省略避免原文残留
-                if (c == ']' || c == '】' || c == '］') {
-                    sb.append(text, last, i)
-                    last = i + 1
-                    i++
-                    continue
-                }
-                val close: Char = when (c) {
-                    '[' -> ']'
-                    '【' -> '】'
-                    '［' -> '］'
-                    else -> {
-                        i++
-                        continue
-                    }
-                }
-                // 取"开括号 → 首个闭合括号"整段作为标记；无闭合则视为普通文本保留
-                val end = text.indexOf(close, i + 1)
-                if (end < 0) {
-                    i++
-                    continue
-                }
+    /**
+     * 构造图文混排片段：将 [img]url[/img] / [img=url] 图片标记 或
+     * [表情名]/【表情名】/［表情名］/｛表情名｝ 等表情标记替换为图片片段。
+     *
+     * 采用直接扫描而非正则（正则会漏匹配嵌套/全角括号导致原文残留），
+     * 按"开括号 → 首个闭合括号"取整段处理：命中词表 → 图片；
+     * 未命中时形如正文的（【前方高能】）保留原文，其余表情占位符直接省略。
+     * 返回 null 表示该弹幕没有可渲染内容，应丢弃。
+     */
+    private fun parsePieces(text: String): List<RawPiece>? {
+        val hasToken = text.contains('[') || text.contains('【') || text.contains('［') ||
+            text.contains('{') || text.contains('｛')
+        if (!hasToken) return if (text.isBlank()) null else listOf(RawPiece.Text(text))
+        val pieces = ArrayList<RawPiece>()
+        val sb = StringBuilder()
+        var hasImage = false
+        var last = 0
+        var i = 0
+        val len = text.length
+        fun flush() {
+            if (sb.isNotEmpty()) {
+                pieces.add(RawPiece.Text(sb.toString()))
+                sb.setLength(0)
+            }
+        }
+        while (i < len) {
+            val c = text[i]
+            // 孤立闭合括号（]】］}｝）：标记残缺/省略后的残留，直接省略避免原文残留
+            if (c == ']' || c == '】' || c == '］' || c == '}' || c == '｝') {
                 sb.append(text, last, i)
-                val token = text.substring(i, end + 1)
-                var next = end + 1
-                val url = if (token.equals("[img]", ignoreCase = true)) {
-                    // [img]url[/img]：闭合段仅为 [img]，URL 在 [/img] 内，联动取整段
-                    val closeImg = text.indexOf("[/img]", next, ignoreCase = true)
-                    if (closeImg >= 0) {
-                        val u = text.substring(next, closeImg).trim()
-                        next = closeImg + "[/img]".length
-                        u.ifBlank { null }
-                    } else {
-                        null
-                    }
+                last = i + 1
+                i++
+                continue
+            }
+            val close: Char = when (c) {
+                '[' -> ']'
+                '【' -> '】'
+                '［' -> '］'
+                '{' -> '}'
+                '｛' -> '｝'
+                else -> {
+                    i++
+                    continue
+                }
+            }
+            // 取"开括号 → 首个闭合括号"整段作为标记；无闭合则视为普通文本保留
+            val end = text.indexOf(close, i + 1)
+            if (end < 0) {
+                i++
+                continue
+            }
+            sb.append(text, last, i)
+            val token = text.substring(i, end + 1)
+            var next = end + 1
+            val url = if (token.equals("[img]", ignoreCase = true)) {
+                // [img]url[/img]：闭合段仅为 [img]，URL 在 [/img] 内，联动取整段
+                val closeImg = text.indexOf("[/img]", next, ignoreCase = true)
+                if (closeImg >= 0) {
+                    val u = text.substring(next, closeImg).trim()
+                    next = closeImg + "[/img]".length
+                    u.ifBlank { null }
                 } else {
-                    resolveRichToken(token)
+                    null
                 }
-                if (url != null) {
-                    hasImage = true
-                    // 透明占位保证布局尺寸，图片异步加载完成后替换为实际图片
-                    val placeholder = ImageDrawable(null).apply { setBounds(0, 0, targetH, targetH) }
-                    val span = ImageSpan(placeholder, ImageSpan.ALIGN_BASELINE)
-                    sb.append("\uFFFC")
-                    sb.setSpan(span, sb.length - 1, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    pendingImages.add(PendingImage(url, span, targetH, danmaku))
-                }
-                // url == null → 标记省略（替换为空），仅保留周围文字
-                last = next
-                i = next
-            }
-            sb.append(text, last, len)
-            if (hasImage) {
-                // 仅图片弹幕占用 tag 记录图片高度（measure 据此保障缓存高度）；
-                // 文字弹幕的 tag 由 FancyCacheStuffer 缓存花式背景颜色，互不冲突
-                danmaku.tag = targetH
-                return sb
-            }
-            // 无任何图片映射：标记已省略，返回剩余纯文本（空则调用方丢弃）
-            return sb.takeIf { it.isNotEmpty() }?.toString()
-        }
-
-        /** [img=url]（= 两侧允许空格）图片标记的 URL 提取 */
-        private val IMG_URL = Regex("^img\\s*=\\s*(.+)$", RegexOption.IGNORE_CASE)
-
-        /** 解析单个富文本标记（含括号）为图片地址：`[img=url]` 直接取 URL；
-         *  `[表情名]`/`【表情名】`/`［表情名］` 查表情词表（键统一为半角方括号格式），无映射返回 null */
-        private fun resolveRichToken(token: String): String? {
-            if (token.length < 2) return null
-            val inner = token.substring(1, token.length - 1).trim()
-            if (inner.isEmpty()) return null
-            val url = IMG_URL.matchEntire(inner)?.groupValues?.get(1)?.trim()
-            if (!url.isNullOrBlank()) return url
-            return DanmuEmote.getUrl("[$inner]")
-        }
-
-        /** 处理高级弹幕（B 站 JSON 数组格式） */
-        private fun applySpecial(item: BaseDanmaku, text: String) {
-            val arr = try {
-                JSONArray(item.text)
-            } catch (_: Throwable) {
-                return
-            }
-            val textArr = Array(arr.length()) { arr.optString(it) }
-            if (textArr.size < 5 || textArr[4].isEmpty()) return
-            // 文本做 XML 实体解码；含标记时走富文本处理（全部省略置空，不能保留 item 中原 JSON 文本）
-            val basText = decodeXmlString(textArr[4])
-            if (basText.contains("[") || basText.contains("【") || basText.contains("［")) {
-                DanmakuUtils.fillText(item, buildImageSpannable(item, basText, item.textSize) ?: "")
             } else {
-                DanmakuUtils.fillText(item, basText)
+                resolveRichToken(token)
             }
-            val beginX = textArr[0].toFloatOrNull() ?: return
-            val beginY = textArr[1].toFloatOrNull() ?: return
-            var endX = beginX
-            var endY = beginY
-            val alphaArr = textArr[2].split("-")
-            val beginAlpha = (master.flame.danmaku.danmaku.model.AlphaValue.MAX *
-                (alphaArr[0].toFloatOrNull() ?: 1f)).toInt().coerceIn(0, master.flame.danmaku.danmaku.model.AlphaValue.MAX)
-            var endAlpha = beginAlpha
-            if (alphaArr.size > 1) {
-                endAlpha = (master.flame.danmaku.danmaku.model.AlphaValue.MAX *
-                    (alphaArr[1].toFloatOrNull() ?: 1f)).toInt().coerceIn(0, master.flame.danmaku.danmaku.model.AlphaValue.MAX)
+            if (url != null) {
+                hasImage = true
+                flush()
+                pieces.add(RawPiece.Image(url))
+            } else if (shouldKeepToken(token)) {
+                // 词表未命中但形如正文强调（【前方高能】之类）：按原文保留
+                sb.append(token)
             }
-            val alphaDuration = (textArr[3].toFloatOrNull() ?: 0f) * 1000
-            var translationDuration = alphaDuration
-            var translationStartDelay = 0L
-            var rotateY = 0f
-            var rotateZ = 0f
-            if (textArr.size >= 7) {
-                rotateZ = textArr[5].toFloatOrNull() ?: 0f
-                rotateY = textArr[6].toFloatOrNull() ?: 0f
-            }
-            if (textArr.size >= 11) {
-                endX = textArr[7].toFloatOrNull() ?: endX
-                endY = textArr[8].toFloatOrNull() ?: endY
-                if (textArr[9].isNotEmpty()) {
-                    translationDuration = textArr[9].toFloatOrNull() ?: translationDuration
-                }
-                if (textArr[10].isNotEmpty()) {
-                    translationStartDelay = (textArr[10].toFloatOrNull() ?: 0f).toLong()
-                }
-            }
-            var bx = beginX
-            var by = beginY
-            var ex = endX
-            var ey = endY
-            if (isPercentage(textArr[0])) bx *= DanmakuFactory.BILI_PLAYER_WIDTH
-            if (isPercentage(textArr[1])) by *= DanmakuFactory.BILI_PLAYER_HEIGHT
-            if (textArr.size >= 8 && isPercentage(textArr[7])) ex *= DanmakuFactory.BILI_PLAYER_WIDTH
-            if (textArr.size >= 9 && isPercentage(textArr[8])) ey *= DanmakuFactory.BILI_PLAYER_HEIGHT
-            item.duration = master.flame.danmaku.danmaku.model.Duration(alphaDuration.toLong())
-            item.rotationZ = rotateZ
-            item.rotationY = rotateY
-            mContext.mDanmakuFactory.fillTranslationData(
-                item, bx, by, ex, ey, translationDuration.toLong(),
-                translationStartDelay, scaleX, scaleY
-            )
-            mContext.mDanmakuFactory.fillAlphaData(item, beginAlpha, endAlpha, alphaDuration.toLong())
-            if (textArr.size >= 12 && textArr[11].equals("true", ignoreCase = true)) {
-                item.textShadowColor = Color.TRANSPARENT
-            }
+            // 其余是解析失败的表情占位符：直接省略，避免 [xxx] 之类的标记原样上屏
+            last = next
+            i = next
         }
-
-        private fun isPercentage(number: String): Boolean = number.contains(".")
-
-        private fun decodeXmlString(title: String): String {
-            var result = title
-            if (result.contains("&amp;")) result = result.replace("&amp;", "&")
-            if (result.contains("&quot;")) result = result.replace("&quot;", "\"")
-            if (result.contains("&gt;")) result = result.replace("&gt;", ">")
-            if (result.contains("&lt;")) result = result.replace("&lt;", "<")
-            if (result.contains("&apos;")) result = result.replace("&apos;", "'")
-            // 数字实体兜底解码（含 UTF-16 代理对），复用 Danmu 实现避免逻辑分叉
-            if (result.contains("&#")) {
-                result = Danmu.decodeNumericEntities(result)
-            }
-            return result
-        }
+        sb.append(text, last, len)
+        flush()
+        if (pieces.isEmpty()) return null
+        // 无任何图片映射时退回纯文本，避免渲染层做多余的逐段排版
+        return if (hasImage) pieces else listOf(RawPiece.Text(pieces.joinToString("") {
+            (it as? RawPiece.Text)?.value.orEmpty()
+        }))
     }
+
+    /** [img=url]（= 两侧允许空格）图片标记的 URL 提取 */
+    private val IMG_URL = Regex("^img\\s*=\\s*(.+)$", RegexOption.IGNORE_CASE)
+
+    /** 解析单个富文本标记（含括号）为图片地址：`[img=url]` 直接取 URL；
+     *  `[表情名]`/`【表情名】`/`［表情名］` 查表情词表（键统一为半角方括号格式），无映射返回 null */
+    private fun resolveRichToken(token: String): String? {
+        if (token.length < 2) return null
+        val inner = token.substring(1, token.length - 1).trim()
+        if (inner.isEmpty()) return null
+        val url = IMG_URL.matchEntire(inner)?.groupValues?.get(1)?.trim()
+        if (!url.isNullOrBlank()) return url
+        return DanmuEmote.getUrl("[$inner]")
+    }
+
+    /**
+     * 未命中表情词表的标记：只有白名单里的正文强调按原文保留，
+     * 其余（剧集专属表情 [xx-雪中]、英文代码、短词等）一律视为失效表情省略。
+     */
+    private fun shouldKeepToken(token: String): Boolean =
+        token.substring(1, token.length - 1).trim() in KEEP_TEXT_TOKENS
+
+    /**
+     * 解析高级弹幕（B 站 BAS）。
+     *
+     * 数组格式：`[起始x, 起始y, "起始alpha-结束alpha", 显示时长秒, 文本, 旋转Z, 旋转Y,
+     * 结束x, 结束y, 位移时长秒, 位移延迟秒, 路径或描边开关]`。
+     * 末位元素为路径串（`x,y,alpha,time-...`）时表达多段轨迹，
+     * 可覆盖"入场后停在画面中间停顿再继续移动"这类复合运动。
+     *
+     * @return 运动参数与内嵌文本；格式不合法返回 null
+     */
+    private fun parseSpecial(text: String): Pair<DanmakuMotion, String>? {
+        val array = try {
+            JSONArray(text)
+        } catch (_: Throwable) {
+            return null
+        }
+        val parts = Array(array.length()) { array.optString(it) }
+        if (parts.size < 5 || parts[4].isEmpty()) return null
+        val startX = designCoord(parts[0], DanmakuMetrics.DESIGN_WIDTH) ?: return null
+        val startY = designCoord(parts[1], DanmakuMetrics.DESIGN_HEIGHT) ?: return null
+        val alphaParts = parts[2].split("-")
+        val startAlpha = (alphaParts.getOrNull(0)?.toFloatOrNull() ?: 1f).coerceIn(0f, 1f)
+        val endAlpha = (alphaParts.getOrNull(1)?.toFloatOrNull() ?: startAlpha).coerceIn(0f, 1f)
+        val showDuration = ((parts[3].toFloatOrNull() ?: 4f) * 1000).toLong().coerceAtLeast(1L)
+        val rotateZ = parts.getOrNull(5)?.toFloatOrNull() ?: 0f
+        val rotateY = parts.getOrNull(6)?.toFloatOrNull() ?: 0f
+        var endX = startX
+        var endY = startY
+        var moveDuration = 0L
+        var moveDelay = 0L
+        if (parts.size >= 11) {
+            endX = designCoord(parts[7], DanmakuMetrics.DESIGN_WIDTH) ?: endX
+            endY = designCoord(parts[8], DanmakuMetrics.DESIGN_HEIGHT) ?: endY
+            // BAS 的位移时长/延迟以秒为单位，统一换算为毫秒
+            moveDuration = ((parts[9].toFloatOrNull() ?: 0f) * 1000).toLong()
+            moveDelay = ((parts[10].toFloatOrNull() ?: 0f) * 1000).toLong()
+        }
+        // 末位字段在不同来源里有两种含义：多段路径串，或描边开关（true/false）
+        val tail = parts.getOrNull(11)?.trim().orEmpty()
+        val path = parseMotionPath(tail)
+
+        val frames = ArrayList<DanmakuKeyframe>(8)
+        if (moveDelay > 0L) {
+            frames.add(DanmakuKeyframe(startX, startY, startAlpha, moveDelay))
+        }
+        if (!path.isNullOrEmpty()) {
+            frames.addAll(path)
+        } else if (moveDuration > 0L && (endX != startX || endY != startY)) {
+            frames.add(DanmakuKeyframe(endX, endY, endAlpha, moveDuration))
+        }
+        val last = frames.lastOrNull()
+        val restX = last?.x ?: endX
+        val restY = last?.y ?: endY
+        val restAlpha = last?.alpha ?: endAlpha
+        if (frames.isEmpty()) {
+            // 纯静止弹幕：整段原地停留，结束时淡到目标透明度
+            frames.add(DanmakuKeyframe(startX, startY, endAlpha, showDuration))
+        } else {
+            // 轨迹结束后停在终点，直到整条弹幕消失
+            val used = frames.fold(0L) { acc, frame -> acc + frame.durationMs }
+            val remain = showDuration - used
+            if (remain > 0L) {
+                frames.add(DanmakuKeyframe(restX, restY, restAlpha, remain))
+            }
+        }
+        return DanmakuMotion(
+            startX = startX,
+            startY = startY,
+            startAlpha = startAlpha,
+            showDurationMs = showDuration,
+            rotateZ = rotateZ,
+            rotateY = rotateY,
+            noShadow = tail.equals("true", ignoreCase = true),
+            keyframes = frames
+        ) to decodeXmlString(parts[4])
+    }
+
+    /**
+     * 解析 BAS 路径串：`x,y,alpha,time-x,y,alpha,time`，时间单位为毫秒。
+     * 返回 null 表示该字段不是路径（例如描边开关）。
+     */
+    private fun parseMotionPath(raw: String): List<DanmakuKeyframe>? {
+        if (!raw.contains(',')) return null
+        val frames = ArrayList<DanmakuKeyframe>()
+        for (segment in raw.split('-')) {
+            val fields = segment.split(',')
+            if (fields.size < 4) return null
+            val x = designCoord(fields[0], DanmakuMetrics.DESIGN_WIDTH) ?: return null
+            val y = designCoord(fields[1], DanmakuMetrics.DESIGN_HEIGHT) ?: return null
+            val alpha = (fields[2].toFloatOrNull() ?: 1f).coerceIn(0f, 1f)
+            val duration = (fields[3].toFloatOrNull() ?: 0f).toLong().coerceAtLeast(0L)
+            frames.add(DanmakuKeyframe(x, y, alpha, duration))
+        }
+        return frames.ifEmpty { null }
+    }
+
+    /** BAS 结构不合法时提取内嵌文本（坐标数组下标 4）：解析失败的弹幕仍以普通滚动呈现 */
+    private fun basFallbackText(text: String): String? {
+        val array = try {
+            JSONArray(text)
+        } catch (_: Throwable) {
+            return null
+        }
+        return array.optString(4).takeIf { it.isNotBlank() }
+    }
+
+    /** 坐标换算：仅 (0,1) 区间的小数视为相对设计尺寸的百分比，其余按设计坐标直取 */
+    private fun designCoord(raw: String, designSize: Float): Float? {
+        val value = raw.trim().toFloatOrNull() ?: return null
+        // 1 在设计像素坐标里是合法值（贴边），不能当成 100%
+        return if (value > 0f && value < 1f) value * designSize else value
+    }
+
+    private fun decodeXmlString(title: String): String {
+        var result = title
+        if (result.contains("&amp;")) result = result.replace("&amp;", "&")
+        if (result.contains("&quot;")) result = result.replace("&quot;", "\"")
+        if (result.contains("&gt;")) result = result.replace("&gt;", ">")
+        if (result.contains("&lt;")) result = result.replace("&lt;", "<")
+        if (result.contains("&apos;")) result = result.replace("&apos;", "'")
+        // 数字实体兜底解码（含 UTF-16 代理对），复用 Danmu 实现避免逻辑分叉
+        if (result.contains("&#")) {
+            result = Danmu.decodeNumericEntities(result)
+        }
+        return result
+    }
+
+    /** 中间条目物化为渲染条目：图片片段按预取结果替换，全部缺失时回退纯文字 */
+    private fun toItem(raw: RawDanmaku, images: Map<String, Bitmap>): DanmakuItem? {
+        val text = buildString {
+            raw.pieces.forEach { if (it is RawPiece.Text) append(it.value) }
+        }
+        val hasImage = raw.pieces.any { it is RawPiece.Image }
+        if (!hasImage) {
+            if (text.isBlank()) return null
+            return DanmakuItem(raw.timeMs, raw.type, text, raw.textSize, raw.color, null, raw.motion)
+        }
+        val segments = ArrayList<DanmakuSegment>(raw.pieces.size)
+        for (piece in raw.pieces) {
+            when (piece) {
+                is RawPiece.Text -> if (piece.value.isNotEmpty()) {
+                    segments.add(DanmakuSegment.Text(piece.value))
+                }
+
+                is RawPiece.Image -> images[piece.url]?.let { segments.add(DanmakuSegment.Image(it)) }
+            }
+        }
+        if (segments.none { it is DanmakuSegment.Image }) {
+            // 图片全部加载失败：保留文字部分，纯表情弹幕直接丢弃
+            if (text.isBlank()) return null
+            return DanmakuItem(raw.timeMs, raw.type, text, raw.textSize, raw.color, null, raw.motion)
+        }
+        return DanmakuItem(raw.timeMs, raw.type, text, raw.textSize, raw.color, segments, raw.motion)
+    }
+    //endregion
+
+    /** 缺省弹幕字号（B 站单位） */
+    private const val DEFAULT_TEXT_SIZE = 25f
 }

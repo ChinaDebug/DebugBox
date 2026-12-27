@@ -20,6 +20,7 @@ import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -49,6 +50,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -317,12 +319,23 @@ class PlayerVodControlView @JvmOverloads constructor(
 
     private var stalling by mutableStateOf(false)
 
+    /** 屏显层实测高度（像素）：控制层迷你顶栏据此避让，保持屏显在上的原有顺序 */
+    private var screenDisplayHeightPx by mutableIntStateOf(0)
+
     private val playPauseFocus = FocusRequester()
     private val skipStartFocus = FocusRequester()
     private val skipEndFocus = FocusRequester()
     private val speedFocus = FocusRequester()
 
     private val composeView: ComposeView
+
+    /**
+     * 屏显独立渲染层：由宿主交给播放器插入到弹幕之下。
+     *
+     * 屏显属于画面信息，主流播放器的弹幕会覆盖屏显；而片名/分辨率/迷你暂停条
+     * 必须保持可读，因此屏显不能与控制层共用同一层。
+     */
+    val screenDisplayView: View
 
     // ------------------------------------------------------------------
     // 非 Compose 状态
@@ -483,6 +496,29 @@ class PlayerVodControlView @JvmOverloads constructor(
                 PolarisTheme(accent = accent) {
                     PlayerControlContent()
                 }
+            }
+        }
+
+        // 屏显层与控制层分离：两者由播放器分配到不同层级，弹幕只能盖住屏显
+        val screenDisplayCompose = ComposeView(context).apply {
+            setViewCompositionStrategy(
+                ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool
+            )
+            setContent {
+                ProvideWindowSize {
+                    PolarisTheme(accent = accent) {
+                        ScreenDisplayLayer()
+                    }
+                }
+            }
+        }
+        screenDisplayView = ScreenDisplayHost(context).apply {
+            addView(
+                screenDisplayCompose,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+            )
+            addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+                if (view.height != screenDisplayHeightPx) screenDisplayHeightPx = view.height
             }
         }
 
@@ -1473,7 +1509,6 @@ class PlayerVodControlView @JvmOverloads constructor(
     @Composable
     private fun PlayerControlContent() {
         val miniTopVisible = isMiniTopVisible()
-        val screenDisplayOn = screenNetSpeed || screenSeekTime || screenSysTime || screenBattery
 
         BoxWithConstraints(Modifier.fillMaxSize()) {
             // 预览窗远小于全屏画布，控件按窗口宽度比例同步缩小；
@@ -1500,19 +1535,16 @@ class PlayerVodControlView @JvmOverloads constructor(
                         TopBar()
                     }
 
-                    // 屏显/迷你顶栏位于顶部栏之上，避免被标题渐变背景遮挡；
-                    // 缓冲时在屏显下方追加转圈与实时网速，网速只在其中一处出现
-                    Column(
-                        modifier = Modifier.align(Alignment.TopEnd),
-                        horizontalAlignment = Alignment.End,
-                    ) {
-                        if (screenDisplayOn) ScreenDisplayPill(Modifier)
-                        if (miniTopVisible) {
-                            MiniTopBar(
-                                Modifier,
-                                if (screenDisplayOn) vs(CoreUiR.dimen.vs_5) else vs(CoreUiR.dimen.vs_20)
-                            )
+                    // 屏显已独立成层（位于弹幕之下），控制层只保留迷你顶栏；
+                    // 顶部间距按屏显层实测高度避让，缓冲时仍排在屏显正下方
+                    if (miniTopVisible) {
+                        val topPadding = if (screenDisplayHeightPx > 0) {
+                            with(LocalDensity.current) { screenDisplayHeightPx.toDp() } +
+                                vs(CoreUiR.dimen.vs_5)
+                        } else {
+                            vs(CoreUiR.dimen.vs_20)
                         }
+                        MiniTopBar(Modifier.align(Alignment.TopEnd), topPadding)
                     }
 
                     // 暂停条由播放状态驱动显隐：换集/停止时状态层已清除，
@@ -1784,6 +1816,34 @@ class PlayerVodControlView @JvmOverloads constructor(
                 color = Color.White,
                 strokeWidth = sc(2f)
             )
+        }
+    }
+
+    /**
+     * 屏显层内容：与播放器画面同层级的独立 Compose 内容，缩放规则与控制层一致
+     * （预览窗按窗口宽度比例缩小），因此不依赖控制层的组合环境。
+     */
+    @Composable
+    private fun ScreenDisplayLayer() {
+        val screenDisplayOn = screenNetSpeed || screenSeekTime || screenSysTime || screenBattery
+        BoxWithConstraints(
+            Modifier
+                .fillMaxWidth()
+                .wrapContentHeight()
+        ) {
+            val windowWidthDp = with(LocalDensity.current) {
+                LocalWindowInfo.current.containerSize.width.toDp().value
+            }
+            val uiScale = if (previewModeState && windowWidthDp > 0f) {
+                (maxWidth.value / windowWidthDp).coerceIn(0.72f, 1f)
+            } else {
+                1f
+            }
+            CompositionLocalProvider(LocalControlUiScale provides uiScale) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopEnd) {
+                    if (screenDisplayOn) ScreenDisplayPill(Modifier)
+                }
+            }
         }
     }
 
@@ -2798,4 +2858,16 @@ class PlayerVodControlView @JvmOverloads constructor(
         }
         restartAutoHide()
     }
+}
+
+/**
+ * 屏显层宿主。
+ *
+ * 该层与播放器弹幕同处一个父容器、只负责展示，不参与触摸：
+ * 若事件被它消费，画面顶部区域将无法唤出控制栏。
+ */
+private class ScreenDisplayHost(context: Context) : FrameLayout(context) {
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean = false
+
+    override fun onTouchEvent(ev: MotionEvent): Boolean = false
 }

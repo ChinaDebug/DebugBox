@@ -8,13 +8,16 @@
     <com.tvbox.kotlin.core.player.MyVideoView
         android:id="@+id/mVideoView"
         android:layout_width="match_parent"
-        android:layout_height="match_parent" />
+        android:layout_height="match_parent">
 
-    <master.flame.danmaku.ui.widget.DanmakuView
-        android:id="@+id/danmaku"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:visibility="gone" />
+        <!-- 弹幕作为播放器子层注入：位于画面之上、控制层之下，
+             避免遮挡片名/分辨率/迷你暂停条等播放控件 -->
+        <com.tvbox.kotlin.core.player.danmaku.DanmakuView
+            android:id="@+id/danmaku"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone" />
+    </com.tvbox.kotlin.core.player.MyVideoView>
 
     <ProgressBar
         android:id="@+id/play_loading"

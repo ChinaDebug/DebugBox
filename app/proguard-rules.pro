@@ -322,12 +322,6 @@
 -keep class androidx.media3.decoder.ffmpeg.** { *; }
 -dontwarn androidx.media3.decoder.ffmpeg.**
 
-# 保留 DanmakuFlameMaster 弹幕库（含 native 加载类 com.ctiao）
--keep class master.flame.danmaku.** { *; }
--keep class com.ctiao.** { *; }
--dontwarn master.flame.danmaku.**
--dontwarn com.ctiao.**
-
 # 保留播放器包装类、自定义 View / Render、控制器、第三方播放器、弹幕
 -keep class com.tvbox.kotlin.core.player.** { *; }
 

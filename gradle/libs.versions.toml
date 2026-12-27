@@ -49,7 +49,6 @@ simpleXml = "2.7.1"
 # ---------- UI 组件与图片 ----------
 coil = "3.6.3"
 zxing = "3.5.4"
-danmakuFlameMaster = "0.9.25"
 
 # ---------- 权限与 TV ----------
 xxpermissions = "28.3"
@@ -131,7 +130,6 @@ coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version
 coil-svg = { module = "io.coil-kt.coil3:coil-svg", version.ref = "coil" }
 materialkolor = { module = "com.materialkolor:material-kolor", version.ref = "materialKolor" }
 zxing = { module = "com.google.zxing:core", version.ref = "zxing" }
-danmaku-flame-master = { module = "com.github.ctiao:DanmakuFlameMaster", version.ref = "danmakuFlameMaster" }
 
 # ---------- 权限与 TV ----------
 xxpermissions = { module = "com.github.getActivity:XXPermissions", version.ref = "xxpermissions" }

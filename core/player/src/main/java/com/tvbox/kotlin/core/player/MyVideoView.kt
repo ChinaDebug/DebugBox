@@ -28,11 +28,11 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import com.tvbox.kotlin.core.common.util.StorageDriveType
+import com.tvbox.kotlin.core.player.danmaku.DanmakuView
 import com.tvbox.kotlin.core.player.effect.anime4k.Anime4kEffects
 import com.tvbox.kotlin.core.player.effect.anime4k.Anime4kSettings
 import com.tvbox.kotlin.core.player.effect.anime4k.Anime4kStatus
 import com.tvbox.kotlin.core.player.effect.anime4k.EffectCanvas
-import master.flame.danmaku.ui.widget.DanmakuView
 import kotlin.math.roundToInt
 
 /**
@@ -147,13 +147,11 @@ class MyVideoView @JvmOverloads constructor(
     /** 弹幕视图（手动同步 seek/pause/resume/release） */
     private var danmuView: DanmakuView? = null
 
-    /** 暂停态 seek 后延迟补暂停的弹幕任务（DanmakuView.seekTo 走 resume 分支会移除 pause 消息） */
-    private val danmuRepauseRunnable = Runnable {
-        if (playState == PlayerConstants.STATE_PAUSED) danmuView?.pause()
-    }
-
     /** 外部挂载的控制层 */
     private var mController: View? = null
+
+    /** 屏显层：位于弹幕之下、画面之上 */
+    private var screenDisplay: View? = null
 
     /** 音频模式面板（宿主注入：波形/歌词层），仅在纯音频模式显示 */
     private var audioPanel: View? = null
@@ -686,7 +684,8 @@ class MyVideoView @JvmOverloads constructor(
             if (haveDanmu()) {
                 if (advance) {
                     danmuView?.resume()
-                    danmuView?.seekTo(currentPosition)
+                    // 仅校准时间基准：保留同屏弹幕，避免恢复播放时整屏弹幕重新入场
+                    danmuView?.syncClock(currentPosition)
                     refreshDanmuClock(playing = true)
                 } else {
                     danmuView?.pause()
@@ -924,17 +923,14 @@ class MyVideoView @JvmOverloads constructor(
         setPlayState(PlayerConstants.STATE_PLAYING)
         refreshDanmuClock(playing = true)
         if (haveDanmu()) {
-            // 暂停期间弹幕时钟已停走，恢复时必须按视频位置重新同步，否则投屏暂停后弹幕会卡住/错位
+            // 暂停期间弹幕时钟已停走，恢复时校准基准即可，同屏弹幕继续按原轨迹播放
             danmuView?.resume()
-            danmuView?.seekTo(currentPosition)
+            danmuView?.syncClock(currentPosition)
             refreshDanmuClock(playing = true)
         }
     }
 
-    /**
-     * 跳转到指定位置并同步弹幕时钟。
-     * 暂停态下 seek 后延迟补一次 pause（DanmakuView.seekTo 走 resume 分支会移除 pause 消息）。
-     */
+    /** 跳转到指定位置并同步弹幕时钟 */
     fun seekTo(pos: Long) {
         val player = exoPlayer ?: return
         player.seekTo(pos)
@@ -950,10 +946,6 @@ class MyVideoView @JvmOverloads constructor(
         refreshDanmuClock(pos, shouldAdvanceDanmuClock())
         if (haveDanmu()) {
             danmuView?.seekTo(pos)
-            if (playState == PlayerConstants.STATE_PAUSED) {
-                mainHandler.removeCallbacks(danmuRepauseRunnable)
-                mainHandler.postDelayed(danmuRepauseRunnable, DANMU_SEEK_REPAUSE_DELAY)
-            }
         }
     }
 
@@ -1186,6 +1178,28 @@ class MyVideoView @JvmOverloads constructor(
 
     fun getDanmuView(): DanmakuView? = danmuView
 
+    /**
+     * 挂载屏显层。
+     *
+     * 屏显属于画面信息：主流播放器的弹幕会覆盖它，因此必须插在弹幕层之前；
+     * 片名/分辨率/迷你暂停条仍留在控制层，弹幕不会遮挡。
+     */
+    fun setScreenDisplay(view: View?) {
+        if (screenDisplay === view) return
+        screenDisplay?.let { removeView(it) }
+        screenDisplay = view
+        if (view == null) return
+        (view.parent as? ViewGroup)?.removeView(view)
+        val anchor = danmuView?.let { indexOfChild(it) }?.takeIf { it >= 0 }
+            ?: mController?.let { indexOfChild(it) }?.takeIf { it >= 0 }
+            ?: childCount
+        addView(
+            view,
+            anchor,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP)
+        )
+    }
+
     private fun haveDanmu(): Boolean = danmuView?.isPrepared == true
 
     /** 弹幕时钟基准：主线程采样，弹幕线程据此推算位置（Media3 禁止跨线程访问内核） */
@@ -1220,21 +1234,16 @@ class MyVideoView @JvmOverloads constructor(
     private fun shouldAdvanceDanmuClock(): Boolean =
         isPlaying || (playState != PlayerConstants.STATE_PAUSED && progressStalledSamples < DANMU_STALL_TOLERANCE)
 
-    /** 弹幕时钟当前是否推进中（供弹幕自愈判断是否需要介入，避免暂停期误触发） */
+    /** 弹幕时钟当前是否推进中（供加载时判定画面是否在推进） */
     val isDanmuClockRunning: Boolean get() = danmuClockPlaying
-
-    /** 按指定位置重建弹幕时钟基准（需主线程），供弹幕自愈在重新同步渲染前调用 */
-    fun resyncDanmuClock(position: Long) {
-        if (Looper.myLooper() != Looper.getMainLooper()) return
-        danmuClockBaseMs = position
-        danmuClockBaseUptime = SystemClock.uptimeMillis()
-    }
 
     /** 刷新弹幕时钟基准（需主线程） */
     private fun refreshDanmuClock(position: Long? = null, playing: Boolean) {
         if (Looper.myLooper() != Looper.getMainLooper()) return
-        if (playState == PlayerConstants.STATE_IDLE ||
-            playState == PlayerConstants.STATE_PREPARING
+        // 显式传入位置说明是 seek/恢复，基准必须无条件更新：
+        // 若此处被状态判断拦下，弹幕时钟会停在旧位置，把时间轴反复拉回，游标被推到未来导致弹幕消失
+        if (position == null &&
+            (playState == PlayerConstants.STATE_IDLE || playState == PlayerConstants.STATE_PREPARING)
         ) {
             return
         }
@@ -1265,7 +1274,6 @@ class MyVideoView @JvmOverloads constructor(
 
     companion object {
         private const val PROGRESS_REFRESH_INTERVAL = 300L
-        private const val DANMU_SEEK_REPAUSE_DELAY = 80L
         private const val AUDIO_MODE_CHECK_DELAY_MS = 500L
 
         /** 连续未推进的进度采样次数（每次 300ms）：达到即认定画面停住，不再推进弹幕时钟 */
