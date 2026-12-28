@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.webkit.WebView
 import android.widget.Toast
 import java.io.File
 import com.tvbox.kotlin.core.common.AppConstants
@@ -49,6 +50,12 @@ class TvBoxApp : Application(), coil3.SingletonImageLoader.Factory {
         // :spider 独立进程只承载 jar 搜索，仅需 catvod 上下文；
         // 跳过偏好/投屏/EPG 初始化，避免 MMKV（单进程模式）被第二个进程打开
         if (isSpiderProcess()) {
+            // jar 爬虫会在本进程创建 WebView 抓取页面，而主进程播放嗅探同样持有 WebView；
+            // 两进程共用同一数据目录会被系统判定为非法并抛出 RuntimeException 直接杀死进程，
+            // 因此须在首个 WebView 实例创建前为子进程指定独立目录（API 28 起支持）
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                runCatching { WebView.setDataDirectorySuffix(SPIDER_WEBVIEW_DIR) }
+            }
             runCatching { com.github.catvod.Init.set(this) }
             return
         }
@@ -127,6 +134,9 @@ class TvBoxApp : Application(), coil3.SingletonImageLoader.Factory {
     /** 投屏控制广播 action */
     companion object {
         private const val TAG = "TvBoxApp"
+
+        /** 隔离进程 WebView 数据目录后缀，须与主进程默认目录区分 */
+        private const val SPIDER_WEBVIEW_DIR = "spider"
 
         const val CAST_ACTION_PAUSE = "com.tvbox.kotlin.cast.PAUSE"
         const val CAST_ACTION_RESUME = "com.tvbox.kotlin.cast.RESUME"

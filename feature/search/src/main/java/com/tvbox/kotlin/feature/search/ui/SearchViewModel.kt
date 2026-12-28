@@ -170,8 +170,8 @@ class SearchViewModel @Inject constructor(
      */
     private val isolatedClient = IsolatedSpiderClient(context)
 
-    /** 已确认会杀死隔离进程的源 key，持久化后跳过，避免每次搜索都触发一次崩溃 */
-    private val crashedSources: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    /** 崩溃源及确认时间（key -> 时间戳），熔断超过 [CRASHED_SOURCES_TTL_MS] 后自动恢复重试 */
+    private val crashedSources: MutableMap<String, Long> = ConcurrentHashMap()
 
     /** 本轮搜索的源快照与关键字，用于崩溃归因复测 */
     @Volatile
@@ -181,10 +181,36 @@ class SearchViewModel @Inject constructor(
     private var currentKeyword: String = ""
 
     init {
-        crashedSources.addAll(
-            appPreferences.getString(KEY_CRASHED_SOURCES, "")
-                .split(',')
-                .filter { it.isNotBlank() }
+        val now = System.currentTimeMillis()
+        appPreferences.getString(KEY_CRASHED_SOURCES, "")
+            .split(',')
+            .mapNotNull { parseCrashedEntry(it, now) }
+            .forEach { crashedSources[it.first] = it.second }
+    }
+
+    /** 解析崩溃源记录（key:时间戳），无时间戳或已过期的旧记录直接丢弃 */
+    private fun parseCrashedEntry(entry: String, now: Long): Pair<String, Long>? {
+        if (entry.isBlank()) return null
+        val key = entry.substringBefore(':').trim()
+        val time = entry.substringAfter(':', "").toLongOrNull() ?: return null
+        if (key.isEmpty() || now - time > CRASHED_SOURCES_TTL_MS) return null
+        return key to time
+    }
+
+    /** 该源是否仍处于崩溃熔断期；到期后清除记录并同步持久化，使源可自愈 */
+    private fun isCrashBlocked(key: String, now: Long): Boolean {
+        val time = crashedSources[key] ?: return false
+        if (now - time <= CRASHED_SOURCES_TTL_MS) return true
+        crashedSources.remove(key)
+        persistCrashedSources()
+        return false
+    }
+
+    /** 持久化崩溃源记录，格式为 key:时间戳 逗号分隔 */
+    private fun persistCrashedSources() {
+        appPreferences.putSync(
+            KEY_CRASHED_SOURCES,
+            crashedSources.entries.joinToString(",") { "${it.key}:${it.value}" }
         )
     }
 
@@ -265,9 +291,11 @@ class SearchViewModel @Inject constructor(
         val home = apiConfig.homeSourceBean
         sources.remove(home)
         sources.add(0, home)
+        val now = System.currentTimeMillis()
         val searchSources = sources.filter { bean ->
-            bean.isSearchable() && checkedSources[bean.key] == "1" &&
-                (bean.key == null || !crashedSources.contains(bean.key))
+            val key = bean.key
+            bean.isSearchable() && checkedSources[key] == "1" &&
+                (key == null || !isCrashBlocked(key, now))
         }
 
         if (searchSources.isEmpty()) {
@@ -534,7 +562,7 @@ class SearchViewModel @Inject constructor(
         if (crashProbeJob?.isActive == true) return
         val suspectSet = suspectKeys.toSet()
         val suspects = currentSearchSources.filter { bean ->
-            bean.key != null && suspectSet.contains(bean.key) && !crashedSources.contains(bean.key)
+            bean.key != null && suspectSet.contains(bean.key) && !crashedSources.containsKey(bean.key)
         }
         if (suspects.isEmpty()) return
         val keyword = currentKeyword
@@ -548,7 +576,7 @@ class SearchViewModel @Inject constructor(
             try {
                 for (bean in suspects) {
                     val key = bean.key ?: continue
-                    if (crashedSources.contains(key)) continue
+                    if (crashedSources.containsKey(key)) continue
                     val result = probeClient.search(
                         sourceKey = key,
                         api = bean.api ?: "",
@@ -561,8 +589,8 @@ class SearchViewModel @Inject constructor(
                     )
                     // 单请求复测仍导致进程死亡，即确认该源为崩溃源
                     if (result is IsolatedSpiderClient.Result.ProcessDied) {
-                        crashedSources.add(key)
-                        appPreferences.putSync(KEY_CRASHED_SOURCES, crashedSources.sorted().joinToString(","))
+                        crashedSources[key] = System.currentTimeMillis()
+                        persistCrashedSources()
                     }
                     // 给隔离进程重启留出间隔
                     kotlinx.coroutines.delay(500)
@@ -756,8 +784,11 @@ class SearchViewModel @Inject constructor(
         /** 隔离进程搜索超时：略小于主超时，保证超时/崩溃结果先于外层取消返回 */
         private const val ISOLATED_TIMEOUT_MS = SEARCH_TIMEOUT_MS - 1_000
 
-        /** 已确认导致隔离进程崩溃的源 key（逗号分隔，持久化到偏好） */
+        /** 崩溃源记录（key:时间戳，逗号分隔，持久化到偏好） */
         private const val KEY_CRASHED_SOURCES = "search_crashed_sources"
+
+        /** 崩溃熔断时长：到期后允许重试，避免引擎或订阅变化后源被永久跳过 */
+        private const val CRASHED_SOURCES_TTL_MS = 7L * 24 * 60 * 60 * 1000
 
         /** 崩溃归因复测：进程级作用域，避免用户离开搜索页导致复测被取消 */
         private val crashProbeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

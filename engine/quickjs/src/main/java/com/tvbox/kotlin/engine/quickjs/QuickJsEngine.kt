@@ -224,6 +224,7 @@ class QuickJsEngine {
                 ?: global.getJSObject("Spider")
                 ?: run {
                     Log.e(TAG, "JS 脚本未定义全局 Spider 对象: key=$key")
+                    runCatching { ctx.destroy() }
                     return null
                 }
             val handle = SpiderHandle(key, ctx, spiderObj, executor, isCat)
@@ -515,13 +516,18 @@ class QuickJsEngine {
     /** 站点 key 转安全 JS 全局标识符*/
     private fun jsKey(key: String): String = "J" + key.replace(Regex("[^A-Za-z0-9_]"), "_")
 
-    /** 修复 QuickJS 字节码头部魔数 */
+    /**
+     * 去掉字节码头部的 4 字节魔数，只保留紧随其后的版本号与函数体。
+     * 版本字节由编译方决定，不能改写成本引擎的版本：两者字节码格式不同，
+     * 强行改写版本号会让原生解析越界并触发 SIGSEGV 杀死进程，
+     * 版本不符时应让加载失败并返回空结果。
+     */
     private fun byteFF(bytes: ByteArray): ByteArray {
-        if (bytes.size <= 4) return bytes
-        val newBt = ByteArray(bytes.size - 4)
-        newBt[0] = 1
-        System.arraycopy(bytes, 5, newBt, 1, bytes.size - 5)
-        return newBt
+        if (bytes.size <= 5) return bytes
+        val body = ByteArray(bytes.size - 4)
+        body[0] = bytes[4]
+        System.arraycopy(bytes, 5, body, 1, bytes.size - 5)
+        return body
     }
 
     /**
