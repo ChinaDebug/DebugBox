@@ -1,7 +1,6 @@
 package com.tvbox.kotlin.core.design.component
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -84,7 +83,7 @@ fun PolarisActionButton(
                 color = contentColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = if (focused) Modifier.basicMarquee() else Modifier,
+                modifier = if (focused) Modifier.polarisMarquee() else Modifier,
             )
             if (trailingIcon != null) {
                 Spacer(Modifier.width(4.dp))

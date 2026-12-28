@@ -33,7 +33,6 @@ import com.tvbox.kotlin.core.ui.R as uiR
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisComposeDialog
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogCard
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
-import com.tvbox.kotlin.feature.setting.BuildConfig
 import kotlinx.coroutines.launch
 
 /**
@@ -96,8 +95,10 @@ class AboutDialog(context: Context) : PolarisComposeDialog(context) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(polarisVs(6)))
+                // 版本名含构建标识，只读一次系统记录
+                val version = remember { versionName() }
                 Text(
-                    text = BuildConfig.BUILD_TIME,
+                    text = version,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.align(Alignment.End),
@@ -105,4 +106,10 @@ class AboutDialog(context: Context) : PolarisComposeDialog(context) {
             }
         }
     }
+
+    /** 版本名由构建脚本写入构建标识（形如20261228-2003） */
+    @Suppress("DEPRECATION")
+    private fun versionName(): String = runCatching {
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName
+    }.getOrNull().orEmpty()
 }

@@ -16,7 +16,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -103,6 +102,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -123,6 +123,7 @@ import com.tvbox.kotlin.core.design.component.PolarisError
 import com.tvbox.kotlin.core.design.component.PolarisLoading
 import com.tvbox.kotlin.core.design.component.PolarisWallpaperBackdrop
 import com.tvbox.kotlin.core.design.component.polarisGlass
+import com.tvbox.kotlin.core.design.component.polarisMarquee
 import com.tvbox.kotlin.core.design.component.rememberPosterSurfaceColor
 import com.tvbox.kotlin.core.design.component.PosterCard
 import com.tvbox.kotlin.core.design.component.PosterGridItemPadding
@@ -1171,7 +1172,13 @@ private fun HomeTopBar(
                 Spacer(Modifier.width(12.dp))
             }
             if (showSearch) {
-                PolarisIconButton(PolarisIcons.Search, stringResource(uiR.string.hm_search), onSearch)
+                PolarisIconButton(
+                    PolarisIcons.Search,
+                    stringResource(uiR.string.hm_search),
+                    onSearch,
+                    // 竖屏触摸场景图标按钮适当放大，提升点击热区
+                    size = if (compact) 44.dp else 36.dp,
+                )
             }
         }
     }
@@ -1190,33 +1197,35 @@ private fun SourceCapsule(
     val shape = RoundedCornerShape(50)
     Row(
         modifier = Modifier
-            .widthIn(max = if (compact) 220.dp else 260.dp)
-            .heightIn(min = if (compact) 32.dp else 36.dp)
+            .widthIn(max = if (compact) 264.dp else 260.dp)
+            .heightIn(min = if (compact) 40.dp else 36.dp)
             // 胶囊底色跟随主题 surface + 玻璃高光，文字用 onSurface 保证各主题可读
             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.80f), shape)
             .polarisGlass(shape, alpha = 0.08f, borderAlpha = 0.28f)
             .polarisFocus(shape = shape, scale = 1.04f, onClick = onClick)
             .clip(shape)
-            .padding(horizontal = 14.dp, vertical = 6.dp),
+            .padding(
+                horizontal = if (compact) 16.dp else 14.dp,
+                vertical = if (compact) 8.dp else 6.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = name,
-            style = if (compact) MaterialTheme.typography.titleSmall
-            else MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             // 站名超长时无论是否聚焦都持续滚动，避免省略号丢失站点信息
             modifier = Modifier
                 .weight(1f, fill = false)
-                .basicMarquee(),
+                .polarisMarquee(),
         )
         Spacer(Modifier.width(6.dp))
         Icon(
             PolarisIcons.ArrowDown,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(if (compact) 18.dp else 16.dp),
         )
     }
 }
@@ -1646,7 +1655,7 @@ private fun PolarisIconButton(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
-    size: androidx.compose.ui.unit.Dp = 36.dp,
+    size: Dp = 36.dp,
 ) {
     val shape = CircleShape
     Box(

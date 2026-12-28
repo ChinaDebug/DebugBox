@@ -19,7 +19,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -99,6 +98,7 @@ import com.tvbox.kotlin.core.design.component.PolarisChip
 import com.tvbox.kotlin.core.design.component.PolarisPreviewMask
 import com.tvbox.kotlin.core.design.component.PolarisWallpaperBackdrop
 import com.tvbox.kotlin.core.design.component.polarisGlass
+import com.tvbox.kotlin.core.design.component.polarisMarquee
 import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.design.icon.PolarisIcons
 import com.tvbox.kotlin.core.design.scaffold.legacyStatusBarHeightPx
@@ -1196,7 +1196,7 @@ private fun EpgListColumn(
                         else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.clipToBounds().basicMarquee(),
+                        modifier = Modifier.clipToBounds().polarisMarquee(),
                     )
                 }
                 Column(
@@ -1506,7 +1506,7 @@ private fun ChannelInfoBar(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     // clipToBounds 裁剪 marquee 复制文本，避免长节目名溢出到右侧按钮之外
-                    modifier = Modifier.weight(1f).clipToBounds().basicMarquee(),
+                    modifier = Modifier.weight(1f).clipToBounds().polarisMarquee(),
                 )
                 if (!portrait) {
                     Spacer(Modifier.width(polarisVs(12)))
@@ -1525,23 +1525,22 @@ private fun ChannelInfoBar(
             ) {
                 val chipSize = if (portrait) 9.sp else 10.sp
                 InfoChip(state.channelNumber.toString(), chipSize, onVideo = !portrait)
+                // 竖屏频道名占满与分辨率之间的剩余宽度：短名贴合内容，长名跑马灯
                 InfoChip(
                     text = state.channelName,
                     fontSize = chipSize,
                     onVideo = !portrait,
                     marquee = true,
                     modifier = if (portrait) {
-                        // 竖屏窄屏下优先压缩频道名，避免把线路/节目按钮挤出屏幕；
-                        // 限制最大宽度并配合 marquee 滚动查看完整名称
-                        Modifier.widthIn(max = 150.dp).weight(1f, fill = false)
+                        Modifier.weight(1f, fill = false)
                     } else {
                         Modifier.widthIn(max = polarisVs(360))
                     },
                 )
                 InfoChip(state.videoSizeText, chipSize, onVideo = !portrait)
                 InfoChip(state.sourceText, chipSize, onVideo = !portrait)
-                Spacer(Modifier.weight(1f))
                 if (!portrait) {
+                    Spacer(Modifier.weight(1f))
                     Text(
                         text = state.weekText,
                         style = infoStyle(12.sp),
@@ -1563,7 +1562,7 @@ private fun ChannelInfoBar(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     // clipToBounds 裁剪 marquee 复制文本，避免长节目名溢出到右侧按钮之外
-                    modifier = Modifier.weight(1f).clipToBounds().basicMarquee(),
+                    modifier = Modifier.weight(1f).clipToBounds().polarisMarquee(),
                 )
                 if (!portrait) {
                     Spacer(Modifier.width(polarisVs(12)))
@@ -1637,7 +1636,7 @@ private fun InfoChip(
             )
             .padding(horizontal = 8.dp, vertical = 3.dp)
             // 内容超出限定宽度时滚动显示，确保完整频道名可查看
-            .then(if (marquee) Modifier.clipToBounds().basicMarquee() else Modifier),
+            .then(if (marquee) Modifier.clipToBounds().polarisMarquee() else Modifier),
     )
 }
 

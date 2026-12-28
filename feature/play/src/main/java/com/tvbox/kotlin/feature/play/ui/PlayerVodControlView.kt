@@ -32,7 +32,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
@@ -116,6 +115,7 @@ import com.tvbox.kotlin.core.common.AppConstants
 import com.tvbox.kotlin.core.common.bean.ParseBean
 import com.tvbox.kotlin.core.common.util.AppPreferences
 import com.tvbox.kotlin.core.common.util.SubtitleHelper
+import com.tvbox.kotlin.core.design.component.polarisMarquee
 import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.design.scaffold.legacyStatusBarHeightPx
 import com.tvbox.kotlin.core.design.theme.AppTextScale
@@ -1751,7 +1751,7 @@ class PlayerVodControlView @JvmOverloads constructor(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .weight(1f)
-                        .basicMarquee()
+                        .polarisMarquee()
                 )
             }
             val resolution = resolutionText
@@ -1768,7 +1768,7 @@ class PlayerVodControlView @JvmOverloads constructor(
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.basicMarquee()
+                        modifier = Modifier.polarisMarquee()
                     )
                 }
             }

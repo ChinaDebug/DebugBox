@@ -633,7 +633,6 @@
     <string name="toast_input_keyword">Please enter a search keyword</string>
     <string name="toast_no_searchable_site">No searchable site</string>
     <string name="subtitle_file">File</string>
-    <string name="subtitle_perm_msg">All-file access needed to select local subtitles. Go to settings to enable it?</string>
     <string name="subtitle_perm_denied_msg">Storage permission permanently denied. Please enable it manually in app settings, otherwise local subtitle selection is unavailable.</string>
     <string name="subtitle_dl_addr_failed">Failed to get subtitle download address, please retry</string>
     <string name="subtitle_no_dl_addr">No subtitle download address obtained</string>

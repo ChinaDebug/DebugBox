@@ -216,11 +216,16 @@ private fun HistoryGrid(
                 // 稳定 key：删除某项后焦点按 key 恢复到相邻卡片，避免按索引错位；
                 // 历史记录无自增主键，用站点+片 id+片名+海报组合保证唯一
                 items(list, key = { "${it.sourceKey}:${it.id}:${it.name}:${it.pic}" }) { item ->
+                    val note = item.note?.takeIf { it.isNotBlank() }
                     Box(Modifier.padding(horizontal = PosterGridItemPadding)) {
                         PosterCard(
                             title = item.name ?: "",
                             imageUrl = item.pic,
-                            subtitle = item.note,
+                            // 「看到」与集名是两个独立小标签，集名超长时聚焦滚动
+                            subtitle = note,
+                            subtitlePrefix = note?.let {
+                                stringResource(uiR.string.history_watched_prefix)
+                            },
                             cornerTag = sourceNameOf(item.sourceKey).ifBlank { null },
                             badge = when {
                                 deleteMode -> stringResource(R.string.history_delete)

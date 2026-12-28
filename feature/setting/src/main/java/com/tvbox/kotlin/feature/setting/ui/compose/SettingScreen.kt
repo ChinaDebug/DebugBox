@@ -360,7 +360,7 @@ fun SettingScreen(
                 .fillMaxSize()
                 .padding(horizontal = 26.dp, vertical = 12.dp)
                 // 悬浮底栏留出空间，避免设置项被底栏遮挡
-                .padding(bottom = if (compact) 76.dp else 0.dp),
+                .padding(bottom = if (compact) 88.dp else 0.dp),
         ) {
             PageHeader()
             Spacer(Modifier.height(10.dp))

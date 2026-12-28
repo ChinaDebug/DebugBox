@@ -13,6 +13,7 @@ import com.hjq.permissions.XXPermissions
 import com.hjq.permissions.permission.PermissionLists
 import com.hjq.permissions.permission.base.IPermission
 import com.tvbox.kotlin.core.common.util.DeviceUtils
+import com.tvbox.kotlin.core.common.util.StoragePermissionUtils
 import com.tvbox.kotlin.core.design.theme.PolarisTheme
 import com.tvbox.kotlin.core.design.window.ProvideWindowSize
 import com.tvbox.kotlin.core.ui.AppNavigator
@@ -38,6 +39,12 @@ class SplashActivity : AppCompatActivity() {
     private var permissionRetryCount = 0
     private var isRequestingPermission = false
 
+    /** 权限引导弹窗是否正在显示：避免 onCreate 与 onResume 各弹一次形成叠加 */
+    private var permissionDialogShowing = false
+
+    /** 用户点了「去设置」并已离开本页：返回后无论是否授权都不再重复弹窗 */
+    private var pendingSettingsReturn = false
+
     private val splashRunnable = Runnable { navigateToHome() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -57,12 +64,19 @@ class SplashActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (permissionRequested && !splashStarted && !isRequestingPermission) {
-            if (hasStoragePermission()) {
-                startSplashDelay()
-            } else {
-                requestStoragePermission()
-            }
+        if (splashStarted || isFinishing || isDestroyed) return
+        // 弹窗仍在显示说明 onCreate 已走完引导流程，重复请求只会叠加窗口
+        if (permissionDialogShowing) return
+        if (!permissionRequested) return
+
+        if (hasStoragePermission()) {
+            startSplashDelay()
+            return
+        }
+        // 从系统设置返回仍未授权：电视端部分固件没有该权限页，继续弹窗会让用户困在启动页
+        if (pendingSettingsReturn) {
+            pendingSettingsReturn = false
+            startSplashDelay()
         }
     }
 
@@ -89,9 +103,7 @@ class SplashActivity : AppCompatActivity() {
                 left = getString(uiR.string.perm_skip),
                 right = getString(uiR.string.perm_go_settings),
                 onLeft = { startSplashDelay() },
-                onRight = {
-                    XXPermissions.startPermissionActivity(this, storagePermissions())
-                },
+                onRight = { openPermissionSettings(storagePermissions()) },
             )
             return
         }
@@ -146,8 +158,27 @@ class SplashActivity : AppCompatActivity() {
             left = getString(uiR.string.perm_skip),
             right = getString(uiR.string.perm_go_settings),
             onLeft = { startSplashDelay() },
-            onRight = { XXPermissions.startPermissionActivity(this, denied) },
+            onRight = { openPermissionSettings(denied) },
         )
+    }
+
+    /**
+     * 跳转权限设置页。
+     * 部分电视固件没有「所有文件访问权限」页面，直接跳会静默失败并停在启动页，
+     * 因此先按全文件访问页 → 应用详情页回退，都打不开则放弃引导直接放行。
+     */
+    private fun openPermissionSettings(denied: List<IPermission>) {
+        pendingSettingsReturn = true
+        if (StoragePermissionUtils.openPermissionSettings(this)) return
+
+        // 系统设置页缺失时退回 XXPermissions 的处理；仍失败就当作跳过，避免卡在启动页
+        val opened = runCatching {
+            XXPermissions.startPermissionActivity(this, denied)
+        }.isSuccess
+        if (!opened) {
+            pendingSettingsReturn = false
+            startSplashDelay()
+        }
     }
 
     /** 权限引导弹窗：走 Compose 弹窗，尺寸与页面共用 1280/720 设计基准 */
@@ -158,17 +189,34 @@ class SplashActivity : AppCompatActivity() {
         onLeft: () -> Unit,
         onRight: () -> Unit,
     ) {
-        if (isFinishing || isDestroyed) return
-        TipDialog(
+        if (isFinishing || isDestroyed || permissionDialogShowing) return
+        permissionDialogShowing = true
+        val released = { permissionDialogShowing = false }
+        val dialog = TipDialog(
             this,
             tip,
             primaryText = right,
-            onPrimary = onRight,
+            onPrimary = {
+                released()
+                onRight()
+            },
             secondaryText = left,
-            onSecondary = onLeft,
+            onSecondary = {
+                released()
+                onLeft()
+            },
             // 返回键或触摸空白关闭时按“跳过”继续，避免启动页卡在权限弹窗
-            onDismiss = onLeft,
-        ).show()
+            onDismiss = {
+                released()
+                onLeft()
+            },
+        )
+        dialog.show()
+        // 窗口 token 已失效时 show 会被吞掉，此时必须放行，否则启动页会停在动画上
+        if (!dialog.isShowing) {
+            released()
+            startSplashDelay()
+        }
     }
 
     private fun startSplashDelay() {

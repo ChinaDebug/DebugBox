@@ -703,11 +703,21 @@ class MyVideoView @JvmOverloads constructor(
         }
 
         override fun onTracksChanged(tracks: Tracks) {
-            tenBitHdrTracks = isTenBitHdrTracks(tracks)
+            val hdr = isTenBitHdrTracks(tracks)
+            val wasHdr = tenBitHdrTracks
+            tenBitHdrTracks = hdr
+            // HLS 自适应码率从 HDR 变体切回 SDR 时恢复被摘掉的效果链，避免增强长期失效；
+            // 仅在确实存在视频轨时处理，防止轨道短暂为空导致的来回重建
+            val hasVideo = tracks.groups.any { it.type == C.TRACK_TYPE_VIDEO }
+            if (wasHdr && !hdr && effectsSuppressedByHdr && hasVideo) {
+                // 从 HDR 变体切回 SDR：按「放行」恢复效果链
+                applyHdrEffectPolicy(allow = true)
+                return
+            }
             // 10bit HDR 经 GL 处理时中间纹理为 16F，4K 下显存带宽翻倍，弱 GPU 直接掉帧；
             // 8bit HDR 带宽可接受，保留效果链；摘链后重建内核恢复解码器零拷贝直出。
             // 用户在画面页显式放行时保留效果链，GPU 负载由用户自行承担
-            if (videoEffects.isEmpty() || !tenBitHdrTracks || Anime4kSettings.hdrAllowed()) return
+            if (videoEffects.isEmpty() || !hdr || Anime4kSettings.hdrAllowed()) return
             videoEffects = emptyList()
             effectsSuppressedByHdr = true
             Anime4kStatus.onHdrSource()
@@ -851,45 +861,66 @@ class MyVideoView @JvmOverloads constructor(
     }
 
     /**
-     * 单轨 10bit 判定：位深明确 10bit 直接摘链；位深不可解析时按 HDR 传输函数兜底。
-     * 部分容器只给到 hvc1/hev1 不带 profile，或 MKV/HLS 缺失 colorInfo，
-     * 此时若靠"解析失败按 8bit"会漏掉 4K HDR10 片源。
+     * 单轨是否按 10bit HDR 处理：位深可解析时以位深为准，
+     * 不可解析时按 HDR 传输函数、静态元数据与杜比视界兜底。
      */
-    private fun isTenBitCodecFormat(format: Format): Boolean {
-        val transfer = format.colorInfo?.colorTransfer
-        val hdr = transfer == C.COLOR_TRANSFER_ST2084 || transfer == C.COLOR_TRANSFER_HLG
-        return when (parseTenBitDepth(format.codecs)) {
-            true -> true
-            null -> hdr
-            false -> false
+    private fun isTenBitCodecFormat(format: Format): Boolean =
+        parseTenBitDepth(format.codecs) ?: isHdrFormat(format)
+
+    /**
+     * HDR 识别：传输函数优先，其次静态元数据 + BT.2020 色域，最后杜比视界。
+     * 部分容器（MKV/TS/HLS）只给到 hdrStaticInfo 或 DV 轨完全没有 colorInfo，
+     * 只认 ST2084/HLG 会漏掉这类 4K HDR 片源。
+     */
+    private fun isHdrFormat(format: Format): Boolean {
+        if (isDolbyVisionFormat(format)) return true
+        val colorInfo = format.colorInfo ?: return false
+        if (colorInfo.colorTransfer == C.COLOR_TRANSFER_ST2084 ||
+            colorInfo.colorTransfer == C.COLOR_TRANSFER_HLG
+        ) {
+            return true
         }
+        return colorInfo.hdrStaticInfo != null && colorInfo.colorSpace == C.COLOR_SPACE_BT2020
     }
 
-    /** 解析编解码串位深：true=10bit，false=8bit，null=无法判断（缺失或无 profile 段） */
+    /** 杜比视界：以 MIME 判断；dvhe/dvh1 编码串已由位深解析直接判为 10bit */
+    private fun isDolbyVisionFormat(format: Format): Boolean {
+        val mime = format.sampleMimeType?.lowercase().orEmpty()
+        return mime.contains("dovi") || mime.contains("dolby-vision")
+    }
+
+    /** 解析编解码串位深：true=10bit，false=8bit，null=无法判断（缺失或不可确定） */
     private fun parseTenBitDepth(codecs: String?): Boolean? {
         if (codecs.isNullOrEmpty()) return null
+        val parts = codecs.split('.')
         return when {
+            // RFC 6381：第二段为 profile_space(可省字母) + profile_idc，直接取首字符会误判为 8bit
             codecs.startsWith("hvc1", true) || codecs.startsWith("hev1", true) -> {
-                val profile = codecs.split('.').getOrNull(1)?.firstOrNull()
-                if (profile == null) null else profile == '2' || profile == '6'
+                val profile = parts.getOrNull(1)
+                    ?.dropWhile { it.isLetter() }
+                    ?.takeWhile { it.isDigit() }
+                    ?.toIntOrNull()
+                when (profile) {
+                    2 -> true      // Main 10
+                    1, 3 -> false  // Main / Main Still Picture
+                    else -> null   // RExt 等位深不固定，交给 HDR 兜底
+                }
             }
+            codecs.startsWith("dvh1", true) || codecs.startsWith("dvhe", true) -> true
             codecs.startsWith("av01", true) ->
-                codecs.split('.').getOrNull(3)?.toIntOrNull()?.let { it >= 10 }
+                parts.getOrNull(3)?.toIntOrNull()?.let { it >= 10 }
+            // vp09.<profile>.<level>.<bitDepth>：位深在第四段，此前误取 level 恒判 10bit
             codecs.startsWith("vp09", true) ->
-                codecs.split('.').getOrNull(2)?.toIntOrNull()?.let { it >= 10 }
+                parts.getOrNull(3)?.toIntOrNull()?.let { it >= 10 }
             else -> null
         }
     }
 
     /**
-     * 应用「10bit HDR 画面增强」放行开关：摘链结果与当前偏好不一致时重建内核。
-     * 已创建的 GL 管线无法在运行中切换直出，反之亦然，只能重建。
+     * 应用「10bit HDR 画面增强」策略：摘链与恢复效果链都必须重建内核，
+     * 已创建的 GL 管线无法在运行中切换直出，反之亦然。
      */
-    fun syncHdrEffectSetting() {
-        if (!tenBitHdrTracks) return
-        val allow = Anime4kSettings.hdrAllowed()
-        // 已与偏好一致（未摘链且放行，或已摘链且未放行）时无需重建
-        if (allow == !effectsSuppressedByHdr) return
+    private fun applyHdrEffectPolicy(allow: Boolean) {
         if (allow) {
             effectsSuppressedByHdr = false
             Anime4kStatus.resetHdrSource()
@@ -900,6 +931,15 @@ class MyVideoView @JvmOverloads constructor(
             Anime4kStatus.onHdrSource()
         }
         post { rebuildPlayer() }
+    }
+
+    /** 用户切换「10bit HDR 画面增强」放行开关时，按偏好同步当前片源的效果链 */
+    fun syncHdrEffectSetting() {
+        if (!tenBitHdrTracks) return
+        val allow = Anime4kSettings.hdrAllowed()
+        // 已与偏好一致（未摘链且放行，或已摘链且未放行）时无需重建
+        if (allow == !effectsSuppressedByHdr) return
+        applyHdrEffectPolicy(allow)
     }
 
     fun pause() {

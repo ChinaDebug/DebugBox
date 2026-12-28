@@ -1,7 +1,7 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.util.Properties
 
-val buildTime = rootProject.extra["buildTime"] as String
+val projectBuildTime = rootProject.extra["buildTime"] as String
 
 plugins {
     alias(libs.plugins.kotlin.compose)
@@ -55,9 +55,10 @@ android {
         applicationId = "com.tvbox.kotlin.debug"
         targetSdk = 36
         versionCode = 1
-        versionName = buildTime
+        // 版本名即构建标识：取自源码最后修改时间，源码不变时保持不变，
+        // 因此 app 不会重编译、R8 不会全量重跑；About 页直接读系统记录的版本名
+        versionName = projectBuildTime
         minSdk = 24
-        buildConfigField("String", "BUILD_TIME", "\"$buildTime\"")
     }
 
     packaging {
@@ -95,7 +96,6 @@ android {
 
 
     buildFeatures {
-        dataBinding = true
         buildConfig = true
         compose = true
     }
@@ -111,9 +111,10 @@ android {
             var abi = variant.flavorName?.lowercase() ?: ""
             abi = abi.replace("generic", "")
             abi = abi.trim('-')
-            val fileName = "TVBox_CloudDebug-$buildTime-${abi}_beta.apk"
+            // 输出名带构建标识：标识取自源码时间，源码不变则名字不变，R8 输出路径稳定可命中缓存；
+            // AGP 打包时会清理变体输出目录里的旧 APK
             variant.outputs.forEach { output ->
-                output.outputFileName.set(fileName)
+                output.outputFileName.set("TVBox_CloudDebug-$projectBuildTime-${abi}_beta.apk")
             }
         }
     }

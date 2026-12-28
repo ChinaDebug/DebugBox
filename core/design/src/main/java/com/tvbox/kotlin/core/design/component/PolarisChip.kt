@@ -1,7 +1,6 @@
 package com.tvbox.kotlin.core.design.component
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -67,7 +66,7 @@ fun PolarisChip(
                 else MaterialTheme.typography.labelLarge,
                 color = contentColor,
                 maxLines = 1,
-                modifier = if (focused) Modifier.basicMarquee() else Modifier,
+                modifier = if (focused) Modifier.polarisMarquee() else Modifier,
             )
             if (trailingIcon != null) {
                 Spacer(Modifier.width(4.dp))

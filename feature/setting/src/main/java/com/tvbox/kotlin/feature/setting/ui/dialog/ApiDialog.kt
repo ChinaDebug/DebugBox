@@ -54,6 +54,7 @@ import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
 import com.tvbox.kotlin.core.ui.input.polarisTextFieldBorder
 import com.tvbox.kotlin.core.ui.input.rememberPolarisEditableText
 import com.tvbox.kotlin.core.ui.input.rememberPolarisTextFieldEditing
+import com.tvbox.kotlin.core.ui.util.PolarisStoragePermission
 import com.tvbox.kotlin.feature.setting.ui.SettingViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -350,24 +351,27 @@ class ApiDialog(
     /** 打开本地配置文件选择：选主存储文件转成本机 clan 地址，非主存储路径提示 */
     private fun pickLocalConfigFile(extensions: List<String>, onPicked: (clanUrl: String) -> Unit) {
         val storageRoot = Environment.getExternalStorageDirectory().absolutePath
-        LocalFilePickerDialog(context).apply {
-            mode = LocalFilePickerDialog.PickMode.FILE
-            this.extensions = extensions
-            onPathSelectedListener = object : LocalFilePickerDialog.OnPathSelectedListener {
-                override fun onPathSelected(path: String) {
-                    val clan = if (path.startsWith(storageRoot)) {
-                        "clan://localhost/" + path.removePrefix(storageRoot).trimStart('/')
-                    } else {
-                        null
+        // 未授权时选择器只能看到应用私有目录，先引导开启存储权限
+        PolarisStoragePermission.ensure(context) {
+            LocalFilePickerDialog(context).apply {
+                mode = LocalFilePickerDialog.PickMode.FILE
+                this.extensions = extensions
+                onPathSelectedListener = object : LocalFilePickerDialog.OnPathSelectedListener {
+                    override fun onPathSelected(path: String) {
+                        val clan = if (path.startsWith(storageRoot)) {
+                            "clan://localhost/" + path.removePrefix(storageRoot).trimStart('/')
+                        } else {
+                            null
+                        }
+                        if (clan == null) {
+                            toast(uiR.string.toast_local_config_unsupported)
+                            return
+                        }
+                        onPicked(clan)
                     }
-                    if (clan == null) {
-                        toast(uiR.string.toast_local_config_unsupported)
-                        return
-                    }
-                    onPicked(clan)
                 }
-            }
-        }.show()
+            }.show()
+        }
     }
 }
 

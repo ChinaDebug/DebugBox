@@ -614,7 +614,6 @@
     <string name="toast_input_keyword">请输入搜索关键字</string>
     <string name="toast_no_searchable_site">没有可搜索的站点</string>
     <string name="subtitle_file">文件</string>
-    <string name="subtitle_perm_msg">需要所有文件访问权限才能选择本地字幕。是否前往设置开启权限？</string>
     <string name="subtitle_perm_denied_msg">存储权限已被永久拒绝，请前往应用设置手动开启，否则无法选择本地字幕。</string>
     <string name="subtitle_dl_addr_failed">获取字幕下载地址失败，请重试</string>
     <string name="subtitle_no_dl_addr">未获取到字幕下载地址</string>

@@ -5,7 +5,6 @@ import android.view.ViewTreeObserver
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -100,6 +99,7 @@ import com.tvbox.kotlin.core.design.component.PolarisLoading
 import com.tvbox.kotlin.core.design.component.PolarisPreviewMask
 import com.tvbox.kotlin.core.design.component.PolarisWallpaperBackdrop
 import com.tvbox.kotlin.core.design.component.rememberPosterRegionLuminances
+import com.tvbox.kotlin.core.design.component.polarisMarquee
 import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.design.icon.PolarisIcons
 import com.tvbox.kotlin.core.design.scaffold.rememberStableStatusBarTopPx
@@ -361,7 +361,14 @@ private fun DetailBody(
     Column(
         modifier
             .fillMaxSize()
-            .padding(horizontal = if (windowSize == PolarisWindowSize.Compact) 16.dp else 24.dp)
+            // 与集数网格的列数计算共用同一组内边距常量，避免两处数值失配
+            .padding(
+                horizontal = if (windowSize == PolarisWindowSize.Compact) {
+                    COMPACT_SIDE_PADDING.dp
+                } else {
+                    LANDSCAPE_SIDE_PADDING.dp
+                }
+            )
     ) {
         if (windowSize == PolarisWindowSize.Compact) {
             // 竖屏背景已是整幅海报：海报卡片只隐藏绘制，仍按原尺寸占位，保证下方控件位置不变
@@ -727,7 +734,17 @@ private fun SeriesSection(
                 max = 4,
             )
         }
-        else -> 5
+        // 横屏同样按最长集名递减列数，长集名不再被省略号截断；保留 3 列下限避免极端长名把网格压成单列
+        else -> {
+            val available = screenWidth - LANDSCAPE_SIDE_PADDING * 2 - GRID_SIDE_PADDING * 2
+            adaptiveEpisodeSpan(
+                neededCellWidth = longestNameWidth + EPISODE_TEXT_PADDING,
+                availableWidth = available,
+                spacing = GRID_SPACING,
+                max = 5,
+                min = 3,
+            )
+        }
     }
     val groupCount = remember(series.size) { calculateGroupCount(series.size) }
     val groupTotal = if (series.isEmpty()) 0 else (series.size + groupCount - 1) / groupCount
@@ -924,7 +941,18 @@ private fun SeriesSection(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
                                 .padding(horizontal = 6.dp)
-                                .then(if (focused) Modifier.basicMarquee() else Modifier),
+                                .then(
+                                    if (focused) {
+                                        // 默认 30dp/s 滚动长集名耗时过久，适度提速并缩短起播与回卷等待
+                                        Modifier.polarisMarquee(
+                                            velocity = 48.dp,
+                                            initialDelayMillis = 500,
+                                            repeatDelayMillis = 800,
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                ),
                         )
                     }
                 }
@@ -939,6 +967,9 @@ private val INFO_LUMINANCE_REGIONS = listOf(0.28f to 0.345f, 0.35f to 0.48f)
 /** 竖屏内容区左右内边距 */
 private const val COMPACT_SIDE_PADDING = 16f
 
+/** 横屏内容区左右内边距 */
+private const val LANDSCAPE_SIDE_PADDING = 24f
+
 /** 集数网格内边距 */
 private const val GRID_SIDE_PADDING = 4f
 
@@ -949,20 +980,21 @@ private const val GRID_SPACING = 8f
 private const val EPISODE_TEXT_PADDING = 16f
 
 /**
- * 竖屏集数排列数：在 [max] 列范围内选能完整容纳最长集名的最大列数，
- * 单列仍放不下时退回 1 列，由聚焦跑马灯补全集名。
+ * 集数排列数：在 [max] 列范围内选能完整容纳最长集名的最大列数，
+ * 递减到 [min] 仍放不下时取 [min] 列，由聚焦跑马灯补全集名。
  */
 private fun adaptiveEpisodeSpan(
     neededCellWidth: Float,
     availableWidth: Float,
     spacing: Float,
     max: Int,
+    min: Int = 1,
 ): Int {
-    for (columns in max downTo 1) {
+    for (columns in max downTo min) {
         val cell = (availableWidth - spacing * (columns - 1)) / columns
         if (cell >= neededCellWidth) return columns
     }
-    return 1
+    return min
 }
 
 /** 与旧详情页一致的分组粒度：剧集越多每组分集数越大 */

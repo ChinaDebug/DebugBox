@@ -9,6 +9,7 @@ import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import com.tvbox.kotlin.core.ui.dialog.LocalFilePickerDialog
 import com.tvbox.kotlin.core.ui.dialog.SelectDialog
 import com.tvbox.kotlin.core.ui.R as uiR
+import com.tvbox.kotlin.core.ui.util.PolarisStoragePermission
 
 /**
  * 添加网盘：类型选择 → 本地目录 / WebDAV / Alist 配置弹窗。
@@ -25,19 +26,22 @@ internal fun showDriveAddDialog(activity: Activity, viewModel: DriveViewModel) {
     ) { type, _ ->
         when (type) {
             StorageDriveType.TYPE.LOCAL -> {
-                LocalFilePickerDialog(activity).apply {
-                    onPathSelectedListener = object : LocalFilePickerDialog.OnPathSelectedListener {
-                        override fun onPathSelected(path: String) {
-                            // 本地目录以路径作为网盘名称
-                            viewModel.addDrive(path, StorageDriveType.TYPE.LOCAL, path)
-                            PolarisToast.makeText(
-                                activity,
-                                activity.getString(uiR.string.toast_added_local_dir),
-                                Toast.LENGTH_SHORT
-                            ).show()
+                // 本地目录依赖存储权限，未授权时选择器只能看到应用私有目录
+                PolarisStoragePermission.ensure(activity) {
+                    LocalFilePickerDialog(activity).apply {
+                        onPathSelectedListener = object : LocalFilePickerDialog.OnPathSelectedListener {
+                            override fun onPathSelected(path: String) {
+                                // 本地目录以路径作为网盘名称
+                                viewModel.addDrive(path, StorageDriveType.TYPE.LOCAL, path)
+                                PolarisToast.makeText(
+                                    activity,
+                                    activity.getString(uiR.string.toast_added_local_dir),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
                         }
-                    }
-                }.show()
+                    }.show()
+                }
             }
 
             StorageDriveType.TYPE.WEBDAV -> WebdavDialog(activity)

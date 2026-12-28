@@ -20,6 +20,7 @@ import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogCard
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogSettingRow
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogTitle
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
+import com.tvbox.kotlin.core.ui.util.PolarisStoragePermission
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -117,16 +118,19 @@ class WallpaperDialog(
     }
 
     private fun pickLocal(close: () -> Unit) {
-        val dialog = LocalFilePickerDialog(context)
-        dialog.mode = LocalFilePickerDialog.PickMode.FILE
-        dialog.startPath = "/storage/emulated/0/Download"
-        dialog.extensions = listOf("jpg", "jpeg", "png", "webp", "gif")
-        dialog.onPathSelectedListener = object : LocalFilePickerDialog.OnPathSelectedListener {
-            override fun onPathSelected(path: String) {
-                applyLocalWallpaper(File(path), close)
+        // 未授权时本地目录读不到任何文件，先引导开启权限再打开选择器
+        PolarisStoragePermission.ensure(context) {
+            val dialog = LocalFilePickerDialog(context)
+            dialog.mode = LocalFilePickerDialog.PickMode.FILE
+            dialog.startPath = "/storage/emulated/0/Download"
+            dialog.extensions = listOf("jpg", "jpeg", "png", "webp", "gif")
+            dialog.onPathSelectedListener = object : LocalFilePickerDialog.OnPathSelectedListener {
+                override fun onPathSelected(path: String) {
+                    applyLocalWallpaper(File(path), close)
+                }
             }
+            dialog.show()
         }
-        dialog.show()
     }
 
     private fun resetWallpaper(close: () -> Unit) {

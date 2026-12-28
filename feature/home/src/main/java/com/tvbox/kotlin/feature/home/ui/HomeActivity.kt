@@ -2,9 +2,11 @@ package com.tvbox.kotlin.feature.home.ui
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.TypedValue
 import android.view.WindowManager
 import android.widget.Toast
@@ -40,6 +42,7 @@ import com.tvbox.kotlin.core.server.PlayService
 import com.tvbox.kotlin.core.spider.ApiConfig
 import com.tvbox.kotlin.core.ui.AppNavigator
 import com.tvbox.kotlin.core.ui.R as uiR
+import com.tvbox.kotlin.core.ui.util.PolarisStoragePermission
 import com.tvbox.kotlin.feature.home.ui.compose.HomeCategoryViewModel
 import com.tvbox.kotlin.feature.home.ui.compose.HomeRecommendViewModel
 import com.tvbox.kotlin.feature.home.ui.compose.HomeScreen
@@ -81,6 +84,12 @@ class HomeActivity : AppCompatActivity() {
 
     /** 启动更新检测是否已触发，避免首页配置多次刷新时重复检测 */
     private var startupCheckTriggered = false
+
+    /** 上次记录的存储权限状态，用于从系统设置授权返回后恢复本地配置加载 */
+    private var lastStorageGranted = true
+
+    /** 存储权限提示节流时间戳 */
+    private var storagePermTipTime = 0L
 
     override fun attachBaseContext(newBase: Context) {
         val lang = try {
@@ -153,6 +162,8 @@ class HomeActivity : AppCompatActivity() {
         // 主界面常驻本地服务（推送/投屏/代理），引用计数由 ControlManager 维护
         controlManager.startServer()
         observeEvents()
+        lastStorageGranted = PolarisStoragePermission.isGranted(this)
+        requestNotificationPermissionOnce()
     }
 
     override fun onResume() {
@@ -176,6 +187,10 @@ class HomeActivity : AppCompatActivity() {
         if (appPreferences.getBoolean(AppConstants.RELOAD_PENDING, false)) {
             handleSubmitAll()
         }
+        // 从系统设置授权返回：此前读不到的本地 clan 配置需要重新加载
+        val storageGranted = PolarisStoragePermission.isGranted(this)
+        if (!lastStorageGranted && storageGranted) homeViewModel.refreshHomeContent()
+        lastStorageGranted = storageGranted
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -311,6 +326,7 @@ class HomeActivity : AppCompatActivity() {
                             pyLoader.TYPE_PY_LOADER_READY -> homeViewModel.refreshHomeContent()
                             pyLoader.TYPE_PY_LOADER_ERROR ->
                                 PolarisToast.makeText(this@HomeActivity, "Python 引擎初始化失败", Toast.LENGTH_SHORT).show()
+                            ApiConfig.STORAGE_PERMISSION_DENIED -> showStoragePermissionTip()
                         }
                         is RefreshEvent -> when (event.type) {
                             RefreshEvent.TYPE_SETTING -> {
@@ -327,6 +343,41 @@ class HomeActivity : AppCompatActivity() {
                     }
                 }
             }
+        }
+    }
+
+    /** 本地 clan 路径因缺少存储权限不可读时引导一次，批量读取会连续触发故做节流 */
+    private fun showStoragePermissionTip() {
+        // 用开机计时，避免用户改系统时间导致节流失效
+        val now = SystemClock.elapsedRealtime()
+        if (now - storagePermTipTime < STORAGE_PERM_TIP_INTERVAL_MS) return
+        storagePermTipTime = now
+        PolarisStoragePermission.prompt(this)
+    }
+
+    /** Android 13+ 首次进入首页申请通知权限，拒绝不影响任何功能 */
+    private fun requestNotificationPermissionOnce() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        if (appPreferences.getBoolean(AppConstants.NOTIFICATION_PERMISSION_ASKED, false)) return
+        runCatching {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFICATION)
+        }
+    }
+
+    /** 拿到结果后再记录，避免固件吞掉弹窗却标记为已申请，导致之后不再提示 */
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_NOTIFICATION) {
+            appPreferences.putSync(AppConstants.NOTIFICATION_PERMISSION_ASKED, true)
         }
     }
 
@@ -381,6 +432,9 @@ class HomeActivity : AppCompatActivity() {
     companion object {
         private const val EXTRA_USE_CACHE = "useCache"
         private const val EXIT_INTERVAL = 2_000L
+        /** 存储权限提示节流：本地配置批量读取会连续触发同一事件 */
+        private const val STORAGE_PERM_TIP_INTERVAL_MS = 10_000L
+        private const val REQ_NOTIFICATION = 0x51
         // 与 PolarisThemeStore 的存储键保持一致：1=浅色 2=深色 其他=跟随系统
         private const val KEY_THEME_MODE = "polaris_theme_mode"
         private const val MODE_LIGHT = 1

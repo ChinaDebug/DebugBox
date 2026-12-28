@@ -43,6 +43,9 @@ object AppConstants {
     /** web 订阅设置"提交全部并重载"待应用标记：首页不在前台时事件会丢，onResume 据此兜底重载 */
     const val RELOAD_PENDING = "reload_pending"
 
+    /** 通知权限是否已主动申请过，避免每次启动重复弹出系统框 */
+    const val NOTIFICATION_PERMISSION_ASKED = "notification_permission_asked"
+
     const val HOME_API = "home_api"
     const val HOME_REC = "home_rec"
 

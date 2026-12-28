@@ -37,6 +37,7 @@ import com.tvbox.kotlin.core.ui.ImageLoaderFactory
 import com.tvbox.kotlin.core.ui.dialog.DanmuSettingDialog
 import com.tvbox.kotlin.core.ui.dialog.SelectDialog
 import com.tvbox.kotlin.core.ui.R as uiR
+import com.tvbox.kotlin.core.ui.util.PolarisStoragePermission
 import com.tvbox.kotlin.feature.setting.ui.compose.SettingActions
 import com.tvbox.kotlin.feature.setting.ui.compose.SettingScreen
 import com.tvbox.kotlin.feature.setting.ui.dialog.AboutDialog
@@ -137,7 +138,12 @@ class SettingActivity : AppCompatActivity() {
             openWallpaper = { WallpaperDialog(this, apiConfig, okHttpHelper).show() },
             openCast = ::showCastDialog,
             pickDns = ::showDnsDialog,
-            openBackup = { BackupDialog(this, appDataManager, preferences).show() },
+            openBackup = {
+                // 备份目录位于外部存储，未授权时列表为空且备份会失败
+                PolarisStoragePermission.ensure(this) {
+                    BackupDialog(this, appDataManager, preferences).show()
+                }
+            },
             openCleanCache = { onDone ->
                 lifecycleScope.launch {
                     withContext(Dispatchers.IO) {

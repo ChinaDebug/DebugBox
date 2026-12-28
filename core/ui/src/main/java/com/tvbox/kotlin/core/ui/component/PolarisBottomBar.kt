@@ -58,12 +58,12 @@ fun PolarisBottomBar(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        val barShape = RoundedCornerShape(29.dp)
+        val barShape = RoundedCornerShape(33.dp)
         Row(
             modifier = Modifier
-                .widthIn(max = 520.dp)
+                .widthIn(max = 560.dp)
                 // 宽度随按钮内容自适应，让整条导航收成一个悬浮胶囊而不是铺满屏幕
-                .height(58.dp)
+                .height(66.dp)
                 .clip(barShape)
                 // 悬浮在内容之上时需要稳定的胶囊底，否则亮色海报下玻璃几乎不可见
                 .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.78f), barShape)
@@ -139,7 +139,7 @@ private fun BottomNavItem(
     Box {
         Box(
             modifier = Modifier
-                .size(width = 48.dp, height = 42.dp)
+                .size(width = 56.dp, height = 48.dp)
                 .background(
                     if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent,
                     shape,
@@ -155,7 +155,7 @@ private fun BottomNavItem(
                 tint = if (selected) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
-                    .size(21.dp)
+                    .size(24.dp)
                     .graphicsLayer { rotationZ = iconRotation },
             )
         }

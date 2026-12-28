@@ -2,26 +2,26 @@ package com.tvbox.kotlin.feature.play.ui
 
 import android.graphics.Typeface
 import android.os.Build
-import android.os.Environment
 import android.view.View
 import android.widget.Toast
-import com.tvbox.kotlin.core.ui.toast.PolarisToast
+import com.hjq.permissions.OnPermissionCallback
+import com.hjq.permissions.XXPermissions
+import com.hjq.permissions.permission.PermissionLists
+import com.hjq.permissions.permission.base.IPermission
 import com.tvbox.kotlin.core.common.util.StoragePermissionUtils
 import com.tvbox.kotlin.core.common.util.SubtitleHelper
 import com.tvbox.kotlin.core.player.TrackInfo
 import com.tvbox.kotlin.core.player.TrackInfoBean
 import com.tvbox.kotlin.core.player.subtitle.SubtitleEngine
 import com.tvbox.kotlin.core.ui.R as uiR
-import com.tvbox.kotlin.core.ui.dialog.SelectDialog
 import com.tvbox.kotlin.core.ui.dialog.LocalFilePickerDialog
+import com.tvbox.kotlin.core.ui.dialog.SelectDialog
 import com.tvbox.kotlin.core.ui.dialog.TipDialog
+import com.tvbox.kotlin.core.ui.toast.PolarisToast
+import com.tvbox.kotlin.core.ui.util.PolarisStoragePermission
 import com.tvbox.kotlin.feature.play.ui.subtitle.SearchSubtitleDialog
 import com.tvbox.kotlin.feature.play.ui.subtitle.SubtitleBean
 import com.tvbox.kotlin.feature.play.ui.subtitle.SubtitleRepository
-import com.hjq.permissions.OnPermissionCallback
-import com.hjq.permissions.XXPermissions
-import com.hjq.permissions.permission.PermissionLists
-import com.hjq.permissions.permission.base.IPermission
 
 /**
  * 字幕管理控制器，屏蔽 PlayFragment/PlayActivity 的宿主差异。
@@ -247,21 +247,7 @@ class SubtitleController(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
             activity.applicationInfo.targetSdkVersion >= Build.VERSION_CODES.R
         ) {
-            if (Environment.isExternalStorageManager()) {
-                openLocalFileChooser()
-            } else {
-                TipDialog(
-                    host.context,
-                    host.context.getString(uiR.string.subtitle_perm_msg),
-                    primaryText = host.context.getString(uiR.string.perm_go_settings),
-                    onPrimary = {
-                        XXPermissions.startPermissionActivity(
-                            activity,
-                            XXPermissions.getDeniedPermissions(activity, storagePermissionList())
-                        )
-                    },
-                ).show()
-            }
+            PolarisStoragePermission.ensure(activity) { openLocalFileChooser() }
             return
         }
         // Android 10 及以下使用传统存储权限
@@ -287,9 +273,7 @@ class SubtitleController(
                                 host.context,
                                 host.context.getString(uiR.string.subtitle_perm_denied_msg),
                                 primaryText = host.context.getString(uiR.string.perm_go_settings),
-                                onPrimary = {
-                                    XXPermissions.startPermissionActivity(activity, denied)
-                                },
+                                onPrimary = { openStoragePermissionSettings(denied) },
                             ).show()
                         } else {
                             PolarisToast.makeText(
@@ -309,17 +293,24 @@ class SubtitleController(
         return StoragePermissionUtils.hasManageExternalStorage(activity)
     }
 
-    /** 存储权限列表：Android 11+ 为所有文件访问权限，低版本为写权限 */
-    private fun storagePermissionList(): List<IPermission> {
-        val activity = host.activity ?: return emptyList()
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-            activity.applicationInfo.targetSdkVersion >= Build.VERSION_CODES.R
-        ) {
-            listOf(PermissionLists.getManageExternalStoragePermission())
-        } else {
-            listOf(PermissionLists.getWriteExternalStoragePermission())
-        }
+    /** 跳转权限设置页：电视端缺少全文件访问页时回退到应用详情页，全部失败才提示手动开启 */
+    private fun openStoragePermissionSettings(denied: List<IPermission>) {
+        val activity = host.activity ?: return
+        if (StoragePermissionUtils.openPermissionSettings(activity)) return
+        val opened = runCatching {
+            XXPermissions.startPermissionActivity(activity, denied)
+        }.isSuccess
+        if (opened) return
+        PolarisToast.makeText(
+            host.context,
+            host.context.getString(uiR.string.set_permission_fail2),
+            Toast.LENGTH_LONG
+        ).show()
     }
+
+    /** 存储权限列表：仅 Android 10 及以下走系统权限框，故固定为写权限 */
+    private fun storagePermissionList(): List<IPermission> =
+        listOf(PermissionLists.getWriteExternalStoragePermission())
 
     /** 显示自定义本地文件选择器（字幕文件模式） */
     private fun openLocalFileChooser() {

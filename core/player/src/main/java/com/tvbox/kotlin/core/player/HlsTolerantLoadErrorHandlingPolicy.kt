@@ -9,7 +9,7 @@ import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
  * 兜底净化无法覆盖的偶发坏分片；重试窗口有限，不长时间阻塞播放。
  *
  * 保留父类的码率降级能力：网盘限速导致高码率变体持续超时时，降级到低码率继续播放，
- * 避免固定 4K 变体反复缓冲卡死（原版播放器即为此默认行为）。
+ * 避免固定 4K 变体反复缓冲卡死，因此不覆盖变体选择逻辑。
  */
 class HlsTolerantLoadErrorHandlingPolicy(
     private val maxRetries: Int = 5,

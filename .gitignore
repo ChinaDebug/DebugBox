@@ -2,6 +2,7 @@
 Thumbs.db
 .DS_Store
 *.hprof
+hs_err_pid*.log
 
 # 构建产物与缓存
 build/

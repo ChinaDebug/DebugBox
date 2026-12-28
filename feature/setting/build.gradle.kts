@@ -1,7 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
-val buildTime = rootProject.extra["buildTime"] as String
-
 plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.android.library)
@@ -14,7 +12,6 @@ android {
     compileSdk = 37
     defaultConfig {
         minSdk = 24
-        buildConfigField("String", "BUILD_TIME", "\"$buildTime\"")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21

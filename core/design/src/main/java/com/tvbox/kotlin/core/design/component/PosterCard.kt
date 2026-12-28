@@ -2,14 +2,14 @@ package com.tvbox.kotlin.core.design.component
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -56,14 +56,15 @@ val PosterGridContentPadding: PaddingValues = PaddingValues(top = 16.dp, bottom 
  * @param aspectRatio 214:280 竖版海报比例
  * @param badge 右上角角标（更新/删除），使用红色底突出提示
  * @param cornerTag 左上角来源标签（站点名），为空时不显示
+ * @param subtitlePrefix 副标题前置标签（如历史的「看到」），仅在 [subtitle] 非空时显示
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PosterCard(
     title: String,
     imageUrl: String?,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    subtitlePrefix: String? = null,
     badge: String? = null,
     cornerTag: String? = null,
     aspectRatio: Float = 214f / 280f,
@@ -157,18 +158,41 @@ fun PosterCard(
             // 备注/评分在片名上方左侧，片名条在底部通栏居中
             Column(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                 if (!subtitle.isNullOrBlank()) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = titleTextColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            // 距卡片左侧留一点缝隙，四角保持圆角
-                            .padding(start = 2.dp)
-                            .background(titleBarColor, RoundedCornerShape(5.dp))
-                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                    // 副标题字号比标准 labelSmall 再缩一档，避免压住封面主体
+                    val subtitleTextStyle = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = MaterialTheme.typography.labelSmall.fontSize * 0.88f,
                     )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        // 左右都内缩，避免标签条贴到海报圆角边缘之外
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    ) {
+                        if (!subtitlePrefix.isNullOrBlank()) {
+                            Text(
+                                text = subtitlePrefix,
+                                style = subtitleTextStyle,
+                                color = titleTextColor,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .background(titleBarColor, RoundedCornerShape(5.dp))
+                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                            )
+                        }
+                        Text(
+                            text = subtitle,
+                            style = subtitleTextStyle,
+                            color = titleTextColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .background(titleBarColor, RoundedCornerShape(5.dp))
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                                // 聚焦时超长集名滚动展示
+                                .then(if (focused) Modifier.polarisMarquee() else Modifier),
+                        )
+                    }
                     // 评分与片名之间保留明显但不大的间距
                     Spacer(Modifier.height(2.dp))
                 }
@@ -185,7 +209,7 @@ fun PosterCard(
                         .fillMaxWidth()
                         .background(titleBarColor)
                         .padding(horizontal = 5.dp, vertical = 3.dp)
-                        .then(if (focused) Modifier.basicMarquee() else Modifier),
+                        .then(if (focused) Modifier.polarisMarquee() else Modifier),
                 )
             }
         }
