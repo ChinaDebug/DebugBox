@@ -551,7 +551,11 @@ class PlayFragment : Fragment() {
             playerCfgJson = playerCfg
         )
         // 绑定片头片尾记忆键，恢复该影片上次设置的跳过时间
-        mController.setSkipTimeKey(viewModel.skipTimeKey())
+        mController.setSkipTimeKey(
+            viewModel.skipTimeKey(),
+            viewModel.sourceSkipStartSec(),
+            viewModel.sourceSkipEndSec(),
+        )
 
         if (info != null) {
             val episodeUrl = viewModel.currentEpisode.value?.url
@@ -580,7 +584,11 @@ class PlayFragment : Fragment() {
             playerCfgJson = info.playerCfg
         )
         // 排序等场景重新绑定，跳过时间按影片保持
-        mController.setSkipTimeKey(viewModel.skipTimeKey())
+        mController.setSkipTimeKey(
+            viewModel.skipTimeKey(),
+            viewModel.sourceSkipStartSec(),
+            viewModel.sourceSkipEndSec(),
+        )
     }
 
     /** 返回键处理，先关闭控制器再退出 */
@@ -651,9 +659,10 @@ class PlayFragment : Fragment() {
             EventHub.events.collect { event ->
                 if (event is TypedEvent && event.type == ControlManager.TYPE_DANMU_REFRESH) {
                     val url = event.payload as? String ?: return@collect
-                    if (url.isEmpty() || url == viewModel.getDanmu()) return@collect
+                    if (url.isEmpty()) return@collect
                     viewModel.setDanmu(url)
-                    danmuController.checkDanmu()
+                    // 弹幕地址可能与首次解析相同（内容后到），必须强制重取
+                    danmuController.onSourceDanmuReady()
                 }
             }
         }

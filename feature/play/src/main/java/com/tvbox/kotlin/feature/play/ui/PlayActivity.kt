@@ -414,8 +414,12 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
             vodInfo,
             playerCfg
         )
-        // 绑定片头片尾记忆键，恢复该影片上次设置的跳过时间
-        mController.setSkipTimeKey(viewModel.skipTimeKey())
+        // 绑定片头片尾记忆键，恢复该影片上次设置的跳过时间；未设置时使用源配置默认值
+        mController.setSkipTimeKey(
+            viewModel.skipTimeKey(),
+            viewModel.sourceSkipStartSec(),
+            viewModel.sourceSkipEndSec(),
+        )
         if (danmu != null) {
             viewModel.setDanmu(danmu)
             danmuController.checkDanmu()
@@ -575,9 +579,10 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
             EventHub.events.collect { event ->
                 if (event is TypedEvent && event.type == ControlManager.TYPE_DANMU_REFRESH) {
                     val url = event.payload as? String ?: return@collect
-                    if (url.isEmpty() || url == viewModel.getDanmu()) return@collect
+                    if (url.isEmpty()) return@collect
                     viewModel.setDanmu(url)
-                    danmuController.checkDanmu()
+                    // 弹幕地址可能与首次解析相同（内容后到），必须强制重取
+                    danmuController.onSourceDanmuReady()
                 }
             }
         }

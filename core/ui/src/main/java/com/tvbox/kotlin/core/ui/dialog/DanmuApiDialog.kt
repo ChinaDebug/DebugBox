@@ -29,8 +29,8 @@ import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogTextField
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
 
 /**
- * 弹幕接口设置对话框（Compose 版）：编辑兼容接口根地址。
- * 默认使用内置在线弹幕库地址；保存后在线搜索与弹幕拉取立即使用新地址。
+ * 弹幕接口设置对话框（Compose 版）：编辑兼容接口根地址与可选鉴权信息。
+ * 默认使用内置在线弹幕库地址；官方弹弹play 接口需填写 AppId/AppSecret 才能通过签名校验。
  * 尺寸为 vs_600 宽。
  */
 class DanmuApiDialog(
@@ -46,6 +46,14 @@ class DanmuApiDialog(
             .ifEmpty { AppConstants.DEFAULT_DANMU_API }
             .takeIf { it.trimEnd('/') != AppConstants.DEFAULT_DANMU_API }
             .orEmpty()
+    )
+
+    private val appIdState = mutableStateOf(
+        AppPreferencesHolder.getString(AppConstants.DANMU_API_APP_ID, "").trim()
+    )
+
+    private val secretState = mutableStateOf(
+        AppPreferencesHolder.getString(AppConstants.DANMU_API_APP_SECRET, "").trim()
     )
 
     init {
@@ -68,6 +76,18 @@ class DanmuApiDialog(
                     hint = stringResource(uiR.string.danmu_api_hint),
                     focusRequester = focusRequester,
                 )
+                Spacer(Modifier.height(polarisVs(10)))
+                PolarisDialogTextField(
+                    value = appIdState.value,
+                    onValueChange = { appIdState.value = it },
+                    hint = stringResource(uiR.string.danmu_api_appid_hint),
+                )
+                Spacer(Modifier.height(polarisVs(10)))
+                PolarisDialogTextField(
+                    value = secretState.value,
+                    onValueChange = { secretState.value = it },
+                    hint = stringResource(uiR.string.danmu_api_secret_hint),
+                )
                 Spacer(Modifier.height(polarisVs(20)))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -86,6 +106,10 @@ class DanmuApiDialog(
                         val value = inputState.value.trim()
                             .ifEmpty { AppConstants.DEFAULT_DANMU_API }
                         AppPreferencesHolder.putSync(AppConstants.DANMU_API, value)
+                        AppPreferencesHolder.putSync(AppConstants.DANMU_API_APP_ID, appIdState.value.trim())
+                        AppPreferencesHolder.putSync(
+                            AppConstants.DANMU_API_APP_SECRET, secretState.value.trim()
+                        )
                         PolarisToast.makeText(
                             context,
                             context.getString(uiR.string.danmu_api_saved),

@@ -103,6 +103,10 @@ object AppConstants {
     const val DANMU_FANCY = "danmu_fancy"
     const val DANMU_API = "danmu_api"
 
+    /** 弹幕接口 AppId/AppSecret：弹弹play 官方接口需要签名鉴权，留空按无鉴权服务处理 */
+    const val DANMU_API_APP_ID = "danmu_api_app_id"
+    const val DANMU_API_APP_SECRET = "danmu_api_app_secret"
+
     /** 内置在线弹幕接口默认地址（弹弹play 兼容 API，可在弹幕设置中修改） */
     const val DEFAULT_DANMU_API = "https://dm.guocj.cn/87654321"
 

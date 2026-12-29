@@ -1,5 +1,7 @@
 package com.tvbox.kotlin.feature.play.ui
 
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.View
 import android.widget.Toast
@@ -69,6 +71,19 @@ class DanmuController(private val host: PlayHost) {
     private var lastNoDanmuKey: Pair<String, String>? = null
     private var lastNoDanmuTipAt = 0L
 
+    /** 弹幕为空时延迟判定“无弹幕”：等待爬虫异步回传的弹幕到达，到达则取消 */
+    private var pendingNoDanmuTip: Runnable? = null
+
+    /**
+     * 有弹幕地址但内容为空（404/空响应/解析为空）时的重试次数。
+     * 源 jar 的弹幕服务往往要首次请求后才异步检索、并经 /action?do=refresh 回传，
+     * 首次拉取拿不到内容属正常中间态，立即提示"源没有弹幕"会与源端
+     * "弹幕已经加载完成"的提示同时出现，必须延迟重试后再判定。
+     */
+    private var contentRetryCount = 0
+
+    private val uiHandler = Handler(Looper.getMainLooper())
+
     /**
      * 强制取消当前弹幕加载（换集/退出界面时调用）：
      * 立即取消加载任务、隐藏弹幕视图并重置加载状态。
@@ -81,11 +96,13 @@ class DanmuController(private val host: PlayHost) {
     fun cancelLoad(resetNoDanmuTip: Boolean = true) {
         danmuLoadJob?.cancel()
         danmuLoadJob = null
+        cancelPendingNoDanmuTip()
         danmuLoaded = false
         currentDanmuSource = ""
         sourceDanmuBackup = null
         pendingReload = false
         settingsDirtyWhileHidden = false
+        contentRetryCount = 0
         danmuLoadGeneration++
         if (resetNoDanmuTip) lastNoDanmuKey = null
         host.danmakuView?.let { view ->
@@ -101,6 +118,7 @@ class DanmuController(private val host: PlayHost) {
     fun checkDanmu() {
         val view = host.danmakuView ?: return
         val source = host.viewModel.getDanmu()
+        if (source.isNotEmpty()) cancelPendingNoDanmuTip()
         if (source == currentDanmuSource) {
             // 同源且已渲染：保持现状
             if (danmuLoaded) return
@@ -115,6 +133,7 @@ class DanmuController(private val host: PlayHost) {
         // 新弹幕源：完整重置旧加载与渲染后等待播放回调加载
         currentDanmuSource = source
         danmuLoaded = false
+        contentRetryCount = 0
         // 换集/换源后在线覆盖失效，旧备份作废，恢复源弹幕入口随之隐藏
         sourceDanmuBackup = null
         view.hide()
@@ -141,9 +160,9 @@ class DanmuController(private val host: PlayHost) {
         if (!AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false)) return
         if (danmuLoaded || host.danmakuView == null) return
         if (host.viewModel.getDanmu().isBlank()) {
-            // 订阅源没有弹幕字段：开关打开后必须给出明确反馈，
-            // 否则用户只会看到"弹幕开了但什么都没发生"
-            notifyNoDanmu(force = showToast)
+            // 弹幕可能由爬虫异步生成后经 /action?do=refresh 回传，播放刚开始时字段必然为空；
+            // 统一延迟判定，期间到达则取消，避免误报“订阅源没有弹幕”
+            deferNoDanmuTip(showToast)
             return
         }
         danmuLoaded = true
@@ -238,26 +257,31 @@ class DanmuController(private val host: PlayHost) {
                         view.hide()
                         view.visibility = View.GONE
                         danmuLoaded = false
-                        // 弹幕拉取失败的解决方式同样是去在线搜索，不再单独提示"加载失败"
-                        notifyNoDanmu(force = notifyFailure)
+                        // 弹幕拉取失败的解决方式同样是去在线搜索，不再单独提示"加载失败"；
+                        // 失败多为源端弹幕服务尚未就绪，先延迟重试再判定
+                        retryOrNotifyNoDanmu(notifyFailure)
                     }
                     is DanmuLoader.DanmuLoadResult.NoContent -> {
-                        // 订阅源有弹幕字段但拿不到内容（地址失效/无此集）：与"源无弹幕"同样
-                        // 引导在线搜索，否则用户只会看到"加载失败"却无从处理
+                        // 订阅源有弹幕字段但暂时拿不到内容（服务刚启动/地址尚未生成）：
+                        // 先延迟重试，避免与源端"弹幕已加载完成"的提示同时误报
                         view.hide()
                         view.visibility = View.GONE
                         danmuLoaded = false
-                        notifyNoDanmu(force = notifyFailure)
+                        retryOrNotifyNoDanmu(notifyFailure)
                     }
                     is DanmuLoader.DanmuLoadResult.Success -> {
                         // 源里有弹幕字段但解析结果为空（空 XML/无法识别的格式）：
                         // 与"源无弹幕"一样需要明确告知，否则用户会以为开关失效
-                        if (view.itemCount == 0) notifyNoDanmu(force = notifyFailure)
+                        if (view.itemCount == 0) {
+                            retryOrNotifyNoDanmu(notifyFailure)
+                        } else {
+                            contentRetryCount = 0
+                        }
                     }
                     is DanmuLoader.DanmuLoadResult.Empty -> {
                         // 弹幕源为空白（加载前被并发改写）：与源无弹幕同样提示，避免开关看起来失灵
                         danmuLoaded = false
-                        notifyNoDanmu(force = notifyFailure)
+                        retryOrNotifyNoDanmu(notifyFailure)
                     }
                     else -> Unit
                 }
@@ -302,6 +326,7 @@ class DanmuController(private val host: PlayHost) {
      * 强制提示，只按时间防抖，保证切换开关/改设置能看到明确反馈。
      */
     private fun notifyNoDanmu(force: Boolean) {
+        cancelPendingNoDanmuTip()
         val now = SystemClock.elapsedRealtime()
         if (force) {
             if (now - lastNoDanmuTipAt < NO_DANMU_TIP_INTERVAL_MS) return
@@ -318,7 +343,78 @@ class DanmuController(private val host: PlayHost) {
         ).show()
     }
 
-    /** 打开弹幕设置弹窗；在线搜索使用内置弹幕库，不依赖源 jar */
+    /** 取消待执行的“无弹幕”提示（弹幕到达、换集、关闭开关或退出界面时调用） */
+    private fun cancelPendingNoDanmuTip() {
+        pendingNoDanmuTip?.let { uiHandler.removeCallbacks(it) }
+        pendingNoDanmuTip = null
+    }
+
+    /**
+     * 延迟判定“无弹幕”：爬虫异步生成弹幕通常需要数秒，
+     * 等待期内收到弹幕则取消提示，避免播放刚开始就误报。
+     */
+    private fun deferNoDanmuTip(force: Boolean) {
+        cancelPendingNoDanmuTip()
+        val runnable = Runnable {
+            pendingNoDanmuTip = null
+            if (host.viewModel.getDanmu().isBlank()) {
+                notifyNoDanmu(force = force)
+            } else {
+                loadDanmuWhenPlaying(showToast = false)
+            }
+        }
+        pendingNoDanmuTip = runnable
+        uiHandler.postDelayed(runnable, NO_DANMU_WAIT_MS)
+    }
+
+    /**
+     * 有弹幕地址但本次没拿到内容（服务未就绪返回空/404）：先延迟重试，
+     * 多次仍为空才提示“源没有弹幕”，避免首次拉取失败就误报。
+     */
+    private fun retryOrNotifyNoDanmu(force: Boolean) {
+        cancelPendingNoDanmuTip()
+        if (contentRetryCount >= MAX_CONTENT_RETRY) {
+            notifyNoDanmu(force = force)
+            return
+        }
+        contentRetryCount++
+        val source = currentDanmuSource
+        val runnable = Runnable {
+            pendingNoDanmuTip = null
+            // 期间换集/换源或弹幕源被改写：由新的加载流程接管，不再按旧源判定
+            if (source != host.viewModel.getDanmu()) return@Runnable
+            if (host.viewModel.getDanmu().isBlank()) {
+                notifyNoDanmu(force = force)
+                return@Runnable
+            }
+            danmuLoaded = false
+            loadDanmuIfNeeded(showToast = false, notifyFailure = false)
+        }
+        pendingNoDanmuTip = runnable
+        uiHandler.postDelayed(runnable, CONTENT_RETRY_INTERVAL_MS)
+    }
+
+    /**
+     * 源 jar 通知弹幕就绪（GET /action?do=refresh）：
+     * 弹幕地址常常在首次解析时就已经生成（只是内容尚未备好），refresh 回传的地址
+     * 与当前源完全相同。此时必须丢弃先前拉到的空内容重新获取，
+     * 否则会把“源端已加载完成”误判成“源没有弹幕”。
+     */
+    fun onSourceDanmuReady() {
+        if (!AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false)) return
+        val source = host.viewModel.getDanmu()
+        if (source.isBlank()) return
+        // 已成功加载过同一源：重复通知不再重复拉取（每次拉取都会触发源端提示）
+        if (source == currentDanmuSource && danmuLoaded) return
+        cancelPendingNoDanmuTip()
+        contentRetryCount = 0
+        danmuLoaded = false
+        host.viewModel.clearCachedDanmuContent()
+        currentDanmuSource = source
+        loadDanmuIfNeeded(showToast = false, notifyFailure = false)
+    }
+
+    /** 打开弹幕设置弹窗；在线搜索使用内置弹幕库 */
     fun showDanmuSettingDialog() {
         // 仅存在在线弹幕覆盖时提供“使用源弹幕”入口
         val restore: (() -> Unit)? = sourceDanmuBackup?.let { { restoreSourceDanmu() } }
@@ -330,7 +426,7 @@ class DanmuController(private val host: PlayHost) {
         ).show()
     }
 
-    /** 内置在线弹幕搜索：以剧名 + 当前集数作为关键字，选择后直接加载 */
+    /** 弹幕搜索：以剧名 + 当前集数作为关键字，选择后直接加载 */
     private fun openOnlineDanmuSearch() {
         DanmuSearchDialog(
             host.context,
@@ -441,6 +537,7 @@ class DanmuController(private val host: PlayHost) {
             // 仍在加载中的任务必须取消并复位标记，否则再次开启会把半成品当成已加载
             view.hide()
             view.visibility = View.GONE
+            cancelPendingNoDanmuTip()
             if (needReload) settingsDirtyWhileHidden = true
             if (danmuLoadJob?.isActive == true) {
                 danmuLoadJob?.cancel()
@@ -457,6 +554,15 @@ class DanmuController(private val host: PlayHost) {
 
         /** 用户主动操作时"无弹幕"提示的防抖间隔（毫秒）：来回切换开关不连续弹提示 */
         const val NO_DANMU_TIP_INTERVAL_MS = 3_000L
+
+        /** 弹幕为空时延迟判定“无弹幕”的等待时长（毫秒）：等待异步弹幕到达，避免误报 */
+        const val NO_DANMU_WAIT_MS = 12_000L
+
+        /** 有弹幕地址但内容为空时的重试间隔（毫秒）：源端检索弹幕需要数秒 */
+        const val CONTENT_RETRY_INTERVAL_MS = 6_000L
+
+        /** 内容为空的最大重试次数：约 [CONTENT_RETRY_INTERVAL_MS] × 该次数后仍为空才提示 */
+        const val MAX_CONTENT_RETRY = 2
 
         /** 画质与编码标记：1080P、720i、4K、H264、x265、60fps */
         private val MEDIA_TAG_REGEX = Regex(

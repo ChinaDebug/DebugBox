@@ -113,7 +113,9 @@ interface PlayResolver {
      */
     fun stopDownloadProtocols()
 
-    /** 在线弹幕候选条目：name 供列表展示，url 用于拉取弹幕内容 */
+    /**
+     * 在线弹幕候选条目：name 供列表展示，url 用于拉取弹幕内容。
+     */
     data class OnlineDanmuItem(val name: String, val url: String)
 
     /** 特殊协议处理结果：url 非空即可播放；error 非空表示协议识别后不可播放 */

@@ -796,12 +796,26 @@ class PlayerVodControlView @JvmOverloads constructor(
         restoredStartPosition = positionMs
     }
 
-    /** 绑定当前影片的片头片尾记忆键并恢复已保存的跳过时间 */
-    fun setSkipTimeKey(key: String) {
+    /**
+     * 绑定当前影片的片头片尾记忆键并恢复已保存的跳过时间。
+     * 独立存储优先（跨集共享，重置为 0 也会落盘覆盖）；该影片从未手动设置时
+     * 才回退使用源解析配置返回的片头片尾秒数 [defaultStartSec] / [defaultEndSec]。
+     */
+    fun setSkipTimeKey(key: String, defaultStartSec: Int = 0, defaultEndSec: Int = 0) {
         skipTimeKey = key
         val sp = AppPreferences.getShared(context)
-        skipStartSec = if (key.isEmpty()) 0 else sp.getInt(AppConstants.PLAY_TIME_START + key, 0)
-        skipEndSec = if (key.isEmpty()) 0 else sp.getInt(AppConstants.PLAY_TIME_END + key, 0)
+        val startKey = AppConstants.PLAY_TIME_START + key
+        val endKey = AppConstants.PLAY_TIME_END + key
+        skipStartSec = if (key.isNotEmpty() && sp.contains(startKey)) {
+            sp.getInt(startKey, 0)
+        } else {
+            defaultStartSec.coerceAtLeast(0)
+        }
+        skipEndSec = if (key.isNotEmpty() && sp.contains(endKey)) {
+            sp.getInt(endKey, 0)
+        } else {
+            defaultEndSec.coerceAtLeast(0)
+        }
         skipStartApplied = false
         skipEndApplied = false
         updateSkipViews()
@@ -2456,6 +2470,8 @@ class PlayerVodControlView @JvmOverloads constructor(
                             if (!lockedUi) {
                                 skipStartSec = 0
                                 skipEndSec = 0
+                                skipStartApplied = false
+                                skipEndApplied = false
                                 saveSkipTimes()
                                 updateSkipViews()
                                 restartAutoHide()
@@ -2480,6 +2496,7 @@ class PlayerVodControlView @JvmOverloads constructor(
                                 val current = currentPosition
                                 if (duration > 0 && current <= duration / 2) {
                                     skipStartSec = (current / 1000).toInt()
+                                    skipStartApplied = false
                                     saveSkipTimes()
                                     updateSkipViews()
                                     restartAutoHide()
@@ -2488,6 +2505,7 @@ class PlayerVodControlView @JvmOverloads constructor(
                         },
                         onLongClick = {
                             skipStartSec = 0
+                            skipStartApplied = false
                             saveSkipTimes()
                             updateSkipViews()
                             restartAutoHide()
@@ -2511,6 +2529,7 @@ class PlayerVodControlView @JvmOverloads constructor(
                                 val current = currentPosition
                                 if (duration > 0 && current >= duration / 2) {
                                     skipEndSec = ((duration - current) / 1000).toInt()
+                                    skipEndApplied = false
                                     saveSkipTimes()
                                     updateSkipViews()
                                     restartAutoHide()
@@ -2519,6 +2538,7 @@ class PlayerVodControlView @JvmOverloads constructor(
                         },
                         onLongClick = {
                             skipEndSec = 0
+                            skipEndApplied = false
                             saveSkipTimes()
                             updateSkipViews()
                             restartAutoHide()

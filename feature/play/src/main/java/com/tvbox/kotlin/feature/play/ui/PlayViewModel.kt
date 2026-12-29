@@ -833,6 +833,15 @@ class PlayViewModel @Inject constructor(
         if (content.isNotEmpty()) danmuContentCache = content
     }
 
+    /**
+     * 清空已下载的弹幕内容缓存。
+     * 源 jar 经 /action?do=refresh 通知弹幕就绪时，即使弹幕地址未变，
+     * 也必须丢弃之前拉到的空内容重新获取。
+     */
+    fun clearCachedDanmuContent() {
+        danmuContentCache = null
+    }
+
     /** 拉取弹幕内容并携带当前播放请求头；本地代理地址由实现层直调爬虫 proxyLocal。失败返回 null */
     suspend fun fetchDanmu(url: String): String? =
         runCatchingResume { playResolver.fetchDanmu(url, danmuHeaders) }.getOrNull()
@@ -983,6 +992,14 @@ class PlayViewModel @Inject constructor(
         val vodId = info.id ?: return ""
         return "$key|$vodId"
     }
+
+    /** 源解析配置返回的跳片头秒数（playerCfg.st），0 表示源未配置 */
+    fun sourceSkipStartSec(): Int =
+        (playerCfg?.optLong("st", 0L) ?: 0L).toInt().coerceAtLeast(0)
+
+    /** 源解析配置返回的跳片尾秒数（playerCfg.et），0 表示源未配置 */
+    fun sourceSkipEndSec(): Int =
+        (playerCfg?.optLong("et", 0L) ?: 0L).toInt().coerceAtLeast(0)
 
     /**
      * 切集后立即同步历史记录（集索引/线路），
@@ -1228,13 +1245,12 @@ class PlayViewModel @Inject constructor(
 
     /**
      * 读取播放进度缓存（断点续播）。
-     * 返回 max(缓存进度, 跳片头秒数 st*1000)。
+     * 片头跳过统一由控制栏片头设置（PlayerVodControlView.skipStartSec）处理，
+     * 不再读取 playerCfg 的 st，避免重置片头归 0 后仍被旧 st 拉回跳过位置。
      */
     fun getSavedProgress(url: String): Long {
         if (url.isEmpty()) return 0L
-        val rec = appPreferences.getLong(resolveProgressKey(url), 0L)
-        val skip = playerCfg?.optLong("st", 0)?.times(1000L) ?: 0L
-        return maxOf(rec, skip)
+        return appPreferences.getLong(resolveProgressKey(url), 0L)
     }
 
     /**

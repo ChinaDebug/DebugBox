@@ -155,16 +155,17 @@ class CastDialog(
 
     private fun toggleCastEnable() {
         val enable = !enableState.value
+        enableState.value = enable
+        // 先同步落盘再通知宿主刷新，否则 SettingScreen 回调立即读取时仍是旧值
+        appPreferences.putSync(AppConstants.CAST_ENABLE, enable)
+        onStateChanged?.invoke()
         scope.launch {
-            appPreferences.put(AppConstants.CAST_ENABLE, enable)
             try {
                 val bridge = CastBridge.getInstance(context)
                 if (enable) bridge.startCastServer() else bridge.stopCastServer()
             } catch (_: Throwable) {
             }
         }
-        enableState.value = enable
-        onStateChanged?.invoke()
     }
 }
 

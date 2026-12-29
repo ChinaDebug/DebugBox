@@ -2,6 +2,7 @@ package com.tvbox.kotlin.app.di
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.icu.text.Transliterator
 import android.net.http.SslError
 import android.os.Build
 import android.os.Handler
@@ -49,6 +50,8 @@ import java.net.URL
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
@@ -69,6 +72,21 @@ class PlayResolverImpl @Inject constructor(
 
     /** 弹幕接口读超时：单集弹幕可达数 MB、冷缓存耗时 20 秒以上，独立放宽避免被全局 30 秒截断 */
     private val danmuReadTimeoutMs = TimeUnit.SECONDS.toMillis(120)
+
+    /** 弹幕搜索结果缓存有效期：短时间内重复打开搜索弹窗不重复请求 */
+    private val danmuSearchCacheTtlMs = TimeUnit.MINUTES.toMillis(2)
+
+    private val danmuSearchCache =
+        object : LinkedHashMap<String, CachedDanmuSearch>(8, 0.75f, true) {
+            override fun removeEldestEntry(
+                eldest: MutableMap.MutableEntry<String, CachedDanmuSearch>
+            ): Boolean = size > 8
+        }
+
+    /** 简繁转换器：搜索与候选过滤前统一转简体，规避繁体剧名查不到弹幕（API 24+ 可用） */
+    private val simplifier: Transliterator? by lazy {
+        runCatching { Transliterator.getInstance("Traditional-Simplified") }.getOrNull()
+    }
 
     override suspend fun loadPlayerContent(
         sourceKey: String,
@@ -290,7 +308,7 @@ class PlayResolverImpl @Inject constructor(
         runCatching { apiConfig.getDanmakuTemplate() }.getOrDefault("")
 
     /**
-     * 内置在线弹幕搜索（logvardanmu 兼容接口）：
+     * 内置在线弹幕搜索（logvardanmu / 弹弹play 兼容 v2 接口）：
      * 按番剧名查询候选剧集，返回「番剧 + 集名」列表供用户选择。
      */
     override suspend fun searchOnlineDanmu(keyword: String): List<PlayResolver.OnlineDanmuItem> =
@@ -305,18 +323,98 @@ class PlayResolverImpl @Inject constructor(
                 // 多词剧名未命中时退回首词，扩大召回后再过滤
                 items = requestDanmuSearch(named.first())
             }
+            // 简繁差异是番剧检索最常见的漏召回原因：原词无结果时用简体再查一次
+            if (items.isEmpty()) {
+                val simplified = toSimplified(word)
+                if (simplified != word) items = requestDanmuSearch(simplified)
+            }
             if (items.isEmpty()) return@withContext items
             items.filter { item -> tokens.all { matchDanmuToken(item.name, it) } }.ifEmpty { items }
         }
+
+    /**
+     * 请求弹幕接口文本：不携带播放请求头（第三方弹幕服务会拒绝源站 Referer），
+     * 命中内置弹幕接口时自动附加鉴权签名。
+     */
+    private fun requestDanmuBody(url: String): String? {
+        val sign = danmuApiHeaders(url)
+        return runCatchingResume {
+            okHttpHelper.getWithReadTimeout(url, danmuReadTimeoutMs, sign)
+        }.getOrNull()
+    }
+
+    /** 内置弹幕接口鉴权头：配置了 AppId/AppSecret 时按弹弹play 规范生成签名 */
+    private fun danmuApiHeaders(url: String): Map<String, String> {
+        if (!url.startsWith(onlineDanmuBase())) return emptyMap()
+        val appId = AppPreferencesHolder.getString(AppConstants.DANMU_API_APP_ID, "").trim()
+        val secret = AppPreferencesHolder.getString(AppConstants.DANMU_API_APP_SECRET, "").trim()
+        if (appId.isEmpty() || secret.isEmpty()) return emptyMap()
+        val timestamp = (System.currentTimeMillis() / 1000).toString()
+        val path = runCatching { URL(url).path }.getOrDefault("")
+        val signature = hmacSha256Base64(secret, appId + timestamp + path)
+        return mapOf(
+            "X-AppId" to appId,
+            "X-Timestamp" to timestamp,
+            "X-Signature" to signature
+        )
+    }
+
+    private fun hmacSha256Base64(secret: String, data: String): String = runCatching {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(secret.toByteArray(Charsets.UTF_8), "HmacSHA256"))
+        Base64.encodeToString(mac.doFinal(data.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
+    }.getOrDefault("")
 
     /** 请求在线弹幕搜索接口，失败返回空列表 */
     private suspend fun requestDanmuSearch(keyword: String): List<PlayResolver.OnlineDanmuItem> {
         val url = onlineDanmuBase() + "/api/v2/search/episodes?anime=" +
             URLEncoder.encode(keyword, "UTF-8")
+        cachedDanmuSearch(url)?.let { return it }
+        val body = requestDanmuBody(url) ?: return emptyList()
+        val items = parseOnlineDanmuSearch(body)
+        if (items.isNotEmpty()) {
+            cacheDanmuSearch(url, items)
+            return items
+        }
+        // 关键词召回失败时按文件名匹配兜底；自建无鉴权服务通常没有该端点，仅配置鉴权后尝试
+        return requestDanmuMatch(keyword)
+    }
+
+    /** 文件名匹配兜底（POST /api/v2/match）：仅在配置了 AppId/AppSecret 时调用 */
+    private suspend fun requestDanmuMatch(keyword: String): List<PlayResolver.OnlineDanmuItem> {
+        val url = onlineDanmuBase() + "/api/v2/match"
+        val headers = danmuApiHeaders(url)
+        if (headers.isEmpty()) return emptyList()
+        val payload = JSONObject()
+            .put("fileName", "$keyword.mp4")
+            .put("fileHash", "")
+            .toString()
         val body = runCatchingResume {
-            okHttpHelper.getWithReadTimeout(url, danmuReadTimeoutMs)
-        }.getOrNull() ?: return emptyList()
-        return parseOnlineDanmuSearch(body)
+            okHttpHelper.post(
+                url,
+                payload,
+                headers + mapOf("Content-Type" to "application/json")
+            )
+        }.getOrNull().orEmpty()
+        if (body.isEmpty()) return emptyList()
+        return runCatching { parseDanmuMatch(body) }.getOrElse { emptyList() }
+    }
+
+    private fun parseDanmuMatch(body: String): List<PlayResolver.OnlineDanmuItem> {
+        val matches = JSONObject(body).optJSONArray("matches") ?: return emptyList()
+        val out = LinkedHashMap<String, PlayResolver.OnlineDanmuItem>()
+        for (i in 0 until matches.length()) {
+            val match = matches.optJSONObject(i) ?: continue
+            val id = firstNonEmpty(match.optString("episodeId"), match.optString("id"))
+            if (id.isEmpty()) continue
+            val label = listOf(
+                firstNonEmpty(match.optString("animeTitle"), match.optString("animeName")),
+                firstNonEmpty(match.optString("episodeTitle"), match.optString("title"))
+            ).filter { it.isNotEmpty() }.joinToString("  ").ifEmpty { id }
+            val url = commentUrl(id)
+            out[url] = PlayResolver.OnlineDanmuItem(label, url)
+        }
+        return out.values.toList()
     }
 
     /** 拆分关键词：按空白与“文字+数字”边界切分，"斗破苍穹219" 拆为 ["斗破苍穹","219"] */
@@ -335,19 +433,28 @@ class PlayResolverImpl @Inject constructor(
             .distinct()
 
     /** 结果名需包含全部关键词；纯数字按独立数字匹配，避免 219 命中 1219 */
-    private fun matchDanmuToken(name: String, token: String): Boolean =
-        if (token.all { it.isDigit() }) {
-            Regex("(?<!\\d)${Regex.escape(token)}(?!\\d)").containsMatchIn(name)
+    private fun matchDanmuToken(name: String, token: String): Boolean {
+        // 简繁混用是番剧名过滤误杀的主要原因，比较前统一转简体
+        val target = toSimplified(name)
+        val word = toSimplified(token)
+        return if (word.all { it.isDigit() }) {
+            Regex("(?<!\\d)${Regex.escape(word)}(?!\\d)").containsMatchIn(target)
         } else {
-            name.contains(token, ignoreCase = true)
+            target.contains(word, ignoreCase = true)
         }
+    }
+
+    private fun toSimplified(text: String): String {
+        val translator = simplifier ?: return text
+        return synchronized(translator) {
+            runCatching { translator.transliterate(text) }.getOrDefault(text)
+        }
+    }
 
     /** 拉取在线弹幕 JSON 并转换为播放器弹幕解析器可识别的 XML */
     override suspend fun loadOnlineDanmu(url: String): String? = withContext(Dispatchers.IO) {
         if (!url.startsWith("http")) return@withContext null
-        val body = runCatchingResume {
-            okHttpHelper.getWithReadTimeout(url, danmuReadTimeoutMs)
-        }.getOrNull() ?: return@withContext null
+        val body = requestDanmuBody(url) ?: return@withContext null
         onlineDanmuJsonToXml(body)
     }
 
@@ -358,12 +465,16 @@ class PlayResolverImpl @Inject constructor(
             .ifEmpty { AppConstants.DEFAULT_DANMU_API }
             .trimEnd('/')
 
-    /** 解析搜索结果：兼容 animes/episodes/bangumi 三种结构 */
+    /** 解析搜索结果：兼容 animes/episodes/bangumi 三种结构，支持 data 包裹 */
     private fun parseOnlineDanmuSearch(body: String): List<PlayResolver.OnlineDanmuItem> {
         val result = LinkedHashMap<String, PlayResolver.OnlineDanmuItem>()
         runCatching {
             val root = JSONObject(body)
-            root.optJSONArray("animes")?.let { animes ->
+            // 部分服务把结果包在 data / result 对象里
+            val payload = (root.opt("data") as? JSONObject)
+                ?: (root.opt("result") as? JSONObject)
+                ?: root
+            payload.optJSONArray("animes")?.let { animes ->
                 for (i in 0 until animes.length()) {
                     val anime = animes.optJSONObject(i) ?: continue
                     val animeName = firstNonEmpty(
@@ -372,8 +483,8 @@ class PlayResolverImpl @Inject constructor(
                     appendDanmuEpisodes(result, animeName, anime.optJSONArray("episodes"))
                 }
             }
-            appendDanmuEpisodes(result, "", root.optJSONArray("episodes"))
-            root.optJSONObject("bangumi")?.let { bangumi ->
+            appendDanmuEpisodes(result, "", payload.optJSONArray("episodes"))
+            payload.optJSONObject("bangumi")?.let { bangumi ->
                 val animeName = firstNonEmpty(
                     bangumi.optString("animeTitle"), bangumi.optString("title"), bangumi.optString("name")
                 )
@@ -397,15 +508,28 @@ class PlayResolverImpl @Inject constructor(
                 ep.optString("episodeTitle"), ep.optString("title"), ep.optString("name")
             )
             val label = listOf(animeName, epName).filter { it.isNotEmpty() }.joinToString("  ")
-            val url = "${onlineDanmuBase()}/api/v2/comment/$id?format=json"
+            val url = commentUrl(id)
             out[url] = PlayResolver.OnlineDanmuItem(label.ifEmpty { id }, url)
         }
     }
 
+    /**
+     * 评论地址：带 withRelated 拉取剧场版关联弹幕，chConvert=1 统一转简体，
+     * 避免繁体弹幕与简中字幕混排。
+     */
+    private fun commentUrl(episodeId: String): String =
+        "${onlineDanmuBase()}/api/v2/comment/$episodeId?format=json&withRelated=true&chConvert=1"
+
     /** 在线弹幕 JSON（comments: p/m）转标准弹幕 XML；成功但无弹幕返回空串 */
     private fun onlineDanmuJsonToXml(body: String): String? {
-        val root = runCatching { JSONObject(body) }.getOrNull() ?: return null
-        val comments = root.optJSONArray("comments") ?: root.optJSONArray("danmaku") ?: return null
+        val text = body.trimStart()
+        val comments = if (text.startsWith("[")) {
+            runCatching { JSONArray(text) }.getOrNull()
+        } else {
+            val root = runCatching { JSONObject(text) }.getOrNull() ?: return null
+            val payload = (root.opt("data") as? JSONObject) ?: root
+            payload.optJSONArray("comments") ?: payload.optJSONArray("danmaku")
+        } ?: return null
         if (comments.length() == 0) return ""
         val sb = StringBuilder("<i>")
         for (i in 0 until comments.length()) {
@@ -440,6 +564,29 @@ class PlayResolverImpl @Inject constructor(
 
     private fun firstNonEmpty(vararg values: String): String =
         values.firstOrNull { it.isNotEmpty() } ?: ""
+
+    /** 搜索结果短时缓存：同一 URL 在有效期内直接复用，避免重复请求源接口 */
+    private fun cachedDanmuSearch(url: String): List<PlayResolver.OnlineDanmuItem>? =
+        synchronized(danmuSearchCache) {
+            val cached = danmuSearchCache[url] ?: return null
+            if (System.currentTimeMillis() - cached.at > danmuSearchCacheTtlMs) {
+                danmuSearchCache.remove(url)
+                return null
+            }
+            cached.items
+        }
+
+    private fun cacheDanmuSearch(url: String, items: List<PlayResolver.OnlineDanmuItem>) {
+        if (items.isEmpty()) return
+        synchronized(danmuSearchCache) {
+            danmuSearchCache[url] = CachedDanmuSearch(items, System.currentTimeMillis())
+        }
+    }
+
+    private data class CachedDanmuSearch(
+        val items: List<PlayResolver.OnlineDanmuItem>,
+        val at: Long
+    )
 
     /** 是否为本地代理转发的 /proxy 端点（爬虫 proxyLocal 入口） */
     private fun isLocalProxyEndpoint(url: String): Boolean {

@@ -16,11 +16,12 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 爬虫 jar 加载器。
- * 按 key 管理 DexClassLoader、注入 SpiderApi、同步代理端口，
+ * 按 key 管理 DexClassLoader、注入 SpiderApi 与同步代理端口，
  * 支持 http/file/assets/clan 多协议 jar 加载。
  * 保留 com.github.catvod.crawler 包名以兼容旧 jar 爬虫调用约定。
  */
@@ -126,6 +127,78 @@ class JarLoader {
             // 个别加固/异常 jar 直接 init 失败仅导致该源不可用，不影响 App
             LOG.e(TAG, "invokeInit error", e)
         }
+        bindProtectedInit(loader)
+    }
+
+    /**
+     * 加固 jar（wexguard 等）的补充初始化。
+     *
+     * 这类 jar 的 Init 类在普通 init 之后还要求宿主把 DexNative 解密出的
+     * DexClassLoader 绑到 Init 实例字段上，并调用 saveConfig 等无参入口，
+     * jar 内部依赖该加载器的功能（Go 代理等）才会完整可用。
+     */
+    private fun bindProtectedInit(loader: DexClassLoader) {
+        val context = Init.context() ?: return
+        try {
+            val clz = loader.loadClass("com.github.catvod.spider.Init")
+            val init = runCatching { clz.getMethod("get").invoke(null) }.getOrNull() ?: return
+            // 1. 绑定 Context 字段（加固版本的字段名可能被混淆，按类型兜底）
+            runCatching {
+                clz.getDeclaredField("c").apply { isAccessible = true }.set(init, context)
+            }.onFailure {
+                for (type in generateSequence(clz) { it.superclass }) {
+                    for (field in type.declaredFields) {
+                        if (Modifier.isStatic(field.modifiers)) continue
+                        if (!Context::class.java.isAssignableFrom(field.type)) continue
+                        runCatching {
+                            field.isAccessible = true
+                            field.set(init, context)
+                        }
+                    }
+                }
+            }
+            // 2. 绑定 DexNative 解密出的真实 DexClassLoader
+            //    正常 init 已调用 DexNative.getLoader 并完成字段绑定，这里先读现有字段；
+            //    重复调用 getLoader 会再次解密并新建业务 DexClassLoader，导致业务初始化（如 Go 代理）执行两次。
+            val hasLoader = runCatching {
+                generateSequence(clz) { it.superclass }
+                    .flatMap { it.declaredFields.asSequence() }
+                    .any { field ->
+                        !Modifier.isStatic(field.modifiers) &&
+                            DexClassLoader::class.java.isAssignableFrom(field.type) &&
+                            runCatching {
+                                field.isAccessible = true
+                                field.get(init) != null
+                            }.getOrDefault(false)
+                    }
+            }.getOrDefault(false)
+            if (!hasLoader) {
+                runCatching {
+                    val nativeClass = clz.classLoader.loadClass("com.github.catvod.spider.DexNative")
+                    val getLoader = nativeClass.declaredMethods.firstOrNull {
+                        it.name == "getLoader" && it.parameterTypes.size == 1
+                    } ?: return@runCatching
+                    getLoader.isAccessible = true
+                    val dexLoader = getLoader.invoke(null, context) as? DexClassLoader ?: return@runCatching
+                    for (type in generateSequence(clz) { it.superclass }) {
+                        for (field in type.declaredFields) {
+                            if (Modifier.isStatic(field.modifiers)) continue
+                            if (!DexClassLoader::class.java.isAssignableFrom(field.type)) continue
+                            field.isAccessible = true
+                            field.set(init, dexLoader)
+                        }
+                    }
+                }.onFailure { LOG.i(TAG, "bind dex loader failed: ${it.message}") }
+            }
+            // 3. 本地配置初始化（个别 jar 的首页依赖 saveConfig 生成的配置文件）
+            for (name in listOf("saveConfig", "replaceCloudDiskNames")) {
+                runCatching {
+                    clz.getDeclaredMethod(name).apply { isAccessible = true }.invoke(null)
+                }
+            }
+        } catch (e: Throwable) {
+            LOG.e(TAG, "bindProtectedInit error", e)
+        }
     }
 
     /** 反射获取 jar 内 Proxy.proxy(Map) 静态方法，用于代理请求分发 */
@@ -201,7 +274,6 @@ class JarLoader {
         spiders[spKey]?.let {
             return it
         }
-
         return try {
             if (MAIN_KEY != jaKey) parseJar(jaKey, jar)
             val loader = loaders[jaKey] ?: return SpiderNull()

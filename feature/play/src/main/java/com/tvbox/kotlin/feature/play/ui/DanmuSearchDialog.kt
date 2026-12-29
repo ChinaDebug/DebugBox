@@ -62,7 +62,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * 在线弹幕搜索对话框（Compose 版）：按番剧名查询内置弹幕库，选择剧集后回调弹幕 XML。
+ * 在线弹幕搜索对话框（Compose 版）：按番剧名查询内置弹幕库，选择剧集后回调弹幕内容。
  * 尺寸同 dialog_danmu_search（vs_960 x vs_600）。
  */
 class DanmuSearchDialog(

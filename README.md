@@ -276,7 +276,7 @@ feature/push            推送
 | `channels[].urls` | array | 播放地址列表，格式 `url$源名称` |
 | `type` | string | FongMi 格式固定 `"0"`（txt 直播源） |
 | `url` | string | 直播源地址 |
-| `epg` | string | EPG 节目单地址 |
+| `epg` | string | EPG 节目单地址，支持xml和gz压缩格式 |
 | `logo` | string | 台标地址，占位符 `{name}`（频道名）或 `{epgid}`（EPG ID），二者不可混用 |
 
 直播内置播放内核恒为 Exo，配置中的 `playerType` 会被忽略。

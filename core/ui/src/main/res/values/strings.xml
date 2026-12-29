@@ -295,9 +295,11 @@
     <string name="danmu_no_source">Current source provides no danmaku</string>
     <string name="danmu_source_empty_guide">No danmaku from this source. Search online in danmaku settings</string>
     <string name="danmu_api_title">Danmaku API</string>
-    <string name="danmu_api_hint">Enter a DanDanPlay-compatible API URL</string>
+    <string name="danmu_api_hint">Enter a Logvar/DanDanPlay-compatible API URL</string>
     <string name="danmu_api_default">Restore default</string>
     <string name="danmu_api_saved">Danmaku API saved</string>
+    <string name="danmu_api_appid_hint">AppId (optional, official API auth)</string>
+    <string name="danmu_api_secret_hint">AppSecret (optional, official API auth)</string>
 
     // Settings page categories //
     <string name="setting_cat_home">Preferences</string>
