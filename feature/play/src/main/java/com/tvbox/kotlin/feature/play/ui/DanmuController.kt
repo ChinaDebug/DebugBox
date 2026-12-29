@@ -64,7 +64,9 @@ class DanmuController(private val host: PlayHost) {
     private var lastFailureSource = ""
     private var lastFailureToastAt = 0L
 
-    /** 最近一次"无弹幕"提示时间：反复开关时不重复弹提示与搜索框 */
+    /** 最近一次"无弹幕"提示的（源, 集）标识与时间：自动加载同集只提示一次，主动操作按时间防抖。
+     *  用引用对而非字符串拼接，避免在线弹幕覆盖时把整段 XML 再复制一份 */
+    private var lastNoDanmuKey: Pair<String, String>? = null
     private var lastNoDanmuTipAt = 0L
 
     /**
@@ -72,8 +74,11 @@ class DanmuController(private val host: PlayHost) {
      * 立即取消加载任务、隐藏弹幕视图并重置加载状态。
      * 阻塞在 HTTP 网络中的旧任务无法被协程取消即时中断，
      * 其结束后凭代际校验（isLatest）自动丢弃结果，不操作视图。
+     *
+     * @param resetNoDanmuTip 是否重置无弹幕提示去重；音频模式只是暂时隐藏弹幕，
+     * 传 false 避免退出音频模式后重复提示
      */
-    fun cancelLoad() {
+    fun cancelLoad(resetNoDanmuTip: Boolean = true) {
         danmuLoadJob?.cancel()
         danmuLoadJob = null
         danmuLoaded = false
@@ -82,6 +87,7 @@ class DanmuController(private val host: PlayHost) {
         pendingReload = false
         settingsDirtyWhileHidden = false
         danmuLoadGeneration++
+        if (resetNoDanmuTip) lastNoDanmuKey = null
         host.danmakuView?.let { view ->
             runCatching { view.hide() }
             view.visibility = View.GONE
@@ -129,14 +135,15 @@ class DanmuController(private val host: PlayHost) {
         }
     }
 
-    /** 视频正常播放后加载弹幕。弹幕完全由开关驱动：关闭时不下发任何任务，不预下载。 */
+    /** 视频正常播放后加载弹幕。弹幕完全由开关驱动：关闭时不下发任何任务，不预下载。
+     *  @param showToast 用户主动操作（打开开关/改设置）为 true：弹加载提示，无弹幕也强制提示 */
     fun loadDanmuWhenPlaying(showToast: Boolean = true) {
         if (!AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false)) return
         if (danmuLoaded || host.danmakuView == null) return
-        if (host.viewModel.getDanmu().isEmpty()) {
+        if (host.viewModel.getDanmu().isBlank()) {
             // 订阅源没有弹幕字段：开关打开后必须给出明确反馈，
             // 否则用户只会看到"弹幕开了但什么都没发生"
-            notifyNoDanmu(showToast)
+            notifyNoDanmu(force = showToast)
             return
         }
         danmuLoaded = true
@@ -162,7 +169,8 @@ class DanmuController(private val host: PlayHost) {
     }
 
     /** 异步加载弹幕，成功后注入到弹幕视图。
-     *  @param notifyFailure 拉取失败时是否提示；自动加载为 false，仅用户主动操作提示 */
+     *  @param notifyFailure 用户主动操作（打开开关/改设置）为 true：无弹幕时强制提示；
+     *  自动加载为 false，同一集只提示一次 */
     private fun loadDanmuIfNeeded(showToast: Boolean = true, notifyFailure: Boolean = false) {
         val view = host.danmakuView ?: return
         // 登记本次加载的弹幕源，供 checkDanmu 按同源跳过，避免重复 release+prepare
@@ -224,18 +232,32 @@ class DanmuController(private val host: PlayHost) {
                         view.visibility = View.GONE
                         // 复位加载标记：播放状态再次变化时允许重新尝试，避免一次失败后不再加载
                         danmuLoaded = false
-                        if (notifyFailure) showFailureToast(uiR.string.danmu_init_failed, Toast.LENGTH_LONG)
+                        if (notifyFailure) showInitFailureToast(uiR.string.danmu_init_failed, Toast.LENGTH_LONG)
                     }
                     is DanmuLoader.DanmuLoadResult.Failed -> {
                         view.hide()
                         view.visibility = View.GONE
                         danmuLoaded = false
-                        if (notifyFailure) showFailureToast(uiR.string.danmu_load_failed, Toast.LENGTH_SHORT)
+                        // 弹幕拉取失败的解决方式同样是去在线搜索，不再单独提示"加载失败"
+                        notifyNoDanmu(force = notifyFailure)
+                    }
+                    is DanmuLoader.DanmuLoadResult.NoContent -> {
+                        // 订阅源有弹幕字段但拿不到内容（地址失效/无此集）：与"源无弹幕"同样
+                        // 引导在线搜索，否则用户只会看到"加载失败"却无从处理
+                        view.hide()
+                        view.visibility = View.GONE
+                        danmuLoaded = false
+                        notifyNoDanmu(force = notifyFailure)
                     }
                     is DanmuLoader.DanmuLoadResult.Success -> {
                         // 源里有弹幕字段但解析结果为空（空 XML/无法识别的格式）：
                         // 与"源无弹幕"一样需要明确告知，否则用户会以为开关失效
-                        if (view.itemCount == 0) notifyNoDanmu(notifyFailure)
+                        if (view.itemCount == 0) notifyNoDanmu(force = notifyFailure)
+                    }
+                    is DanmuLoader.DanmuLoadResult.Empty -> {
+                        // 弹幕源为空白（加载前被并发改写）：与源无弹幕同样提示，避免开关看起来失灵
+                        danmuLoaded = false
+                        notifyNoDanmu(force = notifyFailure)
                     }
                     else -> Unit
                 }
@@ -260,10 +282,10 @@ class DanmuController(private val host: PlayHost) {
     }
 
     /**
-     * 弹幕失败提示：同一弹幕源在阈值内只提示一次。
-     * 换集/设置重载/自动重试会多次触发失败，逐次提示会连续弹出“加载失败”。
+     * 弹幕服务初始化失败提示：同一弹幕源在阈值内只提示一次，
+     * 换集/设置重载等重复触发时不连续弹出。
      */
-    private fun showFailureToast(resId: Int, duration: Int) {
+    private fun showInitFailureToast(resId: Int, duration: Int) {
         if (!AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false)) return
         val source = currentDanmuSource
         val now = SystemClock.elapsedRealtime()
@@ -274,15 +296,20 @@ class DanmuController(private val host: PlayHost) {
     }
 
     /**
-     * 无弹幕提示：订阅源没有弹幕字段或解析结果为空时，向用户说明当前状态。
+     * 无弹幕提示：源没有弹幕字段、内容拉不到或解析结果为空时，向用户说明当前状态。
      *
-     * 仅在用户主动开启（[guide] 为 true）时提示，播放过程中的自动加载保持静默，
-     * 避免每次进入播放页都打断；短时间内反复开关只提示一次。
+     * 自动加载时同一集只提示一次，避免暂停恢复反复打断；用户主动操作（[force] 为 true）
+     * 强制提示，只按时间防抖，保证切换开关/改设置能看到明确反馈。
      */
-    private fun notifyNoDanmu(guide: Boolean) {
-        if (!guide) return
+    private fun notifyNoDanmu(force: Boolean) {
         val now = SystemClock.elapsedRealtime()
-        if (now - lastNoDanmuTipAt < NO_DANMU_TIP_INTERVAL_MS) return
+        if (force) {
+            if (now - lastNoDanmuTipAt < NO_DANMU_TIP_INTERVAL_MS) return
+        } else {
+            val key = currentDanmuSource to host.viewModel.currentEpisode.value?.name.orEmpty()
+            if (key == lastNoDanmuKey) return
+            lastNoDanmuKey = key
+        }
         lastNoDanmuTipAt = now
         PolarisToast.makeText(
             host.context,
@@ -428,8 +455,8 @@ class DanmuController(private val host: PlayHost) {
         /** 同一弹幕源失败提示的最小间隔（毫秒） */
         const val FAILURE_TOAST_INTERVAL_MS = 5_000L
 
-        /** "无弹幕"提示的最小间隔（毫秒）：来回切换开关不重复弹提示与搜索框 */
-        const val NO_DANMU_TIP_INTERVAL_MS = 10_000L
+        /** 用户主动操作时"无弹幕"提示的防抖间隔（毫秒）：来回切换开关不连续弹提示 */
+        const val NO_DANMU_TIP_INTERVAL_MS = 3_000L
 
         /** 画质与编码标记：1080P、720i、4K、H264、x265、60fps */
         private val MEDIA_TAG_REGEX = Regex(

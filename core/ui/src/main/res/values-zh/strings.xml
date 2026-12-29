@@ -626,7 +626,7 @@
     <string name="play_parse_from_fmt">解析来自:%1$s</string>
     <string name="danmu_loading_hint">弹幕加载需要点时间，请稍等</string>
     <string name="danmu_init_failed">弹幕服务初始化失败，请尝试重启应用</string>
-    <string name="danmu_load_failed">弹幕加载失败，请检查弹幕源</string>
+    <string name="danmu_load_failed">在线弹幕加载失败，请检查网络或更换弹幕接口</string>
     <string name="danmu_random_color">随机颜色</string>
     <string name="danmu_fancy">花式弹幕</string>
     <string name="danmu_speed_very_slow">超慢</string>
@@ -655,7 +655,6 @@
     <string name="subtitle_load_fail">字幕加载失败：%1$s</string>
     <string name="subtitle_no_internal">没有内置字幕</string>
     <string name="danmu_search_online">在线弹幕搜索</string>
-    <string name="danmu_search_unavailable">当前源不支持在线弹幕搜索</string>
     <string name="quality_enhance">画质增强</string>
     <string name="quality_enable">Anime4K 增强</string>
     <string name="quality_tier">增强档位</string>

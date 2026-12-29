@@ -645,7 +645,7 @@
     <string name="play_parse_from_fmt">Parse from: %1$s</string>
     <string name="danmu_loading_hint">Danmaku loading may take a moment, please wait</string>
     <string name="danmu_init_failed">Danmaku service init failed, please restart the app</string>
-    <string name="danmu_load_failed">Danmaku load failed, check the danmaku source</string>
+    <string name="danmu_load_failed">Online danmaku load failed, check network or switch danmaku API</string>
     <string name="danmu_random_color">Random Color</string>
     <string name="danmu_fancy">Fancy Danmaku</string>
     <string name="danmu_speed_very_slow">Very Slow</string>
@@ -655,7 +655,6 @@
     <string name="danmu_size_fmt">%1$d×</string>
     <string name="danmu_lines_fmt">%1$d lines</string>
     <string name="danmu_search_online">Search Danmaku Online</string>
-    <string name="danmu_search_unavailable">Current source has no online danmaku search</string>
     <string name="quality_enhance">Quality Enhance</string>
     <string name="quality_enable">Anime4K Enhance</string>
     <string name="quality_tier">Enhance Tier</string>

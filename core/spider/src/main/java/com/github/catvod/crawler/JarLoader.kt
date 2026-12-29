@@ -20,7 +20,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 爬虫 jar 加载器。
- * 按 key 管理 DexClassLoader、注入 SpiderApi、同步代理端口与弹幕回调方法，
+ * 按 key 管理 DexClassLoader、注入 SpiderApi、同步代理端口，
  * 支持 http/file/assets/clan 多协议 jar 加载。
  * 保留 com.github.catvod.crawler 包名以兼容旧 jar 爬虫调用约定。
  */
@@ -34,8 +34,6 @@ class JarLoader {
 
     private val loaders = ConcurrentHashMap<String, DexClassLoader>()
     private val proxyMethods = ConcurrentHashMap<String, Method>()
-    private val danmuClickMethods = ConcurrentHashMap<String, Method>()
-    private val danmuLongClickMethods = ConcurrentHashMap<String, Method>()
     private val spiders = ConcurrentHashMap<String, Spider>()
     private val locks = ConcurrentHashMap<String, Any>()
     private val siteJarKeys = ConcurrentHashMap<String, String>()
@@ -51,7 +49,7 @@ class JarLoader {
         return success
     }
 
-    /** 设置最近使用的 jar key，用于代理与弹幕方法定位 */
+    /** 设置最近使用的 jar key，用于代理方法定位 */
     fun setRecentJarKey(key: String?) {
         if (TextUtils.isEmpty(key)) return
         recent = realKey(key!!)
@@ -74,8 +72,6 @@ class JarLoader {
         }
         loaders.clear()
         proxyMethods.clear()
-        danmuClickMethods.clear()
-        danmuLongClickMethods.clear()
         spiders.clear()
         locks.clear()
         siteJarKeys.clear()
@@ -94,7 +90,6 @@ class JarLoader {
             val loader = DexClassLoader(file.absolutePath, cachePath, cachePath, context.classLoader)
             invokeInit(loader)
             invokeProxy(key, loader)
-            invokeDanmaku(key, loader)
             injectProxyPort(loader)
             loaders[key] = loader
             true
@@ -141,22 +136,6 @@ class JarLoader {
             proxyMethods[key] = method
         } catch (_: Throwable) {
             // 部分自实现 jar 不提供 Proxy 类属正常情况，忽略即可
-        }
-    }
-
-    /** 反射获取 jar 内 Danmaku 类的 onClick / onLongClick 方法，用于弹幕搜索 UI 联动 */
-    private fun invokeDanmaku(key: String, loader: DexClassLoader) {
-        try {
-            val clz = loader.loadClass("com.github.catvod.spider.Danmaku")
-            try {
-                danmuClickMethods[key] = clz.getMethod("onClick", String::class.java, String::class.java)
-            } catch (_: Throwable) {
-            }
-            try {
-                danmuLongClickMethods[key] = clz.getMethod("onLongClick", String::class.java, String::class.java)
-            } catch (_: Throwable) {
-            }
-        } catch (_: Throwable) {
         }
     }
 
@@ -239,23 +218,6 @@ class JarLoader {
             SpiderNull()
         }
     }
-
-    /** 调用当前 jar 提供的弹幕搜索 UI 方法，longClick 区分长按场景 */
-    fun searchDanmuUi(name: String, episode: String, longClick: Boolean) {
-        try {
-            val methods = if (longClick) danmuLongClickMethods else danmuClickMethods
-            var method = methods[recent]
-            if (method == null) method = methods[MAIN_KEY]
-            if (method == null) return
-            method.invoke(null, name, episode)
-        } catch (e: Throwable) {
-            LOG.e(TAG, "searchDanmuUi error", e)
-        }
-    }
-
-    /** 当前 jar 是否提供弹幕搜索 UI 方法 */
-    fun hasDanmuSearchUi(): Boolean =
-        danmuClickMethods.containsKey(recent) || danmuLongClickMethods.containsKey(recent)
 
     fun jsonExt(key: String, jxs: LinkedHashMap<String, String>, url: String): JSONObject {
         return try {

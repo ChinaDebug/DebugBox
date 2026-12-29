@@ -286,16 +286,8 @@ class PlayResolverImpl @Inject constructor(
             }
         }
 
-    override fun hasDanmuSearchUi(): Boolean =
-        runCatching { apiConfig.hasDanmuSearchUi() }.getOrDefault(false)
-
     override fun getDanmakuTemplate(): String =
         runCatching { apiConfig.getDanmakuTemplate() }.getOrDefault("")
-
-    override fun searchDanmuUi(name: String, episode: String, longClick: Boolean) {
-        runCatching { apiConfig.searchDanmuUi(name, episode, longClick) }
-            .onFailure { LOG.e("PlayResolver", "searchDanmuUi failed", it) }
-    }
 
     /**
      * 内置在线弹幕搜索（logvardanmu 兼容接口）：

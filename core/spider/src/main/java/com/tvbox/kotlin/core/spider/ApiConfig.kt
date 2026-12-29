@@ -1502,13 +1502,6 @@ class ApiConfig @Inject constructor(
     // ------------------------------------------------------------------
     // 缓存与加载器清理
     // ------------------------------------------------------------------
-    /** 当前 jar 是否提供在线弹幕搜索界面 */
-    fun hasDanmuSearchUi(): Boolean = jarLoader.hasDanmuSearchUi()
-
-    /** 打开 jar 的在线弹幕搜索界面：name=剧名，episode=集名，longClick=长按入口 */
-    fun searchDanmuUi(name: String, episode: String, longClick: Boolean) =
-        jarLoader.searchDanmuUi(name, episode, longClick)
-
     fun clearJarLoader() {
         jarLoader.clear()
     }

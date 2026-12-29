@@ -837,10 +837,6 @@ class PlayViewModel @Inject constructor(
     suspend fun fetchDanmu(url: String): String? =
         runCatchingResume { playResolver.fetchDanmu(url, danmuHeaders) }.getOrNull()
 
-    /** 当前源是否提供在线弹幕搜索界面 */
-    fun hasOnlineDanmuSearch(): Boolean =
-        runCatching { playResolver.hasDanmuSearchUi() }.getOrDefault(false)
-
     /** 内置在线弹幕搜索：返回候选列表，失败为空 */
     suspend fun searchOnlineDanmuList(keyword: String): List<PlayResolver.OnlineDanmuItem> =
         runCatchingResume { playResolver.searchOnlineDanmu(keyword) }.getOrElse { emptyList() }
@@ -848,21 +844,6 @@ class PlayViewModel @Inject constructor(
     /** 拉取内置在线弹幕内容（已转为 XML），失败返回 null */
     suspend fun loadOnlineDanmuContent(url: String): String? =
         runCatchingResume { playResolver.loadOnlineDanmu(url) }.getOrNull()
-
-    /**
-     * 调起源 jar 的在线弹幕搜索界面，剧名/集名取自当前播放信息。
-     *
-     * @return 是否已调起（源不支持时返回 false）
-     */
-    fun searchOnlineDanmu(longClick: Boolean = false): Boolean {
-        if (!hasOnlineDanmuSearch()) return false
-        val name = _title.value.ifEmpty { _vodInfo.value?.name.orEmpty() }
-        val episode = _currentEpisode.value?.name.orEmpty()
-        return runCatching {
-            playResolver.searchDanmuUi(name, episode, longClick)
-            true
-        }.getOrDefault(false)
-    }
 
     /** 停止下载类协议后台任务（开源 BT 下载/荐片 P2P），播放器销毁时调用 */
     fun stopProtocolTasks() {

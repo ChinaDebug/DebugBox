@@ -88,12 +88,6 @@ interface PlayResolver {
     /** 配置级弹幕模板（含 {name}/{episode} 占位符），未配置返回空串 */
     fun getDanmakuTemplate(): String = ""
 
-    /** 当前源是否提供在线弹幕搜索界面（由源 jar 实现），默认不支持 */
-    fun hasDanmuSearchUi(): Boolean = false
-
-    /** 打开源的在线弹幕搜索界面：name=剧名，episode=集名，longClick=长按入口 */
-    fun searchDanmuUi(name: String, episode: String, longClick: Boolean) = Unit
-
     /** 内置在线弹幕搜索：按番剧名查询候选弹幕库，失败返回空列表 */
     suspend fun searchOnlineDanmu(keyword: String): List<OnlineDanmuItem> = emptyList()
 

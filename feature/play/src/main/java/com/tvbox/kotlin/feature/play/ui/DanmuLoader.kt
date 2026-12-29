@@ -126,9 +126,19 @@ object DanmuLoader {
     sealed class DanmuLoadResult {
         object Success : DanmuLoadResult()
         object Empty : DanmuLoadResult()
+
+        /** 源侧没有可用弹幕：地址失效、响应为空或爬虫未返回内容，提示在线搜索而非加载失败 */
+        object NoContent : DanmuLoadResult()
         object InvalidPort : DanmuLoadResult()
         object Failed : DanmuLoadResult()
         object Cancelled : DanmuLoadResult()
+    }
+
+    /** 内容获取结果：把"源侧没有弹幕"与"网络失败"分开，避免把订阅源缺失报成加载失败 */
+    private sealed class FetchResult {
+        class Content(val text: String) : FetchResult()
+        object NotFound : FetchResult()
+        object NetworkError : FetchResult()
     }
 
     /** 读取当前弹幕偏好 */
@@ -178,7 +188,7 @@ object DanmuLoader {
     ): DanmuLoadResult = withContext(Dispatchers.IO) {
         // 确保表情词表就绪（进程内只拉取一次；失败由内置表兜底）
         DanmuEmote.ensureLoaded()
-        if (danmu.isEmpty()) return@withContext DanmuLoadResult.Empty
+        if (danmu.isBlank()) return@withContext DanmuLoadResult.Empty
         // 规范化协议头（去除首尾空白、全角冒号转半角），避免源写法不标准导致误判
         val normalized = normalizeDanmuSource(danmu)
         if (normalized.isEmpty()) return@withContext DanmuLoadResult.Empty
@@ -189,10 +199,14 @@ object DanmuLoader {
             return@withContext DanmuLoadResult.InvalidPort
         }
         // 网络拉取放锁外：旧任务阻塞在 HTTP 中时，新任务不必等锁
-        val content = fetchContent(normalized, remoteFetcher, episodeHint)
+        val content = when (val fetched = fetchContent(normalized, remoteFetcher, episodeHint)) {
+            is FetchResult.Content -> fetched.text
+            // 源侧没有可用弹幕：按"订阅无弹幕"引导在线搜索，不提示加载失败
+            FetchResult.NotFound -> return@withContext DanmuLoadResult.NoContent
+            FetchResult.NetworkError -> return@withContext DanmuLoadResult.Failed
+        }
         loadMutex.withLock {
             if (!isLatest() || !coroutineContext.isActive) return@withLock DanmuLoadResult.Cancelled
-            if (content.isNullOrEmpty()) return@withLock DanmuLoadResult.Failed
             // 成功获取后回调调用方缓存（后续重载直接解析缓存，不再请求网络）
             onContent?.invoke(content)
             val raws = try {
@@ -404,55 +418,64 @@ object DanmuLoader {
         return s
     }
 
-    /** 获取弹幕内容，自动识别 base64 / HTTP(S) URL / proxy:// / 本地文件 / 纯文本 */
+    /** 获取弹幕内容，自动识别 base64 / HTTP(S) URL / proxy:// / 本地文件 / 纯文本。
+     *  返回结果区分源侧缺失与网络失败，供播放层给出"订阅无弹幕"或"加载失败"提示 */
     private suspend fun fetchContent(
         danmu: String,
         remoteFetcher: (suspend (String) -> String?)?,
         episodeHint: String = ""
-    ): String? {
+    ): FetchResult {
         val source = normalizeDanmuSource(danmu)
-        if (source.isEmpty()) return null
+        if (source.isEmpty()) return FetchResult.NotFound
         // 本地文件（file:// 协议）
         if (source.startsWith("file", ignoreCase = true)) {
-            return runCatching {
+            val text = runCatching {
                 val path = URL(source).path
                 java.io.File(path).takeIf { it.exists() }?.readText(Charsets.UTF_8)
             }.getOrNull()
+            return if (text.isNullOrBlank()) FetchResult.NotFound else FetchResult.Content(text)
         }
         // proxy:// 由实现层归一化为本地代理 URL 并直调爬虫，避免 feature 模块依赖 Spider Proxy
         if (source.startsWith("proxy://", ignoreCase = true)) {
-            return remoteFetcher?.invoke(source)
+            val text = remoteFetcher?.invoke(source)
+            return if (text.isNullOrBlank()) FetchResult.NotFound else FetchResult.Content(text)
         }
         // 远程 URL：宽松判断，优先走直调拉取器（实现层用 OkHttp 更健壮），非本地代理地址失败时回退 HttpURLConnection 兜底
         if (source.startsWith("http", ignoreCase = true)) {
             val hasInvalidPort = source.contains(":-1")
-            val body = if (remoteFetcher != null) {
-                val fetched = remoteFetcher(source)
+            val fetched = if (remoteFetcher != null) {
+                val body = remoteFetcher(source)
                 when {
-                    !fetched.isNullOrEmpty() -> fetched
-                    hasInvalidPort -> return null
+                    !body.isNullOrEmpty() -> FetchResult.Content(body)
+                    hasInvalidPort -> FetchResult.NotFound
                     // /proxy 端点的 HTTP 回退与直调最终落到同一爬虫调用，
                     // 回退只会让源 jar 被重复调用，造成重复抓取与重复的加载提示，故不回退
-                    isLocalProxyEndpoint(source) -> return null
+                    isLocalProxyEndpoint(source) -> FetchResult.NotFound
                     else -> fetchRemoteContent(source)
                 }
             } else {
                 fetchRemoteContent(source)
             }
-            if (body.isNullOrEmpty()) return null
+            val body = when (fetched) {
+                is FetchResult.Content -> fetched.text
+                FetchResult.NotFound -> return FetchResult.NotFound
+                FetchResult.NetworkError -> return FetchResult.NetworkError
+            }
             // 检索式源弹幕：首次响应为候选列表，需按候选地址再取真正的弹幕内容
             val contentUrl = resolveCandidateContentUrl(source, body, episodeHint)
             if (contentUrl != null) {
                 val resolved = remoteFetcher?.invoke(contentUrl)?.takeIf { it.isNotBlank() }
-                    ?: fetchRemoteContent(contentUrl)
-                if (!resolved.isNullOrBlank()) return resolved
+                    ?: (fetchRemoteContent(contentUrl) as? FetchResult.Content)?.text
+                if (!resolved.isNullOrBlank()) return FetchResult.Content(resolved)
             }
-            return body
+            return FetchResult.Content(body)
         }
         // 结构化文本（XML/JSON）直接返回：Base64 解码会跳过非法字符，
         // 将 XML/JSON 中的字母数字误解码为无效字节，导致弹幕解析为空并被错误缓存
         val head = source.trimStart()
-        if (head.startsWith("<") || head.startsWith("{") || head.startsWith("[")) return source
+        if (head.startsWith("<") || head.startsWith("{") || head.startsWith("[")) {
+            return FetchResult.Content(source)
+        }
         // base64 编码数据（B 站弹幕常见格式）
         val decoded = try {
             Base64.decode(source, Base64.DEFAULT)
@@ -461,10 +484,10 @@ object DanmuLoader {
         }
         if (decoded != null && decoded.isNotEmpty()) {
             val text = String(decoded, Charsets.UTF_8)
-            if (text.isNotBlank()) return text
+            if (text.isNotBlank()) return FetchResult.Content(text)
         }
         // 纯 XML/JSON 文本内容
-        return source
+        return FetchResult.Content(source)
     }
 
     /**
@@ -543,12 +566,13 @@ object DanmuLoader {
     }
 
     /** 拉取远程弹幕内容，跟随重定向。阻塞的 connect/read 无法被协程取消中断，
-     *  循环间隙检查协程活跃状态响应取消 */
-    private suspend fun fetchRemoteContent(url: String): String? {
+     *  循环间隙检查协程活跃状态响应取消。
+     *  4xx 与空响应视为源侧没有该弹幕（订阅源失效/无此集），连接异常等才按网络失败处理 */
+    private suspend fun fetchRemoteContent(url: String): FetchResult {
         var currentUrl = url
         var redirects = 0
         while (redirects < MAX_REDIRECTS) {
-            if (!coroutineContext.isActive) return null
+            if (!coroutineContext.isActive) return FetchResult.NetworkError
             val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
@@ -559,11 +583,14 @@ object DanmuLoader {
                 conn.connect()
                 if (!coroutineContext.isActive) {
                     conn.disconnect()
-                    return null
+                    return FetchResult.NetworkError
                 }
                 val code = conn.responseCode
                 if (code in 300..399) {
-                    val location = conn.getHeaderField("Location") ?: return null
+                    val location = conn.getHeaderField("Location") ?: run {
+                        conn.disconnect()
+                        return FetchResult.NetworkError
+                    }
                     conn.disconnect()
                     currentUrl = location
                     redirects++
@@ -571,19 +598,20 @@ object DanmuLoader {
                 }
                 if (code != 200) {
                     conn.disconnect()
-                    return null
+                    return if (code in 400..499) FetchResult.NotFound else FetchResult.NetworkError
                 }
                 val bytes = conn.inputStream.use { it.readBytes() }
                 conn.disconnect()
-                if (!coroutineContext.isActive) return null
-                return String(bytes, Charsets.UTF_8)
+                if (!coroutineContext.isActive) return FetchResult.NetworkError
+                val text = String(bytes, Charsets.UTF_8)
+                return if (text.isBlank()) FetchResult.NotFound else FetchResult.Content(text)
             } catch (e: Throwable) {
                 LOG.e(e)
                 conn.disconnect()
-                return null
+                return FetchResult.NetworkError
             }
         }
-        return null
+        return FetchResult.NetworkError
     }
     //endregion
 

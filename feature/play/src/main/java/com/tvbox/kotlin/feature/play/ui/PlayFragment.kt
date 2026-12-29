@@ -448,7 +448,7 @@ class PlayFragment : Fragment() {
             // 纯音频无画面：隐藏弹幕/字幕并停止弹幕加载，避免空画面上的悬浮元素
             danmakuView?.visibility = View.GONE
             subtitleView?.visibility = View.GONE
-            danmuController.cancelLoad()
+            danmuController.cancelLoad(resetNoDanmuTip = false)
             binding.audioTitle.text = buildAudioTitle()
             loadAudioPoster()
             // 爬虫 playerContent 未直接提供歌词时，降级尝试同名 .lrc
