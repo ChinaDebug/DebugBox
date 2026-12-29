@@ -550,20 +550,21 @@ fun PolarisDialogMessage(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** 设置行：左标签 + 右侧值（可选箭头），整行可聚焦点击，高度为 vs_50 */
+/** 设置行：左标签 + 右侧值（可选箭头），整行可聚焦点击，默认高度 vs_50，可显式指定高度对齐同排按钮 */
 @Composable
 fun PolarisDialogSettingRow(
     label: String,
     value: String = "",
     showArrow: Boolean = false,
     modifier: Modifier = Modifier,
+    height: Dp? = null,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(12.dp)
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = polarisVs(50))
+            .then(if (height != null) Modifier.height(height) else Modifier.heightIn(min = polarisVs(50)))
             // 聚焦底色统一由 polarisFocus 绘制，行底色只表示可点击区域
             .background(MaterialTheme.colorScheme.surfaceVariant, shape)
             .polarisFocus(shape = shape, scale = 1.01f, onClick = onClick)

@@ -23,9 +23,16 @@ object ColorHelper {
         "#ae7000", "#ca6924", "#b25d25", "#b35c44"
     )
 
+    private val COLORS_CN by lazy {
+        IntArray(PALETTE_CN.size) { Color.parseColor(PALETTE_CN[it]) }
+    }
+
     /** 随机返回一个中国传统色 */
-    fun getCN(): Int {
-        val key = (Math.random() * PALETTE_CN.size).toInt()
-        return Color.parseColor(PALETTE_CN[key])
+    fun getCN(): Int = COLORS_CN[(Math.random() * COLORS_CN.size).toInt()]
+
+    /** 按索引返回中国传统色（取模归正）：用于按文本哈希稳定取色 */
+    fun getCN(index: Int): Int {
+        val size = COLORS_CN.size
+        return COLORS_CN[((index % size) + size) % size]
     }
 }

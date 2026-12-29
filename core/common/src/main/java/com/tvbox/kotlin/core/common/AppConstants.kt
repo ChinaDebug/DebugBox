@@ -101,6 +101,15 @@ object AppConstants {
     const val DANMU_SIZE_SCALE = "danmu_sizescale"
     const val DANMU_COLOR = "danmu_color"
     const val DANMU_FANCY = "danmu_fancy"
+
+    /** 花式样式（0 关闭 / 1 简约 / 2 胶囊 / 3 霓虹 / 4 徽章） */
+    const val DANMU_FANCY_STYLE = "danmu_fancy_style"
+
+    /** 弹幕自身动效开关（入场淡入/固定弹幕淡出/精华呼吸/GIF 动画） */
+    const val DANMU_MOTION = "danmu_motion"
+
+    /** 全屏粒子特效开关（0 关闭 / 非 0 开启；兼容旧版 1~3 的效果选择值） */
+    const val DANMU_PARTICLE = "danmu_particle"
     const val DANMU_API = "danmu_api"
 
     /** 弹幕接口 AppId/AppSecret：弹弹play 官方接口需要签名鉴权，留空按无鉴权服务处理 */

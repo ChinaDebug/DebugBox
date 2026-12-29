@@ -1,7 +1,9 @@
 package com.tvbox.kotlin.core.player.danmaku
 
+import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Movie
 import android.graphics.Paint
 import android.os.Looper
 import android.os.SystemClock
@@ -11,6 +13,7 @@ import android.view.View
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * 弹幕渲染视图。
@@ -26,7 +29,7 @@ import kotlin.math.cos
  *   固定弹幕塔基行占满后抢占滚动行继续叠加，可一层层叠满整屏；
  * - 轨道已满或已超出时间窗口的弹幕直接跳过：不叠加（会压字）、不排队（会滞后于画面）；
  * - 同内容弹幕在屏期间合并为一条并追加数量角标，避免刷屏；
- * - 全片反复出现的同一内容视为精华：暖色高亮，且入场时不留间隔、优先占行；
+ * - 全片反复出现的同一内容视为精华：叠加花式样式与脉动强调，与其他弹幕使用相同间隔；
  * - 同一时刻的一小批短弹幕会首尾相接排成一列（跑火车），而不是各自从右边缘涌入；
  * - 滚动速度按字号换算，预览窗与全屏下字符移动速度一致。
  *
@@ -54,19 +57,27 @@ class DanmakuView @JvmOverloads constructor(
         set(value) {
             val geometryChanged = field.maxLines != value.maxLines || field.fontScale != value.fontScale
             val speedChanged = field.durationFactor != value.durationFactor
+            val styleChanged = field.fancy != value.fancy ||
+                field.fancyStyle != value.fancyStyle ||
+                field.randomColor != value.randomColor
             field = value
             renderer.configure(width, height, value)
             if (geometryChanged || scrollPool.freeAt.isEmpty()) {
                 // 行数/字号变化只重排，不打断正在滚动的弹幕
                 rebuildTracks(keepActive = true)
                 reflowActive()
-            } else if (speedChanged) {
+            } else if (speedChanged || styleChanged) {
+                // 样式/颜色变化需重新烘焙同屏弹幕，切换即时生效且不中断滚动进度
                 reflowActive()
             }
             invalidate()
         }
 
     private val renderer = DanmakuRenderer()
+
+    /** 全屏氛围粒子（烟花/礼花/梅花/雪花/流星/星光/爱心/泡泡/金币雨/警示预警），绘制在弹幕最上层 */
+    private val particleRenderer = DanmakuParticleRenderer()
+
 
     /** 按时间升序排列的弹幕源 */
     private var items: List<DanmakuItem> = emptyList()
@@ -119,13 +130,27 @@ class DanmakuView @JvmOverloads constructor(
      */
     private var fixedStackFreeAt = LongArray(0)
 
-    /** 精华弹幕文本集合：全片重复次数达到阈值的短文本，渲染时高亮、入场时优先占行 */
+    /** 精华弹幕文本集合：同一文本在整集出现次数达到阈值的短文本 */
     private var hotTexts: Set<String> = emptySet()
 
     /** 列车锚点：列车编号 → 最后一条已入场成员，后续成员紧贴它的尾部入场 */
     private val trainAnchors = HashMap<Int, ActiveDanmaku>()
 
     private val drawPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+
+    /** 低端设备禁用弹幕动效并降低粒子密度，保证基础滚动流畅 */
+    private val deviceMotionAllowed: Boolean by lazy {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        am == null || !am.isLowRamDevice
+    }
+
+    /** 当前触发的全屏特效类型、起止弹幕时间（毫秒）；类型为 0 表示未触发 */
+    private var particleType = DanmakuParticleEffect.OFF
+    private var particleStartMs = 0L
+    private var particleEndMs = 0L
+
+    /** 当前帧已绘制的 GIF 弹幕数：超过 [MAX_ACTIVE_GIF] 后回退静态首帧，控制每帧开销 */
+    private var activeGifDrawCount = 0
 
     /** 后台烘焙线程池：位图排版与文字测量放在空闲核心上，主线程只做贴图 */
     private var bakeExecutor: ExecutorService? = null
@@ -151,7 +176,10 @@ class DanmakuView @JvmOverloads constructor(
             lastStepNanos = frameTimeNanos
             advanceTime()
             step()
-            val drawing = renderEnabled && active.isNotEmpty()
+            val particleActive = config.particleEnabled &&
+                particleType != DanmakuParticleEffect.OFF && currentTimeMs < particleEndMs &&
+                isPrepared && width > 0 && height > 0
+            val drawing = renderEnabled && (active.isNotEmpty() || particleActive)
             idleMode = !drawing && nextSpawnGapMs() > IDLE_ENTER_WINDOW_MS
             if (drawing) invalidate()
             Choreographer.getInstance().postFrameCallback(this)
@@ -170,6 +198,7 @@ class DanmakuView @JvmOverloads constructor(
         active.clear()
         mergeMap.clear()
         currentTimeMs = 0L
+        clearParticleEffect()
         renderer.configure(width, height, config)
         rebuildTracks()
         isPrepared = true
@@ -192,14 +221,21 @@ class DanmakuView @JvmOverloads constructor(
         while (index < sorted.size) {
             var end = index + 1
             while (end < sorted.size && sorted[end].timeMs == sorted[index].timeMs) end++
-            val count = end - index
-            if (count == 1) {
-                result.add(sorted[index])
+            val normalCount = (index until end).count { !isFixedTimeItem(sorted[it]) }
+            if (normalCount == 0) {
+                for (i in index until end) result.add(sorted[i])
             } else {
-                val step = (SAME_TIME_SPREAD_MS / count).coerceAtLeast(SAME_TIME_MIN_STEP_MS)
+                val step = (SAME_TIME_SPREAD_MS / normalCount).coerceAtLeast(SAME_TIME_MIN_STEP_MS)
+                var slot = 0
                 for (i in index until end) {
                     val base = sorted[i]
-                    val offset = (i - index) * step
+                    // 高级/组合 BAS 必须保持原始时间戳，否则同一组子弹幕会被错开
+                    if (isFixedTimeItem(base)) {
+                        result.add(base)
+                        continue
+                    }
+                    val offset = slot * step
+                    slot++
                     result.add(
                         if (offset == 0L) {
                             base
@@ -211,7 +247,9 @@ class DanmakuView @JvmOverloads constructor(
                                 textSize = base.textSize,
                                 color = base.color,
                                 segments = base.segments,
-                                motion = base.motion
+                                motion = base.motion,
+                                gif = base.gif,
+                                effect = base.effect
                             )
                         }
                     )
@@ -221,6 +259,10 @@ class DanmakuView @JvmOverloads constructor(
         }
         return result
     }
+
+    /** 高级 / 组合 BAS：时间轴上的位置由轨迹自身定义，不参与同秒平摊 */
+    private fun isFixedTimeItem(item: DanmakuItem): Boolean =
+        item.type == DanmakuType.SPECIAL || item.motion != null
 
     /**
      * 跑火车分组：把同一时刻附近的一小批短弹幕归为一列"火车"。
@@ -271,7 +313,9 @@ class DanmakuView @JvmOverloads constructor(
                         color = base.color,
                         segments = base.segments,
                         motion = base.motion,
-                        trainId = trainId
+                        trainId = trainId,
+                        gif = base.gif,
+                        effect = base.effect
                     )
                 )
             }
@@ -287,11 +331,10 @@ class DanmakuView @JvmOverloads constructor(
             item.text.length in TRAIN_MIN_TEXT_LENGTH..TRAIN_MAX_TEXT_LENGTH
 
     /**
-     * 统计精华弹幕文本。
+     * 统计全片高频文本。
      *
-     * 数据源普遍没有点赞数，"同一内容被大量重复"是最接近的可用热度信号：
-     * 达到阈值的文本在渲染时高亮、入场时优先占行。
-     * 图文弹幕与高级弹幕不参与：前者无法按文本比较，后者自带独立轨迹。
+     * 数据源普遍没有点赞数，同一文本在整集被大量重复是最接近的可用热度信号：
+     * 达到阈值的文本即使同屏未合并也使用精华样式；图文弹幕与高级弹幕不参与统计。
      */
     private fun collectHotTexts(list: List<DanmakuItem>): Set<String> {
         if (list.isEmpty()) return emptySet()
@@ -381,6 +424,7 @@ class DanmakuView @JvmOverloads constructor(
         mergeMap.clear()
         trainAnchors.clear()
         pending.clear()
+        clearParticleEffect()
         seekCursor(position)
         resetTrackOccupancy()
         lastUptimeMs = SystemClock.uptimeMillis()
@@ -449,6 +493,7 @@ class DanmakuView @JvmOverloads constructor(
         mergeMap.clear()
         trainAnchors.clear()
         pending.clear()
+        clearParticleEffect()
         renderer.clear()
         invalidate()
     }
@@ -517,7 +562,7 @@ class DanmakuView @JvmOverloads constructor(
                 pending.removeFirst()
                 continue
             }
-            if (!spawn(item, now, replayLate = true)) break
+            if (!spawn(item, now)) break
             pending.removeFirst()
             spawned++
         }
@@ -608,11 +653,9 @@ class DanmakuView @JvmOverloads constructor(
     /**
      * 尝试让一条弹幕入场。
      *
-     * @param replayLate 排队补发：从当前时刻起从右边缘开始滚动，
-     *   否则时间戳早于当前时刻的弹幕会一入场就出现在屏幕中间
      * @return 是否入场；轨道已满或无法渲染时返回 false
      */
-    private fun spawn(item: DanmakuItem, now: Long, replayLate: Boolean = false): Boolean {
+    private fun spawn(item: DanmakuItem, now: Long): Boolean {
         // 列车成员不参与合并：合并会改变位图宽度，整列的前后间距随之错位
         if (item.trainId == 0 && item.segments == null && item.text.isNotEmpty() &&
             item.type != DanmakuType.SPECIAL
@@ -623,7 +666,10 @@ class DanmakuView @JvmOverloads constructor(
                 now - existing.startTime <= MERGE_WINDOW_MS
             ) {
                 existing.mergeCount++
-                renderer.obtain(item, existing.mergeCount, existing.highlight)?.let {
+                // 精华弹幕：整集高频文本保持精华；普通文本同屏合并达到 ×10 才升级精华
+                val highlight = existing.highlight || existing.mergeCount >= MERGE_HIGHLIGHT_COUNT
+                existing.highlight = highlight
+                renderer.obtain(item, existing.mergeCount, highlight)?.let {
                     existing.rendered = it
                 }
                 return true
@@ -633,11 +679,10 @@ class DanmakuView @JvmOverloads constructor(
         val rendered = renderer.obtain(item, highlight = highlight) ?: return false
         // 起始时刻加随机抖动：同一批入场的弹幕若都在右边缘同一位置出发，
         // 会因宽度相近而完全重合排成整齐的列，抖动让它们错开进入视口
-        var startTime = if (replayLate) {
-            now + (Math.random() * SPAWN_JITTER_MS).toLong()
-        } else {
-            item.timeMs + (Math.random() * SPAWN_JITTER_MS).toLong()
-        }
+        // 起始时刻不早于当前时间：迟到弹幕也从右边缘入场，保证同轨道间距不被时间差压缩
+        // 高级 / 组合 BAS 必须保持同一时间轴基准，不加随机抖动，保证组合子弹幕同步落点
+        var startTime = maxOf(item.timeMs, now) +
+            if (item.type == DanmakuType.SPECIAL) 0L else (Math.random() * SPAWN_JITTER_MS).toLong()
         val duration: Long
         val zone: Int
         val track: Int
@@ -683,9 +728,9 @@ class DanmakuView @JvmOverloads constructor(
                     if (track < 0) return false
                 }
                 duration = ((width + rendered.width) / speed).toLong().coerceAtLeast(1L)
-                // 尾部完全进入屏幕后才允许下一条进入；起点取弹幕时间戳，占用时刻按实际尾部入屏时间
+                // 尾部完全进入屏幕后才允许下一条进入；占用时刻按实际尾部入屏时间并附加固定间隔
                 val tailIn = startTime + (rendered.width / speed).toLong()
-                scrollPool.occupy(track, maxOf(now, tailIn) + nextLineGapMs(highlight))
+                scrollPool.occupy(track, maxOf(now, tailIn) + nextLineGapMs())
             }
         }
         val danmaku = ActiveDanmaku(
@@ -705,7 +750,25 @@ class DanmakuView @JvmOverloads constructor(
         ) {
             mergeMap[danmaku.mergeKey] = danmaku
         }
+        triggerParticleEffect(item.effect, now)
         return true
+    }
+
+    /**
+     * 按弹幕关键词触发全屏特效：当前特效播放期间不重复触发，避免连续关键词弹幕导致常驻刷屏。
+     */
+    private fun triggerParticleEffect(effect: Int, now: Long) {
+        if (!config.particleEnabled || effect == DanmakuParticleEffect.OFF) return
+        if (now < particleEndMs) return
+        particleType = effect
+        particleStartMs = now
+        particleEndMs = now + PARTICLE_EFFECT_DURATION_MS
+    }
+
+    private fun clearParticleEffect() {
+        particleType = DanmakuParticleEffect.OFF
+        particleStartMs = 0L
+        particleEndMs = 0L
     }
 
     /** 固定弹幕所属分区：行数过少没有独立行池时并入滚动区，避免固定弹幕整批丢弃 */
@@ -765,15 +828,11 @@ class DanmakuView @JvmOverloads constructor(
     }
 
     /**
-     * 同轨道相邻弹幕的间隔：固定间隔会让弹幕呈现机械的等距排列。
-     * 精华弹幕不留间隔，只等前一条尾部入屏即可占行，密集段落里更容易上屏。
+     * 同轨道相邻弹幕的间隔：所有弹幕统一留白，随机化避免排成机械等距。
+     * 精华/合并弹幕同样需要间距，否则相邻弹幕会首尾贴在一起。
      */
-    private fun nextLineGapMs(highlight: Boolean): Long =
-        if (highlight) {
-            0L
-        } else {
-            LINE_GAP_MIN_MS + (Math.random() * (LINE_GAP_MAX_MS - LINE_GAP_MIN_MS)).toLong()
-        }
+    private fun nextLineGapMs(): Long =
+        LINE_GAP_MIN_MS + (Math.random() * (LINE_GAP_MAX_MS - LINE_GAP_MIN_MS)).toLong()
 
     /**
      * 按当前配置重排同屏弹幕（速度档位、字号、行数、播放窗口尺寸变化时调用）。
@@ -938,6 +997,7 @@ class DanmakuView @JvmOverloads constructor(
         val now = currentTimeMs
         val lineHeight = lineHeight()
         val alpha = (255 * config.alpha).toInt().coerceIn(0, 255)
+        activeGifDrawCount = 0
         // 绘制顺序：滚动 → 固定（叠塔会压在被抢占的滚动行上） → 高级弹幕（最上层）
         for (danmaku in active) {
             if (danmaku.isSpecial || !danmaku.isScroll) continue
@@ -951,9 +1011,20 @@ class DanmakuView @JvmOverloads constructor(
             if (!danmaku.isSpecial) continue
             drawSpecial(canvas, danmaku, now)
         }
+        if (config.particleEnabled && particleType != DanmakuParticleEffect.OFF && now < particleEndMs) {
+            particleRenderer.draw(
+                canvas = canvas,
+                width = width.toFloat(),
+                height = height.toFloat(),
+                timeMs = (now - particleStartMs).coerceAtLeast(0L),
+                density = if (deviceMotionAllowed) 1f else 0.5f,
+                effect = particleType
+            )
+        }
     }
 
     /** 按轨道绘制的普通弹幕：滚动/顶部固定/底部固定 */
+    @Suppress("DEPRECATION")
     private fun drawTracked(
         canvas: Canvas,
         danmaku: ActiveDanmaku,
@@ -963,8 +1034,42 @@ class DanmakuView @JvmOverloads constructor(
     ) {
         val rendered = danmaku.rendered
         val y = trackY(danmaku.zone, danmaku.track) + (lineHeight - rendered.height) / 2f
+        val elapsed = now - danmaku.startTime
+        var drawAlpha = alpha
+        var scale = 1f
+        if (deviceMotionAllowed && config.motionEnabled) {
+            // 入场仅做透明度淡入，不改变尺寸，避免与相邻弹幕重叠
+            if (elapsed in 0 until ENTER_ANIM_MS) {
+                val eased = 1f - (1f - elapsed.toFloat() / ENTER_ANIM_MS).let { it * it }
+                drawAlpha = (drawAlpha * eased).toInt()
+            }
+            if (danmaku.item.type == DanmakuType.TOP || danmaku.item.type == DanmakuType.BOTTOM) {
+                // 固定弹幕退场前淡出
+                val remain = danmaku.endTimeMs - now
+                if (remain in 0 until EXIT_FADE_MS) {
+                    drawAlpha = (drawAlpha * remain.toFloat() / EXIT_FADE_MS).toInt()
+                }
+            } else if (danmaku.highlight || danmaku.mergeCount > 1) {
+                // 精华/合并弹幕脉动：透明度呼吸 + 轻微缩放（同轨道已预留足够间距）
+                val phase = (elapsed.coerceAtLeast(0L) % PULSE_PERIOD_MS).toFloat() /
+                    PULSE_PERIOD_MS * (Math.PI * 2).toFloat()
+                val wave = sin(phase)
+                drawAlpha = (drawAlpha * (1f - BREATH_AMOUNT + BREATH_AMOUNT * (wave + 1f) / 2f)).toInt()
+                scale *= 1f + PULSE_SCALE * wave
+            }
+        }
+        drawAlpha = drawAlpha.coerceIn(0, 255)
+        val gif = danmaku.item.gif
+        val gifTime = if (gif != null) {
+            (elapsed.coerceAtLeast(0L) % gif.duration().coerceAtLeast(1)).toInt()
+        } else {
+            0
+        }
         if (danmaku.item.type == DanmakuType.TOP || danmaku.item.type == DanmakuType.BOTTOM) {
-            drawBitmap(canvas, rendered, (width - rendered.width) / 2f, y, alpha, 0f, 1f)
+            drawBitmap(
+                canvas, rendered, (width - rendered.width) / 2f, y,
+                drawAlpha, 0f, scale, scale, gif, gifTime
+            )
             return
         }
         // 起始时刻可能晚于当前时间（入场抖动），此时 progress 为负表示仍在屏幕右侧外
@@ -975,7 +1080,7 @@ class DanmakuView @JvmOverloads constructor(
         } else {
             width - travel * progress
         }
-        drawBitmap(canvas, rendered, x, y, alpha, 0f, 1f)
+        drawBitmap(canvas, rendered, x, y, drawAlpha, 0f, scale, scale, gif, gifTime)
     }
 
     /**
@@ -985,6 +1090,7 @@ class DanmakuView @JvmOverloads constructor(
      * 轨迹完全由关键帧的时间累计决定（可表达停留段）。
      * 绘制顺序排在所有轨道弹幕之后：它与普通弹幕允许重叠，且必须压在最上层。
      */
+    @Suppress("DEPRECATION")
     private fun drawSpecial(canvas: Canvas, danmaku: ActiveDanmaku, now: Long) {
         val motion = danmaku.item.motion ?: return
         val elapsed = now - danmaku.startTime
@@ -1019,25 +1125,48 @@ class DanmakuView @JvmOverloads constructor(
             x = fromX
             y = fromY
         }
-        val scaleX = width / DanmakuMetrics.DESIGN_WIDTH
-        val scaleY = height / DanmakuMetrics.DESIGN_HEIGHT
-        // rotateY 用横向压缩模拟 3D 翻转，角度越大越窄，最低保留 0.05 避免完全不可见
-        val squeeze = if (motion.rotateY == 0f) {
+        val designW = motion.designWidth.takeIf { it > 0f } ?: DanmakuMetrics.DESIGN_WIDTH
+        val designH = motion.designHeight.takeIf { it > 0f } ?: DanmakuMetrics.DESIGN_HEIGHT
+        val scaleX = width / designW
+        val scaleY = height / designH
+        // rotateY 完整翻转：余弦为正时正向压缩，为负时进入背面并水平镜像（负缩放），过 90° 后不致消失
+        val cosY = if (motion.rotateY == 0f) {
             1f
         } else {
-            cos(Math.toRadians(motion.rotateY.toDouble())).toFloat().coerceAtLeast(0.05f)
+            cos(Math.toRadians(motion.rotateY.toDouble())).toFloat()
         }
+        val backface = cosY < 0f
+        val squeeze = if (backface) {
+            -(-cosY).coerceAtLeast(0.05f)
+        } else {
+            cosY.coerceAtLeast(0.05f)
+        }
+        val gif = danmaku.item.gif
+        val gifTime = if (gif != null) {
+            (elapsed.coerceAtLeast(0L) % gif.duration().coerceAtLeast(1)).toInt()
+        } else {
+            0
+        }
+        val drawAlpha = 255f * config.alpha * alpha.coerceIn(0f, 1f) * if (backface) BACKFACE_DIM else 1f
         drawBitmap(
             canvas,
             danmaku.rendered,
             x * scaleX,
             y * scaleY,
-            (255 * config.alpha * alpha.coerceIn(0f, 1f)).toInt().coerceIn(0, 255),
+            drawAlpha.toInt().coerceIn(0, 255),
             motion.rotateZ,
-            squeeze
+            squeeze,
+            1f,
+            gif,
+            gifTime
         )
     }
 
+    /**
+     * 绘制弹幕位图（或 GIF 动图）。缩放/旋转围绕位图中心，保证入场动效与翻转不偏离轨道位置。
+     * GIF 仅在前 [MAX_ACTIVE_GIF] 个同屏动图内逐帧播放，超出回退静态首帧，避免每帧离屏层过多。
+     */
+    @Suppress("DEPRECATION")
     private fun drawBitmap(
         canvas: Canvas,
         rendered: DanmakuRenderer.Rendered,
@@ -1045,23 +1174,49 @@ class DanmakuView @JvmOverloads constructor(
         y: Float,
         alpha: Int,
         rotateZ: Float,
-        scaleX: Float
+        scaleX: Float,
+        scaleY: Float,
+        gif: Movie?,
+        gifTimeMs: Int
     ) {
         drawPaint.alpha = alpha
         // 取整绘制：滚动/居中弹幕的 x、y 都是浮点，位图落在亚像素位置会被双线性重采样，
         // 文字笔画与描边因此整体发虚（尤其描边会泛出一圈灰边）
         val px = Math.round(x).toFloat()
         val py = Math.round(y).toFloat()
-        if (rotateZ == 0f && scaleX == 1f) {
+        val activeGif = if (deviceMotionAllowed && config.motionEnabled && gif != null && gif.duration() > 0 &&
+            activeGifDrawCount < MAX_ACTIVE_GIF
+        ) {
+            gif
+        } else {
+            null
+        }
+        if (rotateZ == 0f && scaleX == 1f && scaleY == 1f && activeGif == null) {
             canvas.drawBitmap(rendered.bitmap, px, py, drawPaint)
             return
         }
         canvas.save()
         canvas.translate(px + rendered.width / 2f, py + rendered.height / 2f)
         if (rotateZ != 0f) canvas.rotate(rotateZ)
-        if (scaleX != 1f) canvas.scale(scaleX, 1f)
+        if (scaleX != 1f || scaleY != 1f) canvas.scale(scaleX, scaleY)
         canvas.translate(-rendered.width / 2f, -rendered.height / 2f)
-        canvas.drawBitmap(rendered.bitmap, 0f, 0f, drawPaint)
+        if (activeGif != null) {
+            activeGifDrawCount++
+            activeGif.setTime(gifTimeMs)
+            // Movie.draw 无 Paint 参数版本不支持透明度，用离屏层统一应用 alpha
+            val layer = canvas.saveLayerAlpha(
+                0f, 0f, rendered.width.toFloat(), rendered.height.toFloat(), alpha
+            )
+            val mw = activeGif.width()
+            val mh = activeGif.height()
+            if (mw > 0 && mh > 0) {
+                canvas.scale(rendered.width.toFloat() / mw, rendered.height.toFloat() / mh)
+            }
+            activeGif.draw(canvas, 0f, 0f)
+            canvas.restoreToCount(layer)
+        } else {
+            canvas.drawBitmap(rendered.bitmap, 0f, 0f, drawPaint)
+        }
         canvas.restore()
     }
     //endregion
@@ -1099,8 +1254,8 @@ class DanmakuView @JvmOverloads constructor(
         var startTime: Long,
         var durationMs: Long,
         var endTimeMs: Long,
-        /** 是否为精华弹幕（渲染带暖色底与边框） */
-        val highlight: Boolean = false,
+        /** 是否为精华弹幕：整集高频文本或同屏合并达到 ×10，使用专属高亮样式 */
+        var highlight: Boolean = false,
         var mergeCount: Int = 1
     ) {
         /** 合并键：文本相同但颜色/字号不同时不能合并，否则角标会复用错误外观的位图 */
@@ -1171,6 +1326,9 @@ class DanmakuView @JvmOverloads constructor(
     )
 
     private companion object {
+        /** rotateY 翻到背面时的亮度衰减，模拟背面受光较弱 */
+        const val BACKFACE_DIM = 0.78f
+
         /** 行数上限：防止异常配置把屏幕切得无法阅读 */
         const val MAX_LINES = 20
 
@@ -1232,6 +1390,13 @@ class DanmakuView @JvmOverloads constructor(
         /** 同内容合并的有效窗口：超出窗口的相同文本重新入场，避免内容堆在错误的时间点 */
         const val MERGE_WINDOW_MS = 3000L
 
+        /** 精华弹幕阈值：同屏合并数量达到该值（显示 ×10 起）才切换专属红金高亮样式 */
+        const val MERGE_HIGHLIGHT_COUNT = 10
+
+        /** 全片高频精华阈值：同一文本整集出现次数达到该值即视为精华，文本过短不计 */
+        const val HOT_MIN_COUNT = 20
+        const val HOT_MIN_TEXT_LENGTH = 2
+
         /**
          * 待入场队列的等待上限与长度上限。
          * 三秒内的延迟在观感上仍算"当前聊的内容"，再久就会明显滞后于画面。
@@ -1245,24 +1410,37 @@ class DanmakuView @JvmOverloads constructor(
         /** 偏差超过该值时直接对齐时间轴（平移同屏弹幕），不再逐帧追赶 */
         const val CLOCK_SNAP_THRESHOLD_MS = 1000L
 
-        /** 同轨道相邻弹幕的随机间隔范围（毫秒） */
-        const val LINE_GAP_MIN_MS = 120L
-        const val LINE_GAP_MAX_MS = 320L
+        /** 同轨道相邻弹幕的随机间隔范围（毫秒）：需容纳精华脉动放大与合并角标宽度 */
+        const val LINE_GAP_MIN_MS = 200L
+        const val LINE_GAP_MAX_MS = 420L
 
-        /** 精华弹幕：同一文本在全片的出现次数达到该值即视为精华，文本过短不计 */
-        const val HOT_MIN_COUNT = 5
-        const val HOT_MIN_TEXT_LENGTH = 2
-
-        /** 跑火车：单列条数、单条与整列字符上限，以及相邻时间差与两次发车的冷却窗口 */
-        const val TRAIN_MIN_LENGTH = 4
-        const val TRAIN_MAX_LENGTH = 6
+        /** 跑火车：单列至少 3 条、最多 8 条，相邻间隔 700ms，两次发车冷却 800ms */
+        const val TRAIN_MIN_LENGTH = 3
+        const val TRAIN_MAX_LENGTH = 8
         const val TRAIN_MIN_TEXT_LENGTH = 1
-        const val TRAIN_MAX_TEXT_LENGTH = 10
-        const val TRAIN_MAX_CHARS = 24
-        const val TRAIN_GAP_MS = 200L
-        const val TRAIN_COOLDOWN_MS = 1500L
+        const val TRAIN_MAX_TEXT_LENGTH = 14
+        const val TRAIN_MAX_CHARS = 36
+        const val TRAIN_GAP_MS = 700L
+        const val TRAIN_COOLDOWN_MS = 800L
 
         /** 弹幕与画面上下边缘的留白（dp） */
         const val VERTICAL_INSET_DP = 6f
+
+        /** 入场淡入时长（只改透明度，不改尺寸） */
+        const val ENTER_ANIM_MS = 220L
+
+        /** 固定弹幕退场淡出时长 */
+        const val EXIT_FADE_MS = 260L
+
+        /** 精华/合并弹幕脉动周期、透明度呼吸幅度与缩放幅度 */
+        const val PULSE_PERIOD_MS = 700L
+        const val BREATH_AMOUNT = 0.12f
+        const val PULSE_SCALE = 0.025f
+
+        /** 同屏 GIF 动图上限：超出回退静态首帧 */
+        const val MAX_ACTIVE_GIF = 8
+
+        /** 单次全屏特效持续时间（毫秒），期间不重复触发 */
+        const val PARTICLE_EFFECT_DURATION_MS = 6000L
     }
 }

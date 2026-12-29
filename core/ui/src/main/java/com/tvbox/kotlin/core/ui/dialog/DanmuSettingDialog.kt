@@ -6,6 +6,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
@@ -48,11 +52,12 @@ import java.text.DecimalFormat
 
 /**
  * 弹幕设置对话框（Compose 版）：
- * 开关、玩法（随机颜色/花式）、速度、大小、行数、透明度、弹幕接口、在线搜索、恢复源弹幕。
+ * 开关、弹幕玩法分组（花式弹幕、随机颜色、弹幕脉动、全屏特效，均不选即关闭玩法，
+ * 花式样式作为其子分组，随花式弹幕开关启用/置灰）、速度、大小、行数、透明度、
+ * 弹幕接口、在线搜索、恢复源弹幕。
  * 尺寸为 vs_420 宽。
  *
- * 事件语义：随机颜色变更需重载（needReload=true）；
- * 开关只控制显隐，速度/大小/行数/透明度/花式仅应用设置即可生效（needReload=false）。
+ * 事件语义：全部选项仅应用设置即可生效（needReload=false），随机颜色在渲染期取色无需重载弹幕。
  */
 class DanmuSettingDialog(
     context: Context,
@@ -75,6 +80,15 @@ class DanmuSettingDialog(
     )
     private var fancy by mutableStateOf(
         AppPreferencesHolder.getBoolean(AppConstants.DANMU_FANCY, false)
+    )
+    private var fancyStyle by mutableIntStateOf(
+        AppPreferencesHolder.getInt(AppConstants.DANMU_FANCY_STYLE, 1).let { if (it in 1..12) it else 1 }
+    )
+    private var motionEnabled by mutableStateOf(
+        AppPreferencesHolder.getBoolean(AppConstants.DANMU_MOTION, true)
+    )
+    private var particleEnabled by mutableStateOf(
+        AppPreferencesHolder.getInt(AppConstants.DANMU_PARTICLE, 0) != 0
     )
     private var speedIndex by mutableIntStateOf(
         speeds.indexOf(AppPreferencesHolder.getFloat(AppConstants.DANMU_SPEED, 1.5f))
@@ -129,46 +143,107 @@ class DanmuSettingDialog(
                         // 开关只控制显隐：已解析的弹幕保留，重新开启按当前进度续播
                         onChanged(open, false)
                     }
-                    ChoiceRow(
-                        label = stringResource(uiR.string.danmu_mode),
-                        options = listOf(
-                            stringResource(uiR.string.state_off),
-                            stringResource(uiR.string.danmu_random_color),
-                            stringResource(uiR.string.danmu_fancy),
-                        ),
-                        selected = 0,
-                        checked = { position ->
-                            when (position) {
-                                0 -> !randomColor && !fancy
-                                1 -> randomColor
-                                else -> fancy
+                    DanmuGroupCard(title = stringResource(uiR.string.danmu_mode)) {
+                        val modes = listOf(
+                            stringResource(uiR.string.danmu_fancy) to fancy,
+                            stringResource(uiR.string.danmu_random_color) to randomColor,
+                            stringResource(uiR.string.danmu_motion) to motionEnabled,
+                            stringResource(uiR.string.danmu_particle) to particleEnabled,
+                        )
+                        // 四种玩法各自独立开关，均不选即视为关闭玩法
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(polarisVs(5)),
+                        ) {
+                            modes.forEachIndexed { index, (label, checked) ->
+                                ChoiceChip(
+                                    text = if (checked) "√ $label" else label,
+                                    selected = checked,
+                                    modifier = Modifier.weight(1f),
+                                    compact = true,
+                                ) {
+                                    when (index) {
+                                        0 -> {
+                                            fancy = !fancy
+                                            AppPreferencesHolder.putBooleanSync(
+                                                AppConstants.DANMU_FANCY,
+                                                fancy,
+                                            )
+                                            AppPreferencesHolder.putIntSync(
+                                                AppConstants.DANMU_FANCY_STYLE,
+                                                fancyStyle,
+                                            )
+                                            onChanged(
+                                                AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false),
+                                                false,
+                                            )
+                                        }
+                                        1 -> {
+                                            randomColor = !randomColor
+                                            AppPreferencesHolder.putBooleanSync(
+                                                AppConstants.DANMU_COLOR,
+                                                randomColor,
+                                            )
+                                            onChanged(
+                                                AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false),
+                                                false,
+                                            )
+                                        }
+                                        2 -> {
+                                            motionEnabled = !motionEnabled
+                                            AppPreferencesHolder.putBooleanSync(
+                                                AppConstants.DANMU_MOTION,
+                                                motionEnabled,
+                                            )
+                                            onChanged(
+                                                AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false),
+                                                false,
+                                            )
+                                        }
+                                        else -> {
+                                            particleEnabled = !particleEnabled
+                                            AppPreferencesHolder.putIntSync(
+                                                AppConstants.DANMU_PARTICLE,
+                                                if (particleEnabled) 1 else 0,
+                                            )
+                                            onChanged(
+                                                AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false),
+                                                false,
+                                            )
+                                        }
+                                    }
+                                }
                             }
-                        },
-                    ) { position ->
-                        when (position) {
-                            0 -> {
-                                if (!randomColor && !fancy) return@ChoiceRow
-                                randomColor = false
-                                fancy = false
-                                AppPreferencesHolder.putBooleanSync(AppConstants.DANMU_COLOR, false)
-                                AppPreferencesHolder.putBooleanSync(AppConstants.DANMU_FANCY, false)
-                                onChanged(
-                                    AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false),
-                                    true,
-                                )
-                            }
-                            1 -> {
-                                randomColor = !randomColor
-                                AppPreferencesHolder.putBooleanSync(AppConstants.DANMU_COLOR, randomColor)
-                                onChanged(
-                                    AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false),
-                                    true,
-                                )
-                            }
-                            else -> {
-                                fancy = !fancy
-                                AppPreferencesHolder.putBooleanSync(AppConstants.DANMU_FANCY, fancy)
-                                // 花式背景在渲染期生成，切换无需重新解析弹幕
+                        }
+                        DanmuGroupCard(
+                            title = stringResource(uiR.string.danmu_fancy_style),
+                            enabled = fancy,
+                            nested = true,
+                        ) {
+                            ChoiceRow(
+                                label = "",
+                                options = listOf(
+                                    stringResource(uiR.string.danmu_fancy_random),
+                                    stringResource(uiR.string.danmu_fancy_simple),
+                                    stringResource(uiR.string.danmu_fancy_capsule),
+                                    stringResource(uiR.string.danmu_fancy_neon),
+                                    stringResource(uiR.string.danmu_fancy_badge),
+                                    stringResource(uiR.string.danmu_fancy_sign),
+                                    stringResource(uiR.string.danmu_fancy_esport),
+                                    stringResource(uiR.string.danmu_fancy_sticker),
+                                    stringResource(uiR.string.danmu_fancy_holo),
+                                    stringResource(uiR.string.danmu_fancy_sparkle),
+                                    stringResource(uiR.string.danmu_fancy_underline),
+                                    stringResource(uiR.string.danmu_fancy_gradient),
+                                ),
+                                // 存储值与 DanmakuFancyStyle 一致：5 随机 / 1 简约 / 2 胶囊 / 3 霓虹 / 4 徽章 / 6 灯牌 / 7 斜切 / 8 贴纸 / 9 流光 / 10 星饰 / 11 底线 / 12 渐变
+                                selected = FANCY_STYLE_VALUES.indexOf(fancyStyle),
+                                enabled = fancy,
+                                wrap = true,
+                                compact = true,
+                            ) { position ->
+                                fancyStyle = FANCY_STYLE_VALUES[position]
+                                AppPreferencesHolder.putIntSync(AppConstants.DANMU_FANCY_STYLE, fancyStyle)
                                 onChanged(
                                     AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false),
                                     false,
@@ -304,6 +379,7 @@ class DanmuSettingDialog(
                     PolarisDialogSettingRow(
                         label = stringResource(uiR.string.danmu_api_title),
                         value = apiLabel,
+                        height = polarisVs(40),
                     ) {
                         DanmuApiDialog(context) { url -> apiLabel = customApiLabel(url) }.show()
                     }
@@ -320,39 +396,106 @@ class DanmuSettingDialog(
     private fun customApiLabel(url: String): String =
         if (url.trim().trimEnd('/') == AppConstants.DEFAULT_DANMU_API) "" else url
 
+    @OptIn(ExperimentalLayoutApi::class)
     @androidx.compose.runtime.Composable
     private fun ChoiceRow(
         label: String,
         options: List<String>,
         selected: Int,
         checked: ((Int) -> Boolean)? = null,
+        enabled: Boolean = true,
+        wrap: Boolean = false,
+        compact: Boolean = false,
         onSelect: (Int) -> Unit,
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = polarisVs(5)),
-            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(vertical = if (compact) polarisVs(3) else polarisVs(5)),
+            verticalAlignment = if (wrap) Alignment.Top else Alignment.CenterVertically,
         ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.width(polarisVs(10)))
-            // 选项保持自然宽度并支持横向滚动，平分剩余宽度会把文字挤压变形
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(polarisVs(5)),
-            ) {
-                options.forEachIndexed { index, option ->
-                    val isChecked = checked?.invoke(index) ?: (index == selected)
-                    ChoiceChip(
-                        text = if (isChecked) "√ $option" else option,
-                        selected = isChecked,
-                    ) { onSelect(index) }
+            if (label.isNotEmpty()) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.45f),
+                )
+                Spacer(Modifier.width(polarisVs(10)))
+            }
+            if (wrap) {
+                // 按可用宽度自动换行，不横向滚动
+                FlowRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(polarisVs(5)),
+                    verticalArrangement = Arrangement.spacedBy(polarisVs(5)),
+                ) {
+                    ChoiceChips(options, selected, checked, enabled, compact, onSelect)
+                }
+            } else {
+                // 选项保持自然宽度并支持横向滚动，平分剩余宽度会把文字挤压变形
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(polarisVs(5)),
+                ) {
+                    ChoiceChips(options, selected, checked, enabled, compact, onSelect)
                 }
             }
+        }
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun ChoiceChips(
+        options: List<String>,
+        selected: Int,
+        checked: ((Int) -> Boolean)?,
+        enabled: Boolean,
+        compact: Boolean,
+        onSelect: (Int) -> Unit,
+    ) {
+        options.forEachIndexed { index, option ->
+            val isChecked = checked?.invoke(index) ?: (index == selected)
+            ChoiceChip(
+                text = if (isChecked) "√ $option" else option,
+                selected = isChecked,
+                enabled = enabled,
+                compact = compact,
+            ) { onSelect(index) }
+        }
+    }
+
+    /** 分组框：线框与标题样式对齐画面设置的分组卡片；nested 用于子分组，线框更轻 */
+    @androidx.compose.runtime.Composable
+    private fun DanmuGroupCard(
+        title: String,
+        enabled: Boolean = true,
+        nested: Boolean = false,
+        content: @androidx.compose.runtime.Composable ColumnScope.() -> Unit,
+    ) {
+        val shape = RoundedCornerShape(if (nested) 10.dp else 12.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = if (nested) polarisVs(2) else polarisVs(5))
+                .border(
+                    1.dp,
+                    MaterialTheme.colorScheme.outline.copy(alpha = if (nested) 0.22f else 0.35f),
+                    shape,
+                )
+                .clip(shape)
+                .padding(
+                    horizontal = polarisVs(if (nested) 10 else 12),
+                    vertical = polarisVs(if (nested) 6 else 8),
+                ),
+            verticalArrangement = Arrangement.spacedBy(polarisVs(if (nested) 4 else 5)),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                    alpha = if (enabled) 1f else 0.45f
+                ),
+            )
+            content()
         }
     }
 
@@ -361,9 +504,11 @@ class DanmuSettingDialog(
         text: String,
         selected: Boolean,
         modifier: Modifier = Modifier,
+        enabled: Boolean = true,
+        compact: Boolean = false,
         onClick: () -> Unit,
     ) {
-        val shape = RoundedCornerShape(10.dp)
+        val shape = RoundedCornerShape(if (compact) 8.dp else 10.dp)
         var focused by remember { mutableStateOf(false) }
         // 选中只换背景与文字色，聚焦只由 polarisFocus 绘制单层白描边，避免双重边框
         val background = when {
@@ -374,20 +519,28 @@ class DanmuSettingDialog(
         Box(
             modifier = modifier
                 // 单字选项（快/慢）也要保持固定交互宽度，避免按钮随文字缩成小方块
-                .heightIn(min = polarisVs(36))
-                .widthIn(min = polarisVs(56))
+                .heightIn(min = polarisVs(if (compact) 30 else 36))
+                .widthIn(min = polarisVs(if (compact) 40 else 56))
+                .alpha(if (enabled) 1f else 0.45f)
                 .clip(shape)
                 .background(background, shape)
-                .onFocusChanged { focused = it.isFocused }
-                .polarisFocus(
-                    shape = shape,
-                    scale = 1.02f,
-                    focusRing = 2.dp,
-                    // 聚焦底色由本组件自行绘制，关闭统一底色避免双层提亮
-                    focusBackground = Color.Transparent,
-                    onClick = onClick,
+                .then(
+                    if (enabled) {
+                        Modifier
+                            .onFocusChanged { focused = it.isFocused }
+                            .polarisFocus(
+                                shape = shape,
+                                scale = 1.02f,
+                                focusRing = 2.dp,
+                                // 聚焦底色由本组件自行绘制，关闭统一底色避免双层提亮
+                                focusBackground = Color.Transparent,
+                                onClick = onClick,
+                            )
+                    } else {
+                        Modifier
+                    }
                 )
-                .padding(horizontal = polarisVs(12)),
+                .padding(horizontal = polarisVs(if (compact) 9 else 12)),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -446,5 +599,10 @@ class DanmuSettingDialog(
                 )
             }
         }
+    }
+
+    private companion object {
+        /** 样式存储值顺序：与 DanmakuFancyStyle 一致 */
+        val FANCY_STYLE_VALUES = intArrayOf(5, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12)
     }
 }
