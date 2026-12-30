@@ -98,7 +98,9 @@ class DanmakuItem(
     @Suppress("DEPRECATION")
     val gif: Movie? = null,
     /** 弹幕文本触发的全屏特效类型，取值见 [DanmakuParticleEffect]，0 表示不触发 */
-    val effect: Int = 0
+    val effect: Int = 0,
+    /** 源侧已合并数量（文本后缀 xN），作为初始合并数与脉动判定依据 */
+    val sourceMergeCount: Int = 1
 )
 
 /** 弹幕渲染尺寸基准（B 站播放器设计分辨率） */

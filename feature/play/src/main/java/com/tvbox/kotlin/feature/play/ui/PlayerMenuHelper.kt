@@ -93,7 +93,8 @@ object PlayerMenuHelper {
                     .ifEmpty { context.getString(CoreUiR.string.vod_audio) }
             },
             select = selectedIdx,
-            autoWidth = true
+            autoWidth = true,
+            centerText = true
         ) { bean, _ ->
             switchExoAudioTrack(videoView, bean, playKey)
         }.show()
@@ -124,7 +125,8 @@ object PlayerMenuHelper {
             trackInfo,
             { bean -> bean.name.ifEmpty { context.getString(CoreUiR.string.vod_video) } },
             select = selectedIdx,
-            autoWidth = true
+            autoWidth = true,
+            centerText = true
         ) { bean, _ ->
             switchExoVideoTrack(videoView, bean)
         }.show()
@@ -333,33 +335,54 @@ object PlayerMenuHelper {
     }
 
     /**
-     * 组装音频轨道详情（声道/编码/标签，按 语言 → 声道 → 编码 展示顺序）。
-     * 编码经 [friendlyCodec] 映射为简明解码类型（Dolby/DTS 家族）；
-     * 声道经 [channelLabel] 映射为环绕声标签；跳过 und/未知 等无效 label。
+     * 组装音频轨道详情（label → 声道 → 编码），识别杜比全景声 / DTS:X：
+     * EAC3-JOC/AC4 等 Atmos 载体用全景声替代编码名，TrueHD/DTS-HD 保留编码并附加音效标识。
      */
     private fun buildAudioDetail(format: Format): String {
         val parts = mutableListOf<String>()
-        format.label?.takeIf { it.isNotBlank() && !it.equals("und", true) && it != "未知" }?.let { parts.add(it) }
+        val label = format.label?.takeIf { it.isNotBlank() && !it.equals("und", true) && it != "未知" }
+        val meta = "${format.codecs.orEmpty()} ${format.sampleMimeType.orEmpty()} ${label.orEmpty()}".lowercase()
+        val atmos = ATMOS_TOKENS.any { meta.contains(it) }
+        val dtsx = DTSX_TOKENS.any { meta.contains(it) }
+        val labelText = label.orEmpty().lowercase()
+        val labelHasAtmos = ATMOS_TOKENS.any { labelText.contains(it) }
         val codec = format.codecs?.takeIf { it.isNotBlank() }
             ?: format.sampleMimeType?.substringAfter('/', "")?.takeIf { it.isNotBlank() }
+        val codecKey = codec?.substringBefore('.')?.lowercase().orEmpty()
+        val codecText = if (atmos && !labelHasAtmos && codecKey in ATMOS_CODEC_KEYS) {
+            "杜比全景声"
+        } else {
+            friendlyCodec(codec)
+        }
+        label?.let { parts.add(it) }
         channelLabel(format.channelCount).takeIf { it.isNotEmpty() }?.let { parts.add(it) }
-        friendlyCodec(codec).takeIf { it.isNotEmpty() }?.let { parts.add(it) }
+        if (codecText.isNotEmpty()) parts.add(codecText)
+        val shown = parts.joinToString(" ").lowercase()
+        if (atmos && ATMOS_TOKENS.none { shown.contains(it) }) parts.add("杜比全景声")
+        if (dtsx && DTSX_TOKENS.none { shown.contains(it) }) parts.add("DTS:X")
         return parts.joinToString(" / ")
     }
 
-    /**
-     * 解码类型识别：codecs/MIME 子类型映射为简明大写编码名。
-     * 覆盖主流杜比/DTS 家族（AC3/EAC3/DTS/DTS-HD/TrueHD）与常见格式（AAC/MP3/FLAC/OPUS/VORBIS），
-     * 未知编码原样大写兜底。
-     */
+    /** 音效标识识别词（按 codecs/MIME/label 小写匹配） */
+    private val ATMOS_TOKENS = arrayOf("atmos", "全景声", "joc")
+    private val DTSX_TOKENS = arrayOf("dts:x", "dtsx", "dts-x")
+
+    /** Atmos 常见载体编码：E-AC3(JOC)/AC3/AC-4 */
+    private val ATMOS_CODEC_KEYS = setOf(
+        "ec-3", "eac3", "eac3-joc", "eac3+joc", "ac-3", "ac3", "ac-4", "ac4"
+    )
+
+    /** 编码标识映射为显示名（AC3/EAC3/AC4/DTS 家族/TrueHD/AAC 等），未知编码原样大写 */
     private fun friendlyCodec(codec: String?): String {
         if (codec.isNullOrBlank()) return ""
         // 取点号前主标识（如 "mp4a.40.2" → "mp4a"）
         val key = codec.substringBefore('.').lowercase()
         return when (key) {
             "ac-3", "ac3" -> "AC3"
-            "ec-3", "eac3" -> "EAC3"
+            "ec-3", "eac3", "eac3-joc", "eac3+joc" -> "EAC3"
+            "ac-4", "ac4" -> "AC4"
             "dts-hd", "dtshd" -> "DTS-HD"
+            "dtsx", "dts:x", "dts-x" -> "DTS:X"
             "dts" -> "DTS"
             "truehd" -> "TrueHD"
             "mp4a", "aac" -> "AAC"

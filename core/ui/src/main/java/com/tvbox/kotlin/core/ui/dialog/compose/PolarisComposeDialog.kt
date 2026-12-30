@@ -480,6 +480,7 @@ fun PolarisDialogOption(
     selected: Boolean,
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester? = null,
+    centerText: Boolean = false,
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -505,7 +506,7 @@ fun PolarisDialogOption(
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .polarisFocus(shape = shape, scale = 1f, focusRing = 2.dp, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 9.dp),
-        contentAlignment = Alignment.CenterStart,
+        contentAlignment = if (centerText) Alignment.Center else Alignment.CenterStart,
     ) {
         Text(
             text = text,
@@ -514,8 +515,10 @@ fun PolarisDialogOption(
                 if (focused || selected) FontWeight.SemiBold else FontWeight.Normal
             ),
             color = contentColor,
+            textAlign = if (centerText) TextAlign.Center else TextAlign.Start,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = if (centerText) Modifier.fillMaxWidth() else Modifier,
         )
     }
 }
@@ -665,6 +668,7 @@ fun PolarisDialogTextField(
  * @param widthMm 面板宽度（虚拟毫米，横屏按 1280、竖屏按 720 换算），-1 表示用默认宽度
  * @param widthPx 面板宽度（像素），>0 时优先于 [widthMm]
  * @param autoWidth 按最长选项文本测量宽度
+ * @param centerText 选项文本水平居中
  */
 @Composable
 fun PolarisGridSelectPanel(
@@ -677,6 +681,7 @@ fun PolarisGridSelectPanel(
     widthMm: Int = -1,
     widthPx: Int = -1,
     autoWidth: Boolean = false,
+    centerText: Boolean = false,
     footerText: String? = null,
     onFooterClick: (() -> Unit)? = null,
 ) {
@@ -793,6 +798,7 @@ fun PolarisGridSelectPanel(
                                 selected = index == selected,
                                 modifier = Modifier.weight(1f),
                                 focusRequester = if (index == focusIndex) initialRequester else null,
+                                centerText = centerText,
                                 onClick = {
                                     onSelected(index)
                                     onDismiss()

@@ -192,7 +192,7 @@ object DanmuLoader {
      * @param danmu 弹幕来源：HTTP(S) URL、proxy://、base64 字符串或纯 XML/JSON 内容
      * @param view 目标弹幕视图
      * @param startPosition 加载完成后弹幕起始位置（毫秒）提供器，取当时播放进度以同步弹幕与视频
-     * @param clockPosition 线程安全的播放位置推算值提供器（毫秒），用于每帧校准弹幕时钟；
+     * @param clockPosition 线程安全的播放位置推算值提供器（浮点毫秒），用于每帧校准弹幕时钟；
      * 返回 0 表示位置未就绪，此时退回真实时间推进
      * @param remoteFetcher 远程内容拉取器。本地代理地址（127.0.0.1/localhost）优先使用
      * 该拉取器（实现层直调爬虫 proxyLocal，与端口占位无关），未提供时回退 HTTP 拉取
@@ -208,7 +208,7 @@ object DanmuLoader {
         view: DanmakuView,
         startPosition: () -> Long = { 0L },
         videoPlaying: () -> Boolean = { true },
-        clockPosition: () -> Long = { 0L },
+        clockPosition: () -> Double = { 0.0 },
         remoteFetcher: (suspend (String) -> String?)? = null,
         onContent: ((String) -> Unit)? = null,
         isLatest: () -> Boolean = { true },
@@ -1156,9 +1156,11 @@ object DanmuLoader {
         val hasImage = raw.pieces.any { it is RawPiece.Image }
         if (!hasImage) {
             if (text.isBlank()) return null
+            val (body, sourceMergeCount) = splitSourceMergeSuffix(text)
             return DanmakuItem(
-                raw.timeMs, raw.type, text, raw.textSize, raw.color, null, raw.motion,
-                effect = detectParticleEffect(text)
+                raw.timeMs, raw.type, body, raw.textSize, raw.color, null, raw.motion,
+                effect = detectParticleEffect(body),
+                sourceMergeCount = sourceMergeCount
             )
         }
         val segments = ArrayList<DanmakuSegment>(raw.pieces.size)
@@ -1174,9 +1176,11 @@ object DanmuLoader {
         if (segments.none { it is DanmakuSegment.Image }) {
             // 图片全部加载失败：保留文字部分，纯表情弹幕直接丢弃
             if (text.isBlank()) return null
+            val (body, sourceMergeCount) = splitSourceMergeSuffix(text)
             return DanmakuItem(
-                raw.timeMs, raw.type, text, raw.textSize, raw.color, null, raw.motion,
-                effect = detectParticleEffect(text)
+                raw.timeMs, raw.type, body, raw.textSize, raw.color, null, raw.motion,
+                effect = detectParticleEffect(body),
+                sourceMergeCount = sourceMergeCount
             )
         }
         // 仅单张图片弹幕启用 GIF 逐帧播放：混排文本/多图时保持整条烘焙位图，避免局部动画错位
@@ -1186,6 +1190,15 @@ object DanmuLoader {
             raw.timeMs, raw.type, text, raw.textSize, raw.color, segments, raw.motion,
             gif = gif, effect = detectParticleEffect(text)
         )
+    }
+
+    /** 拆分源侧合并后缀（如「原文 x2」），返回正文与初始合并数量 */
+    private fun splitSourceMergeSuffix(text: String): Pair<String, Int> {
+        val match = SOURCE_MERGE_SUFFIX.matchEntire(text) ?: return text to 1
+        val count = match.groupValues[2].toIntOrNull() ?: return text to 1
+        val base = match.groupValues[1]
+        if (base.isEmpty() || count < 2) return text to 1
+        return base to count
     }
 
     /** 按弹幕文本关键词解析全屏特效：同类关键词只在命中时返回一种，未命中不触发 */
@@ -1210,7 +1223,13 @@ object DanmuLoader {
     /** 缺省弹幕字号（B 站单位） */
     private const val DEFAULT_TEXT_SIZE = 25f
 
-    /** 全屏特效触发关键词：命中对应文本时由弹幕视图触发一段粒子动画，按排序优先级取第一个命中 */
+    /** 后缀分隔空白：源侧用细空格 U+200A 等 Unicode 空白（Java \s 不包含） */
+    private const val MERGE_SPACE = "[\\s\\u00A0\\u1680\\u2000-\\u200A\\u200B\\u202F\\u205F\\u3000\\uFEFF]*"
+
+    /** 源侧合并数量后缀：原文 x2 / 原文×264（数量限 1~4 位数字） */
+    private val SOURCE_MERGE_SUFFIX = Regex("(.+?)$MERGE_SPACE[xX×]$MERGE_SPACE([0-9]{1,4})$MERGE_SPACE")
+
+    /** 全屏特效触发关键词：按声明顺序取第一个命中，未命中不触发 */
     private val WARN_KEYWORDS = listOf("前方高能", "高能预警", "核能预警")
     private val COIN_KEYWORDS = listOf("红包", "发财", "暴富", "欧皇", "金币", "中奖")
     private val CONFETTI_KEYWORDS = listOf("礼花", "彩带", "庆祝", "恭喜", "夺冠", "胜利", "生日快乐", "生日")

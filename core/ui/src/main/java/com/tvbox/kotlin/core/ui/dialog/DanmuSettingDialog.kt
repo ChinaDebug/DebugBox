@@ -42,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import com.tvbox.kotlin.core.common.AppConstants
 import com.tvbox.kotlin.core.common.util.AppPreferencesHolder
 import com.tvbox.kotlin.core.design.focus.polarisFocus
+import com.tvbox.kotlin.core.design.window.LocalWindowSize
+import com.tvbox.kotlin.core.design.window.PolarisWindowSize
 import com.tvbox.kotlin.core.ui.R as uiR
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisComposeDialog
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisDialogButton
@@ -55,7 +57,7 @@ import java.text.DecimalFormat
  * 开关、弹幕玩法分组（花式弹幕、随机颜色、弹幕脉动、全屏特效，均不选即关闭玩法，
  * 花式样式作为其子分组，随花式弹幕开关启用/置灰）、速度、大小、行数、透明度、
  * 弹幕接口、在线搜索、恢复源弹幕。
- * 尺寸为 vs_420 宽。
+ * 手机按窗口档位适配卡片尺寸；播放界面底部搜索与接口并排，设置页保留整行接口项。
  *
  * 事件语义：全部选项仅应用设置即可生效（needReload=false），随机颜色在渲染期取色无需重载弹幕。
  */
@@ -110,10 +112,28 @@ class DanmuSettingDialog(
 
     init {
         setDialogContent { close ->
-            val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.74f).dp
+            val windowSize = LocalWindowSize.current
+            val configuration = LocalConfiguration.current
+            val phoneLandscape = windowSize == PolarisWindowSize.Medium
+            val contentPadding = polarisVs(if (phoneLandscape) 24 else 30)
+            val cardWidth = when (windowSize) {
+                PolarisWindowSize.Compact -> polarisVs(560)
+                PolarisWindowSize.Medium -> (configuration.screenWidthDp * 0.68f).dp
+                PolarisWindowSize.Expanded -> polarisVs(420)
+            }
+            val maxHeight = if (phoneLandscape) {
+                // 手机横屏：卡片占满可用高度，预留外侧留白
+                (configuration.screenHeightDp.dp - contentPadding * 2 - 56.dp)
+                    .coerceAtLeast(polarisVs(200))
+            } else {
+                (configuration.screenHeightDp * if (windowSize == PolarisWindowSize.Compact) 0.78f else 0.74f).dp
+            }
             val restoreAction = onRestoreSource
             val searchAction = onSearchOnline
-            PolarisDialogCard(maxWidth = polarisVs(420), contentPadding = polarisVs(30)) {
+            val openApiDialog = {
+                DanmuApiDialog(context) { url -> apiLabel = customApiLabel(url) }.show()
+            }
+            PolarisDialogCard(maxWidth = cardWidth, contentPadding = contentPadding) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -154,70 +174,63 @@ class DanmuSettingDialog(
                             stringResource(uiR.string.danmu_motion) to motionEnabled,
                             stringResource(uiR.string.danmu_particle) to particleEnabled,
                         )
-                        // 四种玩法各自独立开关，均不选即视为关闭玩法
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(polarisVs(5)),
-                        ) {
-                            modes.forEachIndexed { index, (label, checked) ->
-                                ChoiceChip(
-                                    text = if (checked) "√ $label" else label,
-                                    selected = checked,
-                                    enabled = danmuOn,
-                                    modifier = Modifier.weight(1f),
-                                    compact = true,
-                                ) {
-                                    when (index) {
-                                        0 -> {
-                                            fancy = !fancy
-                                            AppPreferencesHolder.putBooleanSync(
-                                                AppConstants.DANMU_FANCY,
-                                                fancy,
-                                            )
-                                            AppPreferencesHolder.putIntSync(
-                                                AppConstants.DANMU_FANCY_STYLE,
-                                                fancyStyle,
-                                            )
-                                            onChanged(
-                                                AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false),
-                                                false,
-                                            )
-                                        }
-                                        1 -> {
-                                            randomColor = !randomColor
-                                            AppPreferencesHolder.putBooleanSync(
-                                                AppConstants.DANMU_COLOR,
-                                                randomColor,
-                                            )
-                                            onChanged(
-                                                AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false),
-                                                false,
-                                            )
-                                        }
-                                        2 -> {
-                                            motionEnabled = !motionEnabled
-                                            AppPreferencesHolder.putBooleanSync(
-                                                AppConstants.DANMU_MOTION,
-                                                motionEnabled,
-                                            )
-                                            onChanged(
-                                                AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false),
-                                                false,
-                                            )
-                                        }
-                                        else -> {
-                                            particleEnabled = !particleEnabled
-                                            AppPreferencesHolder.putIntSync(
-                                                AppConstants.DANMU_PARTICLE,
-                                                if (particleEnabled) 1 else 0,
-                                            )
-                                            onChanged(
-                                                AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false),
-                                                false,
-                                            )
+                        // 四种玩法独立开关；窄屏两列避免勾选文案被缩略，大屏单行四列
+                        val modeColumns = if (windowSize == PolarisWindowSize.Expanded) 4 else 2
+                        modes.chunked(modeColumns).forEachIndexed { rowIndex, rowModes ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(polarisVs(5)),
+                            ) {
+                                rowModes.forEachIndexed { columnIndex, (label, checked) ->
+                                    val index = rowIndex * modeColumns + columnIndex
+                                    ChoiceChip(
+                                        text = if (checked) "√ $label" else label,
+                                        selected = checked,
+                                        enabled = danmuOn,
+                                        modifier = Modifier.weight(1f),
+                                        compact = true,
+                                    ) {
+                                        when (index) {
+                                            0 -> {
+                                                fancy = !fancy
+                                                AppPreferencesHolder.putBooleanSync(
+                                                    AppConstants.DANMU_FANCY,
+                                                    fancy,
+                                                )
+                                                AppPreferencesHolder.putIntSync(
+                                                    AppConstants.DANMU_FANCY_STYLE,
+                                                    fancyStyle,
+                                                )
+                                                notifyChanged()
+                                            }
+                                            1 -> {
+                                                randomColor = !randomColor
+                                                AppPreferencesHolder.putBooleanSync(
+                                                    AppConstants.DANMU_COLOR,
+                                                    randomColor,
+                                                )
+                                                notifyChanged()
+                                            }
+                                            2 -> {
+                                                motionEnabled = !motionEnabled
+                                                AppPreferencesHolder.putBooleanSync(
+                                                    AppConstants.DANMU_MOTION,
+                                                    motionEnabled,
+                                                )
+                                                notifyChanged()
+                                            }
+                                            else -> {
+                                                particleEnabled = !particleEnabled
+                                                AppPreferencesHolder.putIntSync(
+                                                    AppConstants.DANMU_PARTICLE,
+                                                    if (particleEnabled) 1 else 0,
+                                                )
+                                                notifyChanged()
+                                            }
                                         }
                                     }
                                 }
+                                repeat(modeColumns - rowModes.size) { Spacer(Modifier.weight(1f)) }
                             }
                         }
                         DanmuGroupCard(
@@ -360,37 +373,56 @@ class DanmuSettingDialog(
                     )
                     Spacer(Modifier.height(polarisVs(5)))
                     if (searchAction != null) {
-                        PolarisDialogButton(
-                            text = stringResource(uiR.string.danmu_search_online),
-                            height = polarisVs(40),
+                        // 播放界面：搜索与接口并排，接口按钮不显示当前链接
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(polarisVs(8)),
                         ) {
-                            close()
-                            searchAction.invoke()
+                            PolarisDialogButton(
+                                text = stringResource(uiR.string.danmu_search_online),
+                                height = polarisVs(40),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                close()
+                                searchAction.invoke()
+                            }
+                            PolarisDialogButton(
+                                text = stringResource(uiR.string.danmu_api_title),
+                                height = polarisVs(40),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                openApiDialog()
+                            }
                         }
-                    }
-                    if (restoreAction != null) {
+                        if (restoreAction != null) {
+                            Spacer(Modifier.height(polarisVs(10)))
+                            PolarisDialogButton(
+                                text = stringResource(uiR.string.danmu_use_source),
+                                height = polarisVs(40),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                close()
+                                restoreAction.invoke()
+                            }
+                        }
+                    } else {
                         Spacer(Modifier.height(polarisVs(10)))
-                        PolarisDialogButton(
-                            text = stringResource(uiR.string.danmu_use_source),
+                        PolarisDialogSettingRow(
+                            label = stringResource(uiR.string.danmu_api_title),
+                            value = apiLabel,
                             height = polarisVs(40),
-                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            close()
-                            restoreAction.invoke()
+                            openApiDialog()
                         }
-                    }
-                    Spacer(Modifier.height(polarisVs(10)))
-                    PolarisDialogSettingRow(
-                        label = stringResource(uiR.string.danmu_api_title),
-                        value = apiLabel,
-                        height = polarisVs(40),
-                    ) {
-                        DanmuApiDialog(context) { url -> apiLabel = customApiLabel(url) }.show()
                     }
                 }
             }
         }
+    }
+
+    /** 仅应用弹幕显示设置，无需重新加载弹幕数据 */
+    private fun notifyChanged() {
+        onChanged(AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false), false)
     }
 
     private fun currentDanmuApi(): String =

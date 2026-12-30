@@ -33,6 +33,7 @@ import com.tvbox.kotlin.core.player.effect.anime4k.Anime4kEffects
 import com.tvbox.kotlin.core.player.effect.anime4k.Anime4kSettings
 import com.tvbox.kotlin.core.player.effect.anime4k.Anime4kStatus
 import com.tvbox.kotlin.core.player.effect.anime4k.EffectCanvas
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -205,7 +206,12 @@ class MyVideoView @JvmOverloads constructor(
                     progressStalledSamples = (progressStalledSamples + 1).coerceAtMost(3)
                 }
                 lastProgressSamplePos = rawPos
-                refreshDanmuClock(pos, shouldAdvanceDanmuClock())
+                val advance = shouldAdvanceDanmuClock()
+                // 持续播放时保持时钟连续，仅基准未建立、推进状态变化或偏差超阈值时重设
+                val needRefreshClock = danmuClockBaseUptimeNanos == 0L ||
+                    danmuClockPlaying != advance ||
+                    abs(danmuClockPosition() - pos.toDouble()) > DANMU_CLOCK_DRIFT_TOLERANCE_MS
+                if (needRefreshClock) refreshDanmuClock(pos, advance)
                 onProgressChange?.invoke(dur, pos)
                 onBufferedChange?.invoke(bufferedPercent())
             }
@@ -771,7 +777,7 @@ class MyVideoView @JvmOverloads constructor(
         setAudioMode(isAudioFileUrl(url))
         // 新片源重置弹幕时钟与推进采样，避免上一部片源的基准把弹幕时间轴拉到旧位置
         danmuClockBaseMs = 0L
-        danmuClockBaseUptime = 0L
+        danmuClockBaseUptimeNanos = 0L
         danmuClockPlaying = false
         lastProgressSamplePos = -1L
         progressStalledSamples = 0
@@ -1095,7 +1101,7 @@ class MyVideoView @JvmOverloads constructor(
         releaseSnapshot()
         danmuView?.release()
         danmuClockBaseMs = 0L
-        danmuClockBaseUptime = 0L
+        danmuClockBaseUptimeNanos = 0L
         danmuClockPlaying = false
         audioCheckRunnable?.let { mainHandler.removeCallbacks(it) }
         audioCheckRunnable = null
@@ -1247,20 +1253,20 @@ class MyVideoView @JvmOverloads constructor(
     private var danmuClockBaseMs = 0L
 
     @Volatile
-    private var danmuClockBaseUptime = 0L
+    private var danmuClockBaseUptimeNanos = 0L
 
     @Volatile
     private var danmuClockPlaying = false
 
     /**
-     * 线程安全的播放位置推算（毫秒）：以最近一次主线程采样为基准按当前倍速推进。
-     * 未采样过返回 0，调用方据此跳过校准。
+     * 播放位置推算（浮点毫秒），线程安全：以主线程最近一次采样为基准按倍速推进，未采样返回 0。
+     * 使用纳秒时钟差分，避免高刷新率下逐帧推进被毫秒量化。
      */
-    fun danmuClockPosition(): Long {
-        if (danmuClockBaseUptime == 0L) return 0L
-        if (!danmuClockPlaying) return danmuClockBaseMs
-        val elapsed = SystemClock.uptimeMillis() - danmuClockBaseUptime
-        return danmuClockBaseMs + (elapsed * mSpeed).toLong()
+    fun danmuClockPosition(): Double {
+        if (danmuClockBaseUptimeNanos == 0L) return 0.0
+        if (!danmuClockPlaying) return danmuClockBaseMs.toDouble()
+        val elapsedMs = (System.nanoTime() - danmuClockBaseUptimeNanos) / 1_000_000.0
+        return danmuClockBaseMs + elapsedMs * mSpeed
     }
 
     /**
@@ -1288,7 +1294,7 @@ class MyVideoView @JvmOverloads constructor(
             return
         }
         danmuClockBaseMs = position ?: currentPosition
-        danmuClockBaseUptime = SystemClock.uptimeMillis()
+        danmuClockBaseUptimeNanos = System.nanoTime()
         danmuClockPlaying = playing
     }
     //endregion
@@ -1318,6 +1324,9 @@ class MyVideoView @JvmOverloads constructor(
 
         /** 连续未推进的进度采样次数（每次 300ms）：达到即认定画面停住，不再推进弹幕时钟 */
         private const val DANMU_STALL_TOLERANCE = 2
+
+        /** 弹幕时钟与播放器位置允许偏差（毫秒），超出才重设基准 */
+        private const val DANMU_CLOCK_DRIFT_TOLERANCE_MS = 200L
 
         /** 过渡快照最长滞留时间：兜底避免个别机型不出首帧回调时快照常驻 */
         private const val SNAPSHOT_HOLD_MS = 800L
