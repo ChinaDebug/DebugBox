@@ -8,6 +8,8 @@ import com.tvbox.kotlin.core.common.util.AppPreferences
 import com.tvbox.kotlin.core.data.VideoUpdateChecker
 import com.tvbox.kotlin.core.data.repo.RoomDataManger
 import com.tvbox.kotlin.core.network.OkHttpHelper
+import com.tvbox.kotlin.core.ui.UiResources
+import com.tvbox.kotlin.core.ui.R as uiR
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -241,7 +243,7 @@ class HomeRecommendViewModel @Inject constructor(
                 list.add(
                     Movie.Video().apply {
                         name = item.optString("title")
-                        note = "评分：" + item.optString("rate")
+                        note = UiResources.string(uiR.string.detail_score_prefix) + item.optString("rate")
                         pic = item.optString("cover") +
                             "@User-Agent=${okHttpHelper.nextUserAgent()}@Referer=https://www.douban.com/"
                     }

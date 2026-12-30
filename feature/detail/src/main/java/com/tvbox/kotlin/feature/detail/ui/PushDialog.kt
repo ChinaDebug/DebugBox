@@ -4,7 +4,6 @@ import android.content.Context
 import android.widget.Toast
 import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -188,10 +187,14 @@ class PushDialog(context: Context) : PolarisComposeDialog(context) {
         val id = vodId
         val key = sourceKey
         if (id == null || key == null) {
-            PolarisToast.makeText(context, "推送数据为空", Toast.LENGTH_LONG).show()
+            PolarisToast.makeText(context, context.getString(CoreUiR.string.push_empty_data), Toast.LENGTH_LONG).show()
             return
         }
-        PolarisToast.makeText(context, "正在推送到: ${device.name}", Toast.LENGTH_SHORT).show()
+        PolarisToast.makeText(
+            context,
+            context.getString(CoreUiR.string.push_sending_to, device.name),
+            Toast.LENGTH_SHORT,
+        ).show()
         Thread {
             var result: String? = null
             try {
@@ -210,8 +213,8 @@ class PushDialog(context: Context) : PolarisComposeDialog(context) {
             }
             val text = when (result) {
                 "mirrored" -> context.getString(CoreUiR.string.push_success)
-                "source_not_found" -> "接收端无此站点"
-                "missing_params" -> "参数缺失"
+                "source_not_found" -> context.getString(CoreUiR.string.push_error_source_not_found)
+                "missing_params" -> context.getString(CoreUiR.string.push_error_missing_params)
                 else -> context.getString(CoreUiR.string.push_failed)
             }
             scope.launch { PolarisToast.makeText(context, text, Toast.LENGTH_SHORT).show() }

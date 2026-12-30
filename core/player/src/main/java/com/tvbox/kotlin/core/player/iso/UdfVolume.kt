@@ -42,23 +42,6 @@ class UdfVolume private constructor(
             )
         }
 
-    internal fun listAvailable(directory: IsoEntry): IsoListing {
-        if (!directory.directory) return IsoListing(emptyList(), 0)
-        val children = parseDirectory(readEntry(directory))
-        val entries = ArrayList<IsoEntry>(children.size)
-        var skipped = 0
-        for (child in children) {
-            val entry = try {
-                readChild(child)
-            } catch (e: IsoFormatException) {
-                skipped++
-                continue
-            }
-            entries.add(entry)
-        }
-        return IsoListing(entries, skipped)
-    }
-
     private fun parseDirectory(data: ByteArray): List<FidChild> {
         val children = ArrayList<FidChild>()
         var offset = 0
@@ -96,9 +79,6 @@ class UdfVolume private constructor(
         if (next <= offset || next + FID_HEADER_SIZE > data.size) return -1
         return if (le16(data, next) == TAG_FILE_IDENTIFIER) next else -1
     }
-
-    internal fun readImageRange(offset: Long, length: Int): ByteArray =
-        parser.readRange(offset, length)
 
     override fun readEntry(entry: IsoEntry): ByteArray =
         when (val data = entry.data) {

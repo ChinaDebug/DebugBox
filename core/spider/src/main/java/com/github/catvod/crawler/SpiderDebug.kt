@@ -12,9 +12,9 @@ object SpiderDebug {
         LOG.e(TAG, th.message, th)
     }
 
+    /** 保留签名兼容 jar 内脚本调用，不输出调试日志 */
     @JvmStatic
     fun log(msg: String) {
-        LOG.d(TAG, msg)
     }
 
     @JvmStatic

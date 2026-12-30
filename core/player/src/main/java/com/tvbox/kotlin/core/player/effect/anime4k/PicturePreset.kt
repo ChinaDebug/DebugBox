@@ -16,25 +16,25 @@ data class PictureProfileSpec(
  * 画面预设：覆盖常用画面风格，Custom 表示用户自定义参数。
  * 预设只调整画面参数（按帧读取），切换不重建效果链。
  */
-enum class PicturePreset(val label: String) {
+enum class PicturePreset {
 
-    Original("原画"),
-    Natural("自然"),
-    Vivid("鲜艳"),
-    Clear("清晰"),
-    Bright("明亮"),
-    Cinema("影院"),
-    Soft("柔和"),
-    Warm("暖色"),
-    Cool("冷色"),
-    Comfort("护眼"),
-    Anime("动画"),
-    Sport("运动"),
-    Game("游戏"),
-    Custom("自定义");
+    Original,
+    Natural,
+    Vivid,
+    Clear,
+    Bright,
+    Cinema,
+    Soft,
+    Warm,
+    Cool,
+    Comfort,
+    Anime,
+    Sport,
+    Game,
+    Custom;
 
     fun profile(): PictureProfileSpec = when (this) {
-        // 原画 = 完全不做画面处理（锐度归零），否则与原画语义不符，
+        // 原画 = 完全不做画面处理（锐度归零），否则与预设含义不符，
         // 且 isColorNoOp 恒为 false，切换预设时无法跳过效果链重建
         Original -> PictureProfileSpec(sharpness = 0f)
         Natural -> PictureProfileSpec(saturation = 1.02f, contrast = 1.02f, sharpness = 0.30f)

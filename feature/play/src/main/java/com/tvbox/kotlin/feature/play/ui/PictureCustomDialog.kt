@@ -1,13 +1,11 @@
 package com.tvbox.kotlin.feature.play.ui
 
 import android.os.SystemClock
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,10 +29,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import com.tvbox.kotlin.core.design.component.PolarisThinSlider
 import com.tvbox.kotlin.core.design.component.polarisGlass
-import com.tvbox.kotlin.core.design.focus.polarisFocus
 import com.tvbox.kotlin.core.player.effect.anime4k.Anime4kEffects
 import com.tvbox.kotlin.core.player.effect.anime4k.Anime4kSettings
 import com.tvbox.kotlin.core.ui.R as uiR

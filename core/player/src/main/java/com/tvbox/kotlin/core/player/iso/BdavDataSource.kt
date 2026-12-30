@@ -5,8 +5,6 @@ import androidx.media3.common.C
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
-import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
-import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import java.io.IOException
 
 internal const val BDAV_SYNC_CHECKS = 4
@@ -134,16 +132,6 @@ internal object BdavProbe {
             source.close()
         }
     }
-}
-
-internal class BdavLoadErrorPolicy : DefaultLoadErrorHandlingPolicy() {
-
-    override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long =
-        if (loadErrorInfo.exception is BdavSkipException) {
-            C.TIME_UNSET
-        } else {
-            super.getRetryDelayMsFor(loadErrorInfo)
-        }
 }
 
 class BdavDataSource(

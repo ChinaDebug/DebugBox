@@ -3,16 +3,13 @@ package com.tvbox.kotlin.core.network
 import android.content.Context
 import com.tvbox.kotlin.core.common.AppConstants
 import com.tvbox.kotlin.core.common.LOG
-import com.tvbox.kotlin.core.common.util.AppPreferences
 import com.tvbox.kotlin.core.network.doh.DohUtil
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Cache
 import okhttp3.ConnectionSpec
-import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.Interceptor
 import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -37,7 +34,6 @@ import javax.inject.Singleton
 @Singleton
 class OkHttpHelper @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val preferences: AppPreferences,
     private val dohUtil: DohUtil,
     private val sslCompat: SSLSocketFactoryCompat
 ) {

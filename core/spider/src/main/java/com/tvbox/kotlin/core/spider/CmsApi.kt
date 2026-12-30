@@ -5,7 +5,9 @@ import com.thoughtworks.xstream.XStream
 import com.thoughtworks.xstream.io.xml.DomDriver
 import com.tvbox.kotlin.core.common.bean.Movie
 import com.tvbox.kotlin.core.common.bean.SourceBean
+import com.tvbox.kotlin.core.common.util.AppPreferencesHolder
 import com.tvbox.kotlin.core.common.util.DefaultConfig
+import com.tvbox.kotlin.core.common.R as CommonR
 import com.tvbox.kotlin.core.network.OkHttpHelper
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
@@ -411,7 +413,11 @@ class CmsApi @Inject constructor(
             for (i in playUrls.indices) {
                 if (playUrls[i].isEmpty()) continue
                 val urlInfo = Movie.Video.UrlBean.UrlInfo()
-                urlInfo.flag = if (i >= playFlags.size || playFlags[i].isEmpty()) "线路$i" else playFlags[i]
+                urlInfo.flag = if (i >= playFlags.size || playFlags[i].isEmpty()) {
+            AppPreferencesHolder.localizedString(CommonR.string.common_line_index, i)
+        } else {
+            playFlags[i]
+        }
                 urlInfo.urls = playUrls[i]
                 infoList.add(urlInfo)
             }

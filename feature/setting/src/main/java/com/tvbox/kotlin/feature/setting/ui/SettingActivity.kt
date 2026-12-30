@@ -1,5 +1,6 @@
 package com.tvbox.kotlin.feature.setting.ui
 
+import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import android.util.TypedValue
@@ -22,6 +23,7 @@ import com.tvbox.kotlin.core.common.util.AppPreferences
 import com.tvbox.kotlin.core.common.util.FileUtils
 import com.tvbox.kotlin.core.common.util.HawkListHelper
 import com.tvbox.kotlin.core.common.util.HistoryHelper
+import com.tvbox.kotlin.core.common.util.LocaleHelper
 import com.tvbox.kotlin.core.data.VideoUpdateChecker
 import com.tvbox.kotlin.core.data.db.AppDataManager
 import com.tvbox.kotlin.core.data.repo.CacheManager
@@ -96,6 +98,10 @@ class SettingActivity : AppCompatActivity() {
     private var currentEpg: String = ""
     private var dnsOpt: Int = 0
     private var cacheCleared = false
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LocaleHelper.onAttach(newBase))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         applyThemePreference()
@@ -474,12 +480,16 @@ class SettingActivity : AppCompatActivity() {
         val dialog = SelectDialog(
             this,
             getString(uiR.string.dia_locale),
-            listOf(getString(uiR.string.lang_zh), getString(uiR.string.lang_en)),
+            listOf(
+                getString(uiR.string.lang_zh),
+                getString(uiR.string.lang_tw),
+                getString(uiR.string.lang_en),
+            ),
             { it },
             1,
-            chkLang.coerceIn(0, 1)
+            LocaleHelper.toOptionIndex(chkLang)
         ) { _, pos ->
-            lifecycleScope.launch { viewModel.saveLocale(pos) }
+            lifecycleScope.launch { viewModel.saveLocale(LocaleHelper.fromOptionIndex(pos)) }
         }
         dialog.setOnDismissListener {
             if (chkLang != viewModel.locale.value) reloadActivity()

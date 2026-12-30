@@ -2,7 +2,6 @@ package com.tvbox.kotlin.app.js
 
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
-import org.jsoup.nodes.Element
 import org.jsoup.select.Elements
 import java.net.URL
 import java.util.regex.Pattern
@@ -69,17 +68,6 @@ object HtmlParser {
             }
         }
         return info
-    }
-
-    private fun isIndex(str: String): Boolean {
-        if (str.isEmpty()) return false
-        for (mark in listOf(":eq", ":lt", ":gt", ":first", ":last", "body", "#")) {
-            if (str.contains(mark)) {
-                if (mark == "body" || mark == "#") return str.startsWith(mark)
-                return true
-            }
-        }
-        return false
     }
 
     /** 海阔解析表达式转原生表达式：自动补 :eq 下标索引 */

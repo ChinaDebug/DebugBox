@@ -1,5 +1,7 @@
 package com.tvbox.kotlin.core.common.bean
 
+import com.tvbox.kotlin.core.common.R
+import com.tvbox.kotlin.core.common.util.AppPreferencesHolder
 import com.tvbox.kotlin.core.common.util.StringUtils
 import java.io.Serializable
 
@@ -133,10 +135,10 @@ class AbsJson : Serializable {
                 for (i in playUrls.indices) {
                     val urlInfo = Movie.Video.UrlBean.UrlInfo()
                     if (StringUtils.isEmpty(playUrls[i])) continue
-                    urlInfo.flag = if (i > playFlags.size) {
-                        "线路$i"
+                    urlInfo.flag = if (i >= playFlags.size || StringUtils.isEmpty(playFlags[i])) {
+                        AppPreferencesHolder.localizedString(R.string.common_line_index, i)
                     } else {
-                        if (StringUtils.isEmpty(playFlags[i])) "线路$i" else playFlags[i]
+                        playFlags[i]
                     }
                     urlInfo.urls = playUrls[i]
                     infoList.add(urlInfo)

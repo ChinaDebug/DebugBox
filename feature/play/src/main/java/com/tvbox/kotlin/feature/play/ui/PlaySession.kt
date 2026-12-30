@@ -102,7 +102,7 @@ class PlaySession(
         cancelBackupSwitchCheck()
         host.mainHandler.removeCallbacks(backupWaitRunnable)
         pendingParseSource = null
-        host.showTip("正在解析播放地址", true, false)
+        host.showTip(host.context.getString(uiR.string.play_tip_resolving), true, false)
         loadJob = host.scope.launch {
             try {
                 val resolved = host.viewModel.loadAndResolve(episodeUrl)
@@ -113,7 +113,10 @@ class PlaySession(
                         if (!host.isAlive()) return@postOnUi
                         runCatching { host.videoView.release() }
                     }
-                    failPlayback(resolved.error ?: "解析失败", needResolve = true)
+                    failPlayback(
+                        resolved.error ?: host.context.getString(uiR.string.play_err_resolve_failed),
+                        needResolve = true,
+                    )
                     // 解析失败：无新播放器切换，直接解锁进度保存
                     progressSaveLocked = false
                     return@launch
@@ -144,7 +147,10 @@ class PlaySession(
             } catch (e: Throwable) {
                 // 解析异常：解锁进度保存并进入错误态，重试时重新解析当前集
                 progressSaveLocked = false
-                failPlayback("解析失败：${e.message}", needResolve = true)
+                failPlayback(
+                    host.context.getString(uiR.string.play_err_resolve_failed_reason, e.message.orEmpty()),
+                    needResolve = true,
+                )
             }
         }
     }
@@ -180,22 +186,36 @@ class PlaySession(
         // 第三方播放器：调用外部应用播放，不装配播放内核、不启动卡加载超时检测
         val playerType = host.viewModel.playerType.value
         if (playerType >= PlayerConstants.PLAYER_TYPE_MX) {
-            host.showTip("正在加载", true, false)
+            host.showTip(host.context.getString(uiR.string.play_tip_loading), true, false)
             host.postOnUi {
                 if (!host.isAlive()) return@postOnUi
                 try {
                     host.videoView.release()
                     danmuController.cancelLoad()
                     val name = PlayerHelper.getPlayerName(playerType)
-                    host.showTip("调用外部播放器${name}进行播放", true, false)
+                    host.showTip(
+                        host.context.getString(uiR.string.play_tip_external_launch, name),
+                        true,
+                        false,
+                    )
                     val ok = launchExternalPlayer(playerType, url, headers)
                     if (ok) {
-                        host.showTip("调用外部播放器${name}成功", true, false)
+                        host.showTip(
+                            host.context.getString(uiR.string.play_tip_external_success, name),
+                            true,
+                            false,
+                        )
                     } else {
-                        failPlayback("调用外部播放器${name}失败", needResolve = false)
+                        failPlayback(
+                            host.context.getString(uiR.string.play_err_external_failed, name),
+                            needResolve = false,
+                        )
                     }
                 } catch (e: Throwable) {
-                    failPlayback("播放失败：${e.message}", needResolve = false)
+                    failPlayback(
+                        host.context.getString(uiR.string.play_err_play_failed_reason, e.message.orEmpty()),
+                        needResolve = false,
+                    )
                 } finally {
                     // 旧播放器已释放/外部播放器已调起，解锁进度保存
                     progressSaveLocked = false
@@ -204,7 +224,7 @@ class PlaySession(
             return
         }
 
-        host.showTip("正在加载", true, false)
+        host.showTip(host.context.getString(uiR.string.play_tip_loading), true, false)
         host.postOnUi {
             try {
                 host.videoView.release()
@@ -237,7 +257,10 @@ class PlaySession(
                     host.videoView.start()
                 }
             } catch (e: Throwable) {
-                failPlayback("播放失败：${e.message}", needResolve = false)
+                failPlayback(
+                    host.context.getString(uiR.string.play_err_play_failed_reason, e.message.orEmpty()),
+                    needResolve = false,
+                )
             } finally {
                 // 新播放器已装配，旧播放器已释放，解锁进度保存
                 progressSaveLocked = false
@@ -282,7 +305,7 @@ class PlaySession(
         val runnable = Runnable {
             if (!host.isAlive()) return@Runnable
             if (host.viewModel.playState.value == PlayState.PLAYING) return@Runnable
-            handlePlayError("播放超时")
+            handlePlayError(host.context.getString(uiR.string.play_err_timeout))
         }
         backupSwitchRunnable = runnable
         host.mainHandler.postDelayed(runnable, timeoutMs)
@@ -336,7 +359,7 @@ class PlaySession(
         }
         if (backup != null && backup.url.isNotEmpty()) {
             pendingParseSource = backup.sourceName
-            host.showTip("正在加载", true, false)
+            host.showTip(host.context.getString(uiR.string.play_tip_loading), true, false)
             cancelBackupSwitchCheck()
             // 启用净化时备用地址同样走净化：主地址已净化，若备用地址不净化直接播放会因坏分片再次失败，导致备用全部落空
             if (playWithPurify != null) {
@@ -349,7 +372,7 @@ class PlaySession(
         // 备用池暂无地址但其他解析站仍在解析中：延迟后重试取备用，
         // 避免首个地址失败时备用尚未就绪就立即提示失败
         if (host.viewModel.hasPendingBackup()) {
-            host.showTip("正在加载", true, false)
+            host.showTip(host.context.getString(uiR.string.play_tip_loading), true, false)
             cancelBackupSwitchCheck()
             host.mainHandler.removeCallbacks(backupWaitRunnable)
             host.mainHandler.postDelayed(backupWaitRunnable, BACKUP_WAIT_DELAY_MS)

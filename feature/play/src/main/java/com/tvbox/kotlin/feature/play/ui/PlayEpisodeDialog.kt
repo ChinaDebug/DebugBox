@@ -464,7 +464,7 @@ class PlayEpisodeDialog(
         const val MAX_EPISODE_COLUMNS = 6
         /** 集数按钮内文字左右留白（含测量余量） */
         const val EPISODE_TEXT_PADDING = 16f
-        /** 线路/排序标签与集数格子尺寸，对齐详情页分组区 */
+        /** 线路/排序标签与集数格子尺寸，与详情页分组区保持一致 */
         val CHIP_HEIGHT = 28.dp
         val SORT_CHIP_WIDTH = 56.dp
         val CHIP_GAP = 8.dp

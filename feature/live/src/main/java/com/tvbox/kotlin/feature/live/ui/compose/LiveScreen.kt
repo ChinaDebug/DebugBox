@@ -1263,7 +1263,7 @@ private fun AudioWave(modifier: Modifier = Modifier, barColor: Color) {
         val minHeight = 2.dp.toPx()
         for (i in 0 until count) {
             val x = i.toFloat() / (count - 1)
-            // 两端保留基础高度，保证波形可见范围左右对称，视觉中心与标签对齐
+            // 两端保留基础高度，保证波形可见范围左右对称，视觉中心与标签齐平
             val envelope = 0.30f + 0.70f * sin(PI * x).toFloat()
             val wave1 = sin(x * 3.0 * PI + phase).toFloat()
             val wave2 = sin(x * 7.0 * PI - phase * 1.6 + 1.3).toFloat()

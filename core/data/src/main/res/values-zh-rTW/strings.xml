@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 影片更新檢測錯誤提示 -->
+    <string name="update_check_failed">檢測更新失敗：%1$s</string>
+    <string name="unknown_error_fallback">未知錯誤</string>
+</resources>

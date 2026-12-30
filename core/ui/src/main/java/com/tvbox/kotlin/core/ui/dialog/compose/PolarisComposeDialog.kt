@@ -553,7 +553,7 @@ fun PolarisDialogMessage(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** 设置行：左标签 + 右侧值（可选箭头），整行可聚焦点击，默认高度 vs_50，可显式指定高度对齐同排按钮 */
+/** 设置行：左标签 + 右侧值（可选箭头），整行可聚焦点击，默认高度 vs_50，可显式指定高度匹配同排按钮 */
 @Composable
 fun PolarisDialogSettingRow(
     label: String,

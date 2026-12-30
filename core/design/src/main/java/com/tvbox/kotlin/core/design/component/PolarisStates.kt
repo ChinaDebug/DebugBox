@@ -18,14 +18,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.tvbox.kotlin.core.design.focus.polarisFocus
+import com.tvbox.kotlin.core.design.R
 import com.tvbox.kotlin.core.design.icon.PolarisIcons
 
 /** 加载态：居中转圈 + 可选说明 */
 @Composable
-fun PolarisLoading(text: String = "加载中…", modifier: Modifier = Modifier) {
+fun PolarisLoading(text: String? = null, modifier: Modifier = Modifier) {
+    val shownText = text ?: stringResource(R.string.design_loading)
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             CircularProgressIndicator(
@@ -33,9 +36,9 @@ fun PolarisLoading(text: String = "加载中…", modifier: Modifier = Modifier)
                 strokeWidth = 3.dp,
                 modifier = Modifier.size(36.dp),
             )
-            if (text.isNotEmpty()) {
+            if (shownText.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
-                Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(shownText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -72,9 +75,10 @@ fun PolarisEmpty(
 fun PolarisError(
     message: String,
     modifier: Modifier = Modifier,
-    retryText: String = "重试",
+    retryText: String? = null,
     onRetry: (() -> Unit)? = null,
 ) {
+    val shownRetryText = retryText ?: stringResource(R.string.design_retry)
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
             Icon(PolarisIcons.Info, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(44.dp))
@@ -89,7 +93,7 @@ fun PolarisError(
                         .polarisFocus(shape = shape, scale = 1.04f, onClick = onRetry)
                         .padding(horizontal = 22.dp, vertical = 10.dp),
                 ) {
-                    Text(retryText, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimary)
+                    Text(shownRetryText, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimary)
                 }
             }
         }

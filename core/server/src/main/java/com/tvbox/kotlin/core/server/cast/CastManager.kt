@@ -5,6 +5,7 @@ import com.tvbox.kotlin.core.server.cast.discovery.DeviceDiscovery
 import com.tvbox.kotlin.core.server.cast.model.CastData
 import com.tvbox.kotlin.core.server.cast.model.CastDevice
 import com.tvbox.kotlin.core.server.cast.model.CastMessage
+import com.tvbox.kotlin.core.server.R
 import com.tvbox.kotlin.core.server.cast.server.CastServer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -96,7 +97,7 @@ class CastManager private constructor(context: Context) {
             if (success) {
                 _castState.value = CastState.Connected(device, data)
             } else {
-                _castState.value = CastState.Error("投屏失败")
+                _castState.value = CastState.Error(appContext.getString(R.string.server_cast_failed))
                 currentDevice = null
             }
             callback?.invoke(success)

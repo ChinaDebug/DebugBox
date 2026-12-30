@@ -32,6 +32,9 @@ object AppPreferencesHolder {
 
     fun getFloat(key: String, default: Float = 0f): Float = require().getFloat(key, default)
 
+    fun localizedString(id: Int, vararg args: Any): String =
+        require().localizedString(id, *args)
+
     /** 异步写入，fire-and-forget */
     fun put(key: String, value: Any?) {
         scope.launch { require().put(key, value) }

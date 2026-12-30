@@ -16,8 +16,6 @@ import java.util.zip.ZipFile
 /** 文件与目录工具，jar 内爬虫通过 com.github.catvod.utils.Path 访问文件系统 */
 object Path {
 
-    private const val TAG = "Path"
-
     private fun check(file: File): File {
         if (!file.exists()) file.mkdirs()
         return file

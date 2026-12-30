@@ -20,7 +20,6 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.ResponseBody
-import okio.ByteString
 import java.util.logging.Level
 import java.util.logging.Logger
 

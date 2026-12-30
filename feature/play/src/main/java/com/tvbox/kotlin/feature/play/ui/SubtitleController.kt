@@ -73,7 +73,7 @@ class SubtitleController(
 
     /** 显示字幕设置弹窗（来源选择与样式设置） */
     fun showSubtitleDialog() {
-        PlaySubtitleDialog(host.context, getCurrentTrackInfo() ?: TrackInfo())
+        PlaySubtitleDialog(host.context)
             .onInternalSubtitle {
                 selectMyInternalSubtitle()
             }

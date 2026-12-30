@@ -75,6 +75,37 @@ import kotlin.math.roundToInt
 /** 面板打开期间画质增强状态轮询间隔 */
 private const val STATUS_REFRESH_INTERVAL_MS = 500L
 
+@Composable
+private fun picturePresetLabel(preset: PicturePreset): String = stringResource(
+    when (preset) {
+        PicturePreset.Original -> uiR.string.picture_preset_original
+        PicturePreset.Natural -> uiR.string.picture_preset_natural
+        PicturePreset.Vivid -> uiR.string.picture_preset_vivid
+        PicturePreset.Clear -> uiR.string.picture_preset_clear
+        PicturePreset.Bright -> uiR.string.picture_preset_bright
+        PicturePreset.Cinema -> uiR.string.picture_preset_cinema
+        PicturePreset.Soft -> uiR.string.picture_preset_soft
+        PicturePreset.Warm -> uiR.string.picture_preset_warm
+        PicturePreset.Cool -> uiR.string.picture_preset_cool
+        PicturePreset.Comfort -> uiR.string.picture_preset_comfort
+        PicturePreset.Anime -> uiR.string.picture_preset_anime
+        PicturePreset.Sport -> uiR.string.picture_preset_sport
+        PicturePreset.Game -> uiR.string.picture_preset_game
+        PicturePreset.Custom -> uiR.string.picture_preset_custom
+    }
+)
+
+@Composable
+private fun tierLabel(tier: Anime4kTier): String = stringResource(
+    when (tier) {
+        Anime4kTier.Light -> uiR.string.quality_tier_light
+        Anime4kTier.Standard -> uiR.string.quality_tier_standard
+        Anime4kTier.High -> uiR.string.quality_tier_high
+        Anime4kTier.Ultra -> uiR.string.quality_tier_ultra
+        Anime4kTier.UpscaleOnly -> uiR.string.quality_tier_upscale_only
+    }
+)
+
 /** 软解导致画面调节不可用时的置灰透明度 */
 private const val SOFT_DECODE_ALPHA = 0.4f
 
@@ -465,7 +496,7 @@ class PlayerSettingsPanelDialog(
                         ) {
                             row.forEach { preset ->
                                 OptionButton(
-                                    text = preset.label,
+                                    text = picturePresetLabel(preset),
                                     selected = currentPreset == preset,
                                     modifier = Modifier.weight(1f).fillMaxHeight().alpha(dim),
                                     onClick = {
@@ -522,7 +553,7 @@ class PlayerSettingsPanelDialog(
                         ) {
                             Anime4kTier.entries.forEach { item ->
                                 OptionButton(
-                                    text = item.label,
+                                    text = tierLabel(item),
                                     selected = tier == item,
                                     modifier = Modifier.weight(1f).fillMaxHeight().alpha(enhanceDim),
                                     onClick = {

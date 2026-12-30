@@ -1,6 +1,5 @@
 package com.tvbox.kotlin.feature.push.ui
 
-import android.app.Application
 import androidx.lifecycle.SavedStateHandle
 import com.tvbox.kotlin.core.server.ControlManager
 import com.tvbox.kotlin.core.ui.BaseViewModel

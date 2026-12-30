@@ -30,7 +30,6 @@ import com.tvbox.kotlin.core.common.event.RefreshEvent
 import com.tvbox.kotlin.core.common.util.AppPreferences
 import com.tvbox.kotlin.core.common.util.LocaleHelper
 import androidx.compose.runtime.mutableStateOf
-import androidx.lifecycle.lifecycleScope
 import com.tvbox.kotlin.core.data.VideoUpdateChecker
 import com.tvbox.kotlin.core.data.VideoUpdateListener
 import com.tvbox.kotlin.core.design.theme.PolarisAccent
@@ -92,12 +91,7 @@ class HomeActivity : AppCompatActivity() {
     private var storagePermTipTime = 0L
 
     override fun attachBaseContext(newBase: Context) {
-        val lang = try {
-            if (AppPreferences.getShared(newBase).getInt(AppConstants.HOME_LOCALE, 0) == 0) "zh" else "en"
-        } catch (_: Throwable) {
-            "zh"
-        }
-        super.attachBaseContext(LocaleHelper.onAttach(newBase, lang))
+        super.attachBaseContext(LocaleHelper.onAttach(newBase))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -325,7 +319,11 @@ class HomeActivity : AppCompatActivity() {
                             ControlManager.TYPE_SUBMIT_ALL -> handleSubmitAll()
                             pyLoader.TYPE_PY_LOADER_READY -> homeViewModel.refreshHomeContent()
                             pyLoader.TYPE_PY_LOADER_ERROR ->
-                                PolarisToast.makeText(this@HomeActivity, "Python 引擎初始化失败", Toast.LENGTH_SHORT).show()
+                                PolarisToast.makeText(
+                                    this@HomeActivity,
+                                    getString(uiR.string.home_python_engine_init_failed),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
                             ApiConfig.STORAGE_PERMISSION_DENIED -> showStoragePermissionTip()
                         }
                         is RefreshEvent -> when (event.type) {
@@ -392,7 +390,7 @@ class HomeActivity : AppCompatActivity() {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         }
-        PolarisToast.makeText(this, "正在应用全部配置并重载", Toast.LENGTH_SHORT).show()
+        PolarisToast.makeText(this, getString(uiR.string.home_applying_all_config), Toast.LENGTH_SHORT).show()
         homeViewModel.resetAndReload(false)
     }
 

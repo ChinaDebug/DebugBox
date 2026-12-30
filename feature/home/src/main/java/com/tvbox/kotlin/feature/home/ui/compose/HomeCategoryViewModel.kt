@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.tvbox.kotlin.core.common.bean.Movie
 import com.tvbox.kotlin.core.common.bean.MovieSort
 import com.tvbox.kotlin.core.spider.ApiConfig
+import com.tvbox.kotlin.core.ui.UiResources
+import com.tvbox.kotlin.core.ui.R as uiR
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -228,7 +230,7 @@ class HomeCategoryViewModel @Inject constructor(
                     loading = false,
                     loadingMore = false,
                     loaded = true,
-                    error = t.message ?: "加载失败",
+                    error = t.message ?: UiResources.string(uiR.string.home_load_failed),
                 )
             )
         }

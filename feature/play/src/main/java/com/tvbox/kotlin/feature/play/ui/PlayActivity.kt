@@ -42,7 +42,6 @@ import com.tvbox.kotlin.core.server.ControlManager
 import com.tvbox.kotlin.core.network.OkHttpHelper
 import com.tvbox.kotlin.core.player.MyVideoView
 import com.tvbox.kotlin.core.player.PlayerConstants
-import com.tvbox.kotlin.core.player.PlayerHelper
 import com.tvbox.kotlin.core.player.danmaku.DanmakuView
 import com.tvbox.kotlin.core.player.subtitle.widget.SimpleSubtitleView
 import com.tvbox.kotlin.core.ui.BaseBindingActivity
@@ -471,13 +470,13 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
         // 复制/投屏/推送需用此原始地址，外部设备才能访问
         session.originalPlayUrl = url
         session.originalHeaders = headers
-        showTip("正在过滤广告", true, false)
+        showTip(getString(uiR.string.play_tip_filtering_ads), true, false)
         lifecycleScope.launch {
             m3u8Purifier.onAdRemoved = { count ->
                 if (count > 0) {
                     PolarisToast.makeText(
                         this@PlayActivity,
-                        "已移除 $count 条视频广告",
+                        getString(uiR.string.play_toast_ads_removed, count),
                         Toast.LENGTH_SHORT
                     ).show()
                 }
@@ -643,9 +642,9 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
         // 解析阶段提示：常规解析 / 嗅探 / 超级解析
         collectStarted(viewModel.resolveStage) { stage ->
             when (stage) {
-                PlayViewModel.RESOLVE_STAGE_PARSE -> showTip("正在解析播放地址", true, false)
-                PlayViewModel.RESOLVE_STAGE_SNIFF -> showTip("正在嗅探播放地址", true, false)
-                PlayViewModel.RESOLVE_STAGE_SUPER -> showTip("超级解析中", true, false)
+                PlayViewModel.RESOLVE_STAGE_PARSE -> showTip(getString(uiR.string.play_tip_resolving), true, false)
+                PlayViewModel.RESOLVE_STAGE_SNIFF -> showTip(getString(uiR.string.play_tip_sniffing), true, false)
+                PlayViewModel.RESOLVE_STAGE_SUPER -> showTip(getString(uiR.string.play_tip_super_resolving), true, false)
             }
         }
     }
@@ -776,17 +775,17 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
         return listOf(
             RemoteAction(
                 Icon.createWithResource(this, android.R.drawable.ic_media_previous),
-                "上一首", "上一首",
+                getString(uiR.string.play_control_prev), getString(uiR.string.play_control_prev),
                 pipActionPendingIntent(BROADCAST_ACTION_PREV)
             ),
             RemoteAction(
                 Icon.createWithResource(this, if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play),
-                "播放/暂停", "播放/暂停",
+                getString(uiR.string.play_control_play_pause), getString(uiR.string.play_control_play_pause),
                 pipActionPendingIntent(BROADCAST_ACTION_PLAYPAUSE)
             ),
             RemoteAction(
                 Icon.createWithResource(this, android.R.drawable.ic_media_next),
-                "下一首", "下一首",
+                getString(uiR.string.play_control_next), getString(uiR.string.play_control_next),
                 pipActionPendingIntent(BROADCAST_ACTION_NEXT)
             )
         )
@@ -890,7 +889,7 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
 
     /** 音频模式标题：影片名 + 剧集名 */
     private fun buildAudioTitle(): String {
-        val title = viewModel.title.value.ifEmpty { "正在播放" }
+        val title = viewModel.title.value.ifEmpty { getString(uiR.string.play_now_playing) }
         val episode = viewModel.currentEpisode.value?.name
         return if (episode.isNullOrEmpty()) title else "$title - $episode"
     }
@@ -1042,7 +1041,7 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
     private fun showEpisodeDialog() {
         val info = viewModel.vodInfo.value
         if (info == null || info.isSeriesEmpty()) {
-            PolarisToast.makeText(this, "无剧集信息", Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(this, getString(uiR.string.play_no_episodes), Toast.LENGTH_SHORT).show()
             return
         }
         val currentFlag = info.playFlag ?: ""

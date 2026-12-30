@@ -1,7 +1,6 @@
 package com.tvbox.kotlin.feature.play.ui
 
 import com.tvbox.kotlin.core.common.AppConstants
-import com.tvbox.kotlin.core.common.LOG
 import com.tvbox.kotlin.core.common.util.AppPreferences
 import com.tvbox.kotlin.core.common.util.M3U8
 import com.tvbox.kotlin.core.network.OkHttpHelper

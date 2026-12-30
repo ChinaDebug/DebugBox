@@ -2,4 +2,37 @@
 <resources>
     <!-- 首页历史记录条数显示 -->
     <string name="his_count_fmt">%1$d条</string>
+
+    <string name="drive_type_local">本地目录</string>
+    <string name="drive_type_webdav">WebDAV</string>
+    <string name="drive_type_alist">Alist网页</string>
+    <string name="sub_color_white">白色</string>
+    <string name="sub_color_yellow">黄色</string>
+    <string name="sub_color_green">绿色</string>
+    <string name="sub_color_cyan">青色</string>
+    <string name="sub_color_purple">紫色</string>
+    <string name="sub_color_red">红色</string>
+    <string name="sub_color_orange">橙色</string>
+    <string name="sub_color_gray">灰色</string>
+    <string name="sub_color_light_yellow">浅黄</string>
+    <string name="sub_color_pink">粉色</string>
+    <string name="sub_stroke_black">黑边</string>
+    <string name="sub_stroke_white">白边</string>
+    <string name="sub_stroke_yellow">黄边</string>
+    <string name="sub_stroke_green">绿边</string>
+    <string name="sub_stroke_cyan">青边</string>
+    <string name="sub_stroke_red">红边</string>
+    <string name="sub_stroke_orange">橙边</string>
+    <string name="sub_stroke_none">无边</string>
+
+    <string name="common_line_index">线路%1$d</string>
+    <string name="common_source_index">源%1$d</string>
+    <string name="common_super_parse">超级解析</string>
+    <string name="bt_err_magnet_parse_failed">magnet 解析失败：%1$s</string>
+    <string name="bt_err_add_task_failed">任务添加失败：%1$s</string>
+    <string name="bt_err_metadata_timeout">解析下载超时</string>
+    <string name="bt_err_no_video_file">种子内未找到可播放的视频文件</string>
+
+    <string name="common_live">直播</string>
+    <string name="common_parse">解析</string>
 </resources>

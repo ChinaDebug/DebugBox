@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import com.tvbox.kotlin.core.common.LOG
+import com.tvbox.kotlin.core.server.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,6 +48,7 @@ class DlnaCastManager : DefaultRegistryListener(), ServiceConnection {
     private var upnpService: AndroidUpnpService? = null
     private var multicastLock: WifiManager.MulticastLock? = null
     private var binding = false
+    private var appContext: Context? = null
 
     /** 绑定控制点并开始搜索；已绑定时只刷新搜索 */
     fun init(context: Context) {
@@ -55,6 +57,7 @@ class DlnaCastManager : DefaultRegistryListener(), ServiceConnection {
             return
         }
         val appContext = context.applicationContext
+        this.appContext = appContext
         acquireMulticastLock(appContext)
         binding = appContext.bindService(
             Intent(context, DlnaCastService::class.java),
@@ -97,10 +100,13 @@ class DlnaCastManager : DefaultRegistryListener(), ServiceConnection {
         val control = upnpService?.controlPoint
         val service = findAvTransport(renderer.id)
         if (control == null || service == null) {
-            postResult(callback, false, "设备不在线")
+            postResult(
+                callback,
+                false,
+                appContext?.getString(R.string.server_dlna_device_offline).orEmpty(),
+            )
             return
         }
-        LOG.i(TAG, "dlna-cast start device=${renderer.name}, url=$url")
         control.execute(uriAction(control, service, url, title, positionMs, callback))
     }
 
@@ -230,7 +236,7 @@ class DlnaCastManager : DefaultRegistryListener(), ServiceConnection {
                 operation: UpnpResponse?,
                 defaultMsg: String?
             ) {
-                LOG.i(TAG, "dlna-cast Seek ignored: ${formatResponse(operation, defaultMsg)}")
+                // 设备不支持或未就绪时忽略 Seek，不中断投屏
             }
         }
 

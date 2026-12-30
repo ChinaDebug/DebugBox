@@ -2,6 +2,8 @@ package com.tvbox.kotlin.app.di
 
 import android.util.Base64
 import com.tvbox.kotlin.core.common.LOG
+import com.tvbox.kotlin.core.common.util.AppPreferencesHolder
+import com.tvbox.kotlin.core.common.R as CommonR
 import com.tvbox.kotlin.core.common.bean.ParseBean
 import com.tvbox.kotlin.core.server.ServerHost
 import com.tvbox.kotlin.core.server.ServerResources
@@ -75,7 +77,7 @@ class ServerHostImpl @Inject constructor(
             "<!doctype html>\n" +
             "<html>\n" +
             "<head>\n" +
-            "<title>解析</title>\n" +
+            "<title>${AppPreferencesHolder.localizedString(CommonR.string.common_parse)}</title>\n" +
             "<meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\" />\n" +
             "</head>\n" +
             "<body>\n" +

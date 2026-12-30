@@ -1,12 +1,7 @@
 package com.tvbox.kotlin.core.common.util
 
-import android.content.Context
-import android.content.pm.PackageManager
-import android.os.Build
-import android.text.TextUtils
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
-import com.tvbox.kotlin.core.common.LOG
 import kotlin.jvm.Volatile
 import java.util.regex.Pattern
 

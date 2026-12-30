@@ -91,14 +91,10 @@ import com.tvbox.kotlin.core.design.component.PolarisBlurredPosterBackdrop
 import com.tvbox.kotlin.core.design.component.PolarisWallpaperBackdrop
 import com.tvbox.kotlin.core.design.component.polarisGlass
 import com.tvbox.kotlin.core.design.scaffold.PolarisScaffold
-import com.tvbox.kotlin.core.design.theme.AppTextScale
-import com.tvbox.kotlin.core.design.theme.PolarisPaletteStyleNames
 import com.tvbox.kotlin.core.design.theme.PolarisPresetSeeds
 import com.tvbox.kotlin.core.design.theme.PolarisTheme
 import com.tvbox.kotlin.core.design.theme.PolarisThemeConfig
-import com.tvbox.kotlin.core.design.theme.PolarisThemeModeNames
 import com.tvbox.kotlin.core.design.theme.PolarisThemeSource
-import com.tvbox.kotlin.core.design.theme.PolarisThemeSourceNames
 import com.tvbox.kotlin.core.design.theme.PolarisThemeState
 import com.tvbox.kotlin.core.design.theme.PolarisThemeStore
 import com.tvbox.kotlin.core.design.window.LocalWindowSize
@@ -115,6 +111,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import com.tvbox.kotlin.core.common.util.LocaleHelper
 import java.util.Locale
 
 /** 设置页四个分类，与右侧内容页一一对应 */
@@ -248,6 +245,7 @@ fun SettingScreen(
     )
     val localeNames = listOf(
         stringResource(uiR.string.lang_zh),
+        stringResource(uiR.string.lang_tw),
         stringResource(uiR.string.lang_en),
     )
     val dohNames = listOf(
@@ -489,7 +487,7 @@ fun SettingScreen(
                             )
                             SettingRow(
                                 label = stringResource(uiR.string.mn_locale),
-                                value = localeNames[locale.coerceIn(0, 1)],
+                                value = localeNames[LocaleHelper.toOptionIndex(locale)],
                                 onClick = actions.pickLocale,
                             )
                             // 壁纸仅横屏生效，竖屏不展示入口
@@ -568,11 +566,19 @@ fun SettingScreen(
     }
 }
 
-/** 主题摘要：来源 + 明暗模式 */
+@Composable
 private fun PolarisThemeConfig.summary(): String {
-    val sourceName = PolarisThemeSourceNames.getOrElse(source) { "" }
-    val modeName = PolarisThemeModeNames.getOrElse(mode) { "" }
-    return "$sourceName · $modeName"
+    val sourceNames = listOf(
+        stringResource(uiR.string.theme_source_default),
+        stringResource(uiR.string.theme_source_custom),
+        stringResource(uiR.string.theme_source_monet),
+    )
+    val modeNames = listOf(
+        stringResource(uiR.string.theme_mode_follow_system),
+        stringResource(uiR.string.theme_mode_light),
+        stringResource(uiR.string.theme_mode_dark),
+    )
+    return "${sourceNames.getOrElse(source) { "" }} · ${modeNames.getOrElse(mode) { "" }}"
 }
 
 @Composable
@@ -840,7 +846,12 @@ private class ThemeSettingsDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        AppTextScale.SCALE_NAMES.forEachIndexed { index, name ->
+                        listOf(
+                            stringResource(uiR.string.theme_text_scale_small),
+                            stringResource(uiR.string.theme_text_scale_standard),
+                            stringResource(uiR.string.theme_text_scale_large),
+                            stringResource(uiR.string.theme_text_scale_xlarge),
+                        ).forEachIndexed { index, name ->
                             PolarisChip(
                                 text = name,
                                 selected = draft.textScale == index,
@@ -854,7 +865,10 @@ private class ThemeSettingsDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        AppTextScale.WEIGHT_NAMES.forEachIndexed { index, name ->
+                        listOf(
+                            stringResource(uiR.string.theme_text_weight_normal),
+                            stringResource(uiR.string.theme_text_weight_bold),
+                        ).forEachIndexed { index, name ->
                             PolarisChip(
                                 text = name,
                                 selected = draft.textWeight == index,
@@ -868,7 +882,11 @@ private class ThemeSettingsDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        PolarisThemeModeNames.forEachIndexed { index, name ->
+                        listOf(
+                            stringResource(uiR.string.theme_mode_follow_system),
+                            stringResource(uiR.string.theme_mode_light),
+                            stringResource(uiR.string.theme_mode_dark),
+                        ).forEachIndexed { index, name ->
                             PolarisChip(
                                 text = name,
                                 selected = draft.mode == index,
@@ -882,7 +900,11 @@ private class ThemeSettingsDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        PolarisThemeSourceNames.forEachIndexed { index, name ->
+                        listOf(
+                            stringResource(uiR.string.theme_source_default),
+                            stringResource(uiR.string.theme_source_custom),
+                            stringResource(uiR.string.theme_source_monet),
+                        ).forEachIndexed { index, name ->
                             // 莫奈取色依赖 Android 12+ 的系统动态取色，低版本不展示该选项
                             if (index == PolarisThemeSource.MONET &&
                                 Build.VERSION.SDK_INT < Build.VERSION_CODES.S
@@ -902,7 +924,7 @@ private class ThemeSettingsDialog(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            PolarisPresetSeeds.forEach { (_, argb) ->
+                            PolarisPresetSeeds.forEach { argb ->
                                 val selected = draft.seedArgb == argb
                                 // 焦点容器包在色块外层并留出内边距：描边与放大不会被色块的 clip 裁掉，
                                 // 色块本身的不透明底色也盖不住焦点底色
@@ -948,7 +970,13 @@ private class ThemeSettingsDialog(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            PolarisPaletteStyleNames.forEachIndexed { index, name ->
+                            listOf(
+                                stringResource(uiR.string.theme_palette_default),
+                                stringResource(uiR.string.theme_palette_vivid),
+                                stringResource(uiR.string.theme_palette_soft),
+                                stringResource(uiR.string.theme_palette_neutral),
+                                stringResource(uiR.string.theme_palette_mono),
+                            ).forEachIndexed { index, name ->
                                 PolarisChip(
                                     text = name,
                                     selected = draft.style == index,

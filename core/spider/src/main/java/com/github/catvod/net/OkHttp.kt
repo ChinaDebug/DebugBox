@@ -1,7 +1,6 @@
 package com.github.catvod.net
 
 import com.github.catvod.utils.Util
-import okhttp3.Cache
 import okhttp3.Call
 import okhttp3.ConnectionSpec
 import okhttp3.Dns
@@ -21,7 +20,6 @@ import java.util.concurrent.TimeUnit
 object OkHttp {
 
     private const val TIMEOUT = 30 * 1000L
-    private const val CACHE_SIZE = 100L * 1024L * 1024L
 
     private const val HEADER_AUTHORIZATION = "Authorization"
 

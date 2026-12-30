@@ -15,14 +15,11 @@ import com.tvbox.kotlin.core.common.util.AppPreferences
  */
 object AppTextScale {
 
-    /** 字号档位：下标即持久化值，[SCALE_NAMES] 与之一一对应 */
+    /** 字号档位：下标即持久化值 */
     val SCALE_OPTIONS = listOf(1.04f, 1.18f, 1.32f, 1.46f)
 
-    /** 字号档位名称 */
-    val SCALE_NAMES = listOf("小", "标准", "大", "特大")
-
-    /** 字重档位名称：系统中文只有常规与粗体两种真实字形，提供中间档会造成误导 */
-    val WEIGHT_NAMES = listOf("常规", "加粗")
+    /** 字重档位数量：系统中文只有常规与粗体两种真实字形 */
+    const val WEIGHT_COUNT = 2
 
     const val DEFAULT_SCALE_INDEX = 1
     const val DEFAULT_WEIGHT_INDEX = 0
@@ -42,7 +39,7 @@ object AppTextScale {
 
     /** 当前字重档位：供显式 fontWeight 的组件读取并跟随设置 */
     val weightIndex: Int
-        get() = _weightIndex.value.coerceIn(WEIGHT_NAMES.indices)
+        get() = _weightIndex.value.coerceIn(0, WEIGHT_COUNT - 1)
 
     /** 首次从偏好加载，避免 ProvideWindowSize 首帧使用默认档位 */
     fun ensureLoaded(context: Context) {
@@ -66,14 +63,14 @@ object AppTextScale {
     fun persist(context: Context, scaleIndex: Int, weightIndex: Int) {
         val prefs = AppPreferences.getShared(context)
         prefs.putSync(KEY_TEXT_SCALE, scaleIndex.coerceIn(SCALE_OPTIONS.indices))
-        prefs.putSync(KEY_TEXT_WEIGHT, weightIndex.coerceIn(WEIGHT_NAMES.indices))
+        prefs.putSync(KEY_TEXT_WEIGHT, weightIndex.coerceIn(0, WEIGHT_COUNT - 1))
         apply(scaleIndex, weightIndex)
     }
 
     /** 更新进程内状态（主题弹窗实时预览用），持久化由 [PolarisThemeStore] 负责 */
     fun apply(scaleIndex: Int, weightIndex: Int) {
         val s = scaleIndex.coerceIn(SCALE_OPTIONS.indices)
-        val w = weightIndex.coerceIn(WEIGHT_NAMES.indices)
+        val w = weightIndex.coerceIn(0, WEIGHT_COUNT - 1)
         if (_scaleIndex.value != s) _scaleIndex.value = s
         if (_weightIndex.value != w) _weightIndex.value = w
     }

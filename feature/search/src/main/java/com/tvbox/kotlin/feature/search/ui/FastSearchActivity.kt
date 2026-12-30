@@ -9,9 +9,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.ui.graphics.Color
-import com.tvbox.kotlin.core.common.AppConstants
 import com.tvbox.kotlin.core.common.LOG
-import com.tvbox.kotlin.core.common.util.AppPreferences
 import com.tvbox.kotlin.core.common.util.LocaleHelper
 import com.tvbox.kotlin.core.design.theme.PolarisAccent
 import com.tvbox.kotlin.core.design.theme.PolarisTheme
@@ -39,12 +37,7 @@ class FastSearchActivity : AppCompatActivity() {
     private val viewModel: SearchViewModel by viewModels()
 
     override fun attachBaseContext(newBase: Context) {
-        val lang = try {
-            if (AppPreferences.getShared(newBase).getInt(AppConstants.HOME_LOCALE, 0) == 0) "zh" else "en"
-        } catch (_: Throwable) {
-            "zh"
-        }
-        super.attachBaseContext(LocaleHelper.onAttach(newBase, lang))
+        super.attachBaseContext(LocaleHelper.onAttach(newBase))
     }
 
     private var lastOrientation = 0

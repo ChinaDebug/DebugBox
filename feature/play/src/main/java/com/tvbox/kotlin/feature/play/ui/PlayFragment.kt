@@ -157,7 +157,7 @@ class PlayFragment : Fragment() {
         if (!isAdded) return
         val info = viewModel.vodInfo.value
         if (info == null || info.isSeriesEmpty()) {
-            PolarisToast.makeText(requireContext(), "无剧集信息", Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(requireContext(), getString(uiR.string.play_no_episodes), Toast.LENGTH_SHORT).show()
             return
         }
         // 连点入口时先关掉已打开的面板，避免叠加多个窗口
@@ -330,13 +330,13 @@ class PlayFragment : Fragment() {
                 // 详情页复制地址需用此原始地址
                 session.originalPlayUrl = url
                 session.originalHeaders = headers
-                showTip("正在过滤广告", true, false)
+                showTip(getString(uiR.string.play_tip_filtering_ads), true, false)
                 lifecycleScope.launch {
                     m3u8Purifier.onAdRemoved = { count ->
                         if (count > 0) {
                             PolarisToast.makeText(
                                 requireContext(),
-                                "已移除 $count 条视频广告",
+                                getString(uiR.string.play_toast_ads_removed, count),
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
@@ -485,7 +485,7 @@ class PlayFragment : Fragment() {
 
     /** 音频模式标题：影片名 + 剧集名 */
     private fun buildAudioTitle(): String {
-        val title = viewModel.title.value.ifEmpty { "正在播放" }
+        val title = viewModel.title.value.ifEmpty { getString(uiR.string.play_now_playing) }
         val episode = viewModel.currentEpisode.value?.name
         return if (episode.isNullOrEmpty()) title else "$title - $episode"
     }
@@ -731,9 +731,9 @@ class PlayFragment : Fragment() {
         viewLifecycleOwner.lifecycleScope.launch {
             viewModel.resolveStage.collect { stage ->
                 when (stage) {
-                    PlayViewModel.RESOLVE_STAGE_PARSE -> showTip("正在解析播放地址", true, false)
-                    PlayViewModel.RESOLVE_STAGE_SNIFF -> showTip("正在嗅探播放地址", true, false)
-                    PlayViewModel.RESOLVE_STAGE_SUPER -> showTip("超级解析中", true, false)
+                    PlayViewModel.RESOLVE_STAGE_PARSE -> showTip(getString(uiR.string.play_tip_resolving), true, false)
+                    PlayViewModel.RESOLVE_STAGE_SNIFF -> showTip(getString(uiR.string.play_tip_sniffing), true, false)
+                    PlayViewModel.RESOLVE_STAGE_SUPER -> showTip(getString(uiR.string.play_tip_super_resolving), true, false)
                 }
             }
         }

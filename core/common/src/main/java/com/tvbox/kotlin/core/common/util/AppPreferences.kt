@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStore
 import com.tencent.mmkv.MMKV
+import com.tvbox.kotlin.core.common.AppConstants
 import com.tvbox.kotlin.core.common.LOG
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.first
@@ -54,6 +55,15 @@ class AppPreferences @Inject constructor(
     fun getBoolean(key: String, default: Boolean = false): Boolean = mmkv?.decodeBool(key, default) ?: default
 
     fun getString(key: String, default: String = ""): String = mmkv?.decodeString(key, default) ?: default
+
+    /** 按当前应用语言读取字符串资源 */
+    fun localizedString(id: Int, vararg args: Any): String {
+        val localeValue = runCatching {
+            getInt(AppConstants.HOME_LOCALE, LocaleHelper.LANGUAGE_ZH)
+        }.getOrDefault(LocaleHelper.LANGUAGE_ZH)
+        return LocaleHelper.setLocale(context, LocaleHelper.languageTag(localeValue))
+            .getString(id, *args)
+    }
 
     fun getLong(key: String, default: Long = 0L): Long = mmkv?.decodeLong(key, default) ?: default
 

@@ -19,7 +19,6 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object DanmuEmote {
 
-    private const val TAG = "DanmuEmote"
     /**
      * B 站表情包明细接口（无需 Cookie）：小黄脸(1) + 热词系列一(53) + 中国绊爱(105)，
      * 作为内置表的增量来源（内置表已覆盖这三个包，接口用于拉取后续新增表情）。

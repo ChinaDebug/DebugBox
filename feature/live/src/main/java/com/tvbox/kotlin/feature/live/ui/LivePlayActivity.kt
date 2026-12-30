@@ -120,8 +120,8 @@ class LivePlayActivity : AppCompatActivity() {
 
     /** 右上角时钟复用格式化器：每秒刷新时不再重复创建对象，降低低端设备的 GC 抖动 */
     private val clockFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
-    private val dateFormat = SimpleDateFormat("yyyy年MM月dd日", Locale.CHINA)
-    private val weekFormat = SimpleDateFormat("EEEE", Locale.CHINA)
+    private val dateFormat = SimpleDateFormat.getDateInstance(SimpleDateFormat.MEDIUM, Locale.getDefault())
+    private val weekFormat = SimpleDateFormat("EEEE", Locale.getDefault())
 
     /** 台标异步加载任务 */
     private var logoJob: Job? = null
@@ -131,12 +131,7 @@ class LivePlayActivity : AppCompatActivity() {
     // ------------------------------------------------------------------
 
     override fun attachBaseContext(newBase: Context) {
-        val lang = try {
-            if (AppPreferences.getShared(newBase).getInt(AppConstants.HOME_LOCALE, 0) == 0) "zh" else "en"
-        } catch (_: Throwable) {
-            "zh"
-        }
-        super.attachBaseContext(LocaleHelper.onAttach(newBase, lang))
+        super.attachBaseContext(LocaleHelper.onAttach(newBase))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

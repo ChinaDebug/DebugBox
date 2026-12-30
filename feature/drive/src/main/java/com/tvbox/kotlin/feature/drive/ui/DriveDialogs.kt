@@ -21,7 +21,7 @@ internal fun showDriveAddDialog(activity: Activity, viewModel: DriveViewModel) {
         activity,
         activity.getString(uiR.string.drive_select_type),
         types,
-        { StorageDriveType.getTypeNames()[it.ordinal] },
+        { StorageDriveType.getTypeNames(activity)[it.ordinal] },
         spanCount = 1
     ) { type, _ ->
         when (type) {

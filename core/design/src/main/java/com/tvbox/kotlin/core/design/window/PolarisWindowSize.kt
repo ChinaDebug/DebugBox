@@ -49,7 +49,7 @@ const val LANDSCAPE_DESIGN_WIDTH_DP = 1280f
 /** 设计稿标注竖屏宽：vs_xx / ts_xx 与 polarisVs 数值按 720 宽竖屏、1280×720 横屏标注 */
 const val DRAFT_PORTRAIT_WIDTH_DP = 720f
 
-/** 设计稿标注横屏高：1280×720 的 16:9 参考高，非 16:9 屏按宽高几何平均缩放 */
+/** 设计稿标注横屏高：1280×720 的 16:9 基准高，非 16:9 屏按宽高几何平均缩放 */
 const val DRAFT_LANDSCAPE_HEIGHT_DP = 720f
 
 /** 手机与平板的短边分界：低于该值视为手机横屏 */

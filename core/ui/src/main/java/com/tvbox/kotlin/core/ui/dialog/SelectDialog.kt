@@ -11,7 +11,7 @@ import com.tvbox.kotlin.core.ui.dialog.compose.PolarisGridSelectPanel
  *
  * [widthMm] 指定弹窗宽度（mm，按设计宽 1280/720 换算），-1 使用默认宽度；
  * [widthPx] 指定弹窗宽度（像素），>0 时优先于 [widthMm]；
- * [autoWidth] 按最长选项文本测量宽度；[centerText] 选项文本水平居中，默认左对齐。
+ * [autoWidth] 按最长选项文本测量宽度；[centerText] 选项文本水平居中，默认靠左。
  */
 class SelectDialog<T>(
     context: Context,

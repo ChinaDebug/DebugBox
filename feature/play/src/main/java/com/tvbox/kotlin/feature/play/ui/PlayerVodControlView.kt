@@ -1285,7 +1285,7 @@ class PlayerVodControlView @JvmOverloads constructor(
         window.attributes = attrs
         slideType = SLIDE_BRIGHTNESS
         slidePercent = (brightness * 100).toInt()
-        slideText = "亮度 ${(brightness * 100).toInt()}"
+        slideText = context.getString(CoreUiR.string.play_tip_brightness, (brightness * 100).toInt())
         showSlideInfo()
     }
 
@@ -1300,7 +1300,7 @@ class PlayerVodControlView @JvmOverloads constructor(
         lastVolumeTarget = target
         slideType = SLIDE_VOLUME
         slidePercent = target * 100 / max
-        slideText = "音量 $target/$max"
+        slideText = context.getString(CoreUiR.string.play_tip_volume, target, max)
         showSlideInfo()
         val now = SystemClock.uptimeMillis()
         if (now - lastVolumeCommitTime >= VOLUME_COMMIT_INTERVAL) {
@@ -1952,7 +1952,7 @@ class PlayerVodControlView @JvmOverloads constructor(
             }
         }
         Canvas(
-            // 文本行高中心与字体视觉中心存在偏差，电池再上移一点与文字基线对齐
+            // 文本行高中心与字体视觉中心存在偏差，电池再上移一点与文字基线齐平
             Modifier.size(sc(32f), sc(16f)).offset(y = sc(-1.5f))
         ) {
             val w = size.width
@@ -2312,7 +2312,7 @@ class PlayerVodControlView @JvmOverloads constructor(
                 }
             }
             // 进度行：左右时长与进度条两端对称留白，进度条两侧等量内缩后仍居中；
-            // 总时长宽度与位置保持不变，已播放时长右对齐贴近进度条左端。
+            // 总时长宽度与位置保持不变，已播放时长靠右贴近进度条左端。
             // 时长区域宽度随字号档位同比放大，避免文字放大后被固定宽度挤成两行
             val timeScale = AppTextScale.effectiveScale(portraitBottomUi)
             val timeWidth = (if (portraitBottomUi) 48.dp else 58.dp) * timeScale
@@ -2853,9 +2853,9 @@ class PlayerVodControlView @JvmOverloads constructor(
         val endTime = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
             .format(Date(System.currentTimeMillis() + remainingMs))
         return if (playStateUi == PlayerConstants.STATE_PAUSED) {
-            "剩余 ${stringForTime(remainingMs)} | 结束于 $endTime"
+            context.getString(CoreUiR.string.play_remaining_end, stringForTime(remainingMs), endTime)
         } else {
-            "结束于 $endTime"
+            context.getString(CoreUiR.string.play_ends_at, endTime)
         }
     }
 

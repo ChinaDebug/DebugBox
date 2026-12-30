@@ -74,9 +74,6 @@ object PolarisThemeSource {
     const val MONET = 2
 }
 
-/** 主题来源名称，下标与 [PolarisThemeSource] 常量一致 */
-val PolarisThemeSourceNames: List<String> = listOf("默认", "自定义", "莫奈取色")
-
 /** 明暗模式取值：跟随系统 / 浅色 / 深色 */
 object PolarisThemeMode {
     const val FOLLOW_SYSTEM = 0
@@ -101,22 +98,16 @@ data class PolarisThemeConfig(
 )
 
 /** 预设种子色 */
-val PolarisPresetSeeds: List<Pair<String, Int>> = listOf(
-    "红" to 0xFFD02020.toInt(),
-    "橙" to 0xFFE07A00.toInt(),
-    "黄" to 0xFFB08000.toInt(),
-    "绿" to 0xFF208040.toInt(),
-    "青" to 0xFF008080.toInt(),
-    "蓝" to 0xFF1B6EF3.toInt(),
-    "紫" to 0xFF6750A4.toInt(),
-    "粉" to 0xFFB04080.toInt(),
+val PolarisPresetSeeds: List<Int> = listOf(
+    0xFFD02020.toInt(),
+    0xFFE07A00.toInt(),
+    0xFFB08000.toInt(),
+    0xFF208040.toInt(),
+    0xFF008080.toInt(),
+    0xFF1B6EF3.toInt(),
+    0xFF6750A4.toInt(),
+    0xFFB04080.toInt(),
 )
-
-/** 调色板风格名称 */
-val PolarisPaletteStyleNames: List<String> = listOf("默认", "鲜艳", "柔和", "中性", "单色")
-
-/** 明暗模式名称：跟随系统即随系统日夜自动切换 */
-val PolarisThemeModeNames: List<String> = listOf("跟随系统", "浅色", "深色")
 
 /** 主题配置本地存储，键名独立于 THEME_SELECT */
 object PolarisThemeStore {

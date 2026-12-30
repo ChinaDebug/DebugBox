@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import com.tvbox.kotlin.core.server.R
 
 /**
  * 推送链接接收器。
@@ -30,7 +31,7 @@ class PushReceiver : BroadcastReceiver() {
         if (targetClass == null) {
             Toast.makeText(
                 context,
-                "当前源未配置支持push_agent的源\n无法解析该推送地址",
+                context.getString(R.string.server_push_unsupported),
                 Toast.LENGTH_LONG
             ).show()
             return
@@ -39,7 +40,7 @@ class PushReceiver : BroadcastReceiver() {
             setClassName(context.packageName, targetClass)
             if (direct) {
                 putExtra("url", url)
-                putExtra("title", "推送视频")
+                putExtra("title", context.getString(R.string.server_push_title))
                 putExtra("position", 0L)
             } else {
                 putExtra("vodId", url)

@@ -42,23 +42,4 @@ object LOG {
         Log.w(tag, msg ?: "null")
     }
 
-    @JvmStatic
-    fun i(msg: String?) {
-        i(AppConstants.TAG, msg)
-    }
-
-    @JvmStatic
-    fun i(tag: String, msg: String?) {
-        Log.i(tag, msg ?: "null")
-    }
-
-    @JvmStatic
-    fun d(msg: String?) {
-        d(AppConstants.TAG, msg)
-    }
-
-    @JvmStatic
-    fun d(tag: String, msg: String?) {
-        Log.d(tag, msg ?: "null")
-    }
 }

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 首頁歷史記錄條數顯示 -->
+    <string name="his_count_fmt">%1$d條</string>
+
+    <string name="drive_type_local">本地目錄</string>
+    <string name="drive_type_webdav">WebDAV</string>
+    <string name="drive_type_alist">Alist網頁</string>
+    <string name="sub_color_white">白色</string>
+    <string name="sub_color_yellow">黃色</string>
+    <string name="sub_color_green">綠色</string>
+    <string name="sub_color_cyan">青色</string>
+    <string name="sub_color_purple">紫色</string>
+    <string name="sub_color_red">紅色</string>
+    <string name="sub_color_orange">橙色</string>
+    <string name="sub_color_gray">灰色</string>
+    <string name="sub_color_light_yellow">淺黃</string>
+    <string name="sub_color_pink">粉色</string>
+    <string name="sub_stroke_black">黑邊</string>
+    <string name="sub_stroke_white">白邊</string>
+    <string name="sub_stroke_yellow">黃邊</string>
+    <string name="sub_stroke_green">綠邊</string>
+    <string name="sub_stroke_cyan">青邊</string>
+    <string name="sub_stroke_red">紅邊</string>
+    <string name="sub_stroke_orange">橙邊</string>
+    <string name="sub_stroke_none">無邊</string>
+
+    <string name="common_line_index">線路%1$d</string>
+    <string name="common_source_index">來源%1$d</string>
+    <string name="common_super_parse">超級解析</string>
+    <string name="bt_err_magnet_parse_failed">magnet 解析失敗：%1$s</string>
+    <string name="bt_err_add_task_failed">任務新增失敗：%1$s</string>
+    <string name="bt_err_metadata_timeout">解析下載逾時</string>
+    <string name="bt_err_no_video_file">種子內找不到可播放的影片檔案</string>
+
+    <string name="common_live">直播</string>
+    <string name="common_parse">解析</string>
+</resources>

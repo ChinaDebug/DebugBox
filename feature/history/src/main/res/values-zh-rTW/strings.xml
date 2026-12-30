@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="history_title">觀看歷史</string>
+    <string name="history_delete">刪除</string>
+    <string name="history_done">完成</string>
+    <string name="history_clear">清空</string>
+    <string name="history_delete_tip">點選海報移除</string>
+    <string name="history_empty">暫無觀看記錄</string>
+</resources>

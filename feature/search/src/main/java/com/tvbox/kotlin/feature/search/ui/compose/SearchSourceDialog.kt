@@ -49,7 +49,6 @@ import com.tvbox.kotlin.core.spider.ApiConfig
 import com.tvbox.kotlin.core.spider.SearchHelper
 import com.tvbox.kotlin.core.ui.R as uiR
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisComposeDialog
-import com.tvbox.kotlin.core.ui.dialog.compose.polarisDialogBorder
 import com.tvbox.kotlin.core.ui.dialog.compose.polarisVs
 
 /**

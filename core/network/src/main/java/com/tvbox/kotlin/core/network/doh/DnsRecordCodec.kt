@@ -14,7 +14,6 @@ internal object DnsRecordCodec {
 
     private const val SERVFAIL: Byte = 2
     private const val NXDOMAIN: Byte = 3
-    private const val TYPE_PTR: Int = 0x000c
 
     const val TYPE_A: Int = 0x0001
     const val TYPE_AAAA: Int = 0x001c

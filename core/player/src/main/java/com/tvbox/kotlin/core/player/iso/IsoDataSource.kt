@@ -255,14 +255,6 @@ internal fun isoReadWindows(
     return windows
 }
 
-internal fun isoReadWindow(target: IsoPlayTarget, position: Long, requestedLength: Long): IsoReadWindow {
-    val windows = isoReadWindows(target, position, requestedLength)
-    if (windows.isEmpty()) {
-        return IsoReadWindow(target.m2tsOffset + target.startOffset + position, 0)
-    }
-    return windows.first()
-}
-
 internal class IsoCloseGuard {
     private var active = false
 

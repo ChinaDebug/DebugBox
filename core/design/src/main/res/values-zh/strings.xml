@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="design_loading">加载中…</string>
+    <string name="design_retry">重试</string>
+</resources>

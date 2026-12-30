@@ -37,6 +37,7 @@ import com.tvbox.kotlin.core.common.AppConstants
 import com.tvbox.kotlin.core.common.LOG
 import com.tvbox.kotlin.core.common.bean.VodInfo
 import com.tvbox.kotlin.core.common.util.AppPreferences
+import com.tvbox.kotlin.core.common.util.LocaleHelper
 import com.tvbox.kotlin.core.common.util.RotationSupport
 import com.tvbox.kotlin.core.design.theme.PolarisAccent
 import com.tvbox.kotlin.core.design.theme.PolarisTheme
@@ -86,12 +87,7 @@ class DetailActivity : AppCompatActivity() {
     private var quickSearchDialog: QuickSearchDialog? = null
 
     override fun attachBaseContext(newBase: Context) {
-        val lang = try {
-            if (AppPreferences.getShared(newBase).getInt(AppConstants.HOME_LOCALE, 0) == 0) "zh" else "en"
-        } catch (_: Throwable) {
-            "zh"
-        }
-        super.attachBaseContext(com.tvbox.kotlin.core.common.util.LocaleHelper.onAttach(newBase, lang))
+        super.attachBaseContext(LocaleHelper.onAttach(newBase))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -484,8 +480,8 @@ class DetailActivity : AppCompatActivity() {
                     listOf(
                         RemoteAction(
                             Icon.createWithResource(this@DetailActivity, android.R.drawable.ic_media_play),
-                            "播放/暂停",
-                            "播放/暂停",
+                            getString(uiR.string.play_control_play_pause),
+                            getString(uiR.string.play_control_play_pause),
                             buildPipPendingIntent(),
                         )
                     )

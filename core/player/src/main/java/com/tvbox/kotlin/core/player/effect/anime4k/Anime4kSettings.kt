@@ -42,15 +42,14 @@ object Anime4kKeys {
 
 /** Anime4K 档位：restore 为画质修复链，upscale 为 2x 放大链 */
 enum class Anime4kTier(
-    val label: String,
     val restore: String?,
     val upscale: String?
 ) {
-    Light("轻量", RESTORE_CNN_S, null),
-    Standard("标准", RESTORE_CNN_S, UPSCALE_CNN_X2_S),
-    High("高清", RESTORE_CNN_M, UPSCALE_CNN_X2_M),
-    Ultra("极致", RESTORE_CNN_L, UPSCALE_CNN_X2_L),
-    UpscaleOnly("仅放大", null, UPSCALE_CNN_X2_S);
+    Light(RESTORE_CNN_S, null),
+    Standard(RESTORE_CNN_S, UPSCALE_CNN_X2_S),
+    High(RESTORE_CNN_M, UPSCALE_CNN_X2_M),
+    Ultra(RESTORE_CNN_L, UPSCALE_CNN_X2_L),
+    UpscaleOnly(null, UPSCALE_CNN_X2_S);
 
     val assets: List<String> get() = listOfNotNull(restore, upscale)
 

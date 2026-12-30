@@ -297,7 +297,7 @@ class SettingViewModel @Inject constructor(
         appPreferences.put(AppConstants.HOME_NUM, num)
     }
 
-    /** 保存语言：0=中文 1=英文 */
+    /** 保存语言：0=简体中文 1=英语 2=繁体中文 */
     suspend fun saveLocale(locale: Int) {
         _locale.value = locale
         appPreferences.put(AppConstants.HOME_LOCALE, locale)

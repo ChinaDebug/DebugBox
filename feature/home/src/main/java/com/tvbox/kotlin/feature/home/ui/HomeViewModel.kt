@@ -7,6 +7,8 @@ import com.tvbox.kotlin.core.common.bean.MovieSort
 import com.tvbox.kotlin.core.common.util.ApiLineStore
 import com.tvbox.kotlin.core.spider.ApiConfig
 import com.tvbox.kotlin.core.ui.BaseViewModel
+import com.tvbox.kotlin.core.ui.UiResources
+import com.tvbox.kotlin.core.ui.R as uiR
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -112,7 +114,7 @@ class HomeViewModel @Inject constructor(
                     loadHomeContent()
                 }
             } catch (t: Throwable) {
-                error(t.message ?: "加载失败")
+                error(t.message ?: UiResources.string(uiR.string.home_load_failed))
             } finally {
                 _loading.value = false
             }
@@ -160,7 +162,7 @@ class HomeViewModel @Inject constructor(
                 waitPyReady()
                 loadHomeContent()
             } catch (t: Throwable) {
-                error(t.message ?: "刷新失败")
+                error(t.message ?: UiResources.string(uiR.string.home_refresh_failed))
             } finally {
                 _loading.value = false
             }

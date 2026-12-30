@@ -595,7 +595,6 @@ class VideoUpdateChecker @Inject constructor(
         private const val TOTAL_CHECK_TIMEOUT_MS = 45_000L
         /** 看门狗总时长：超过则强制收尾复位检测中标记，避免历史较多/源响应慢时图标一直转圈 */
         private const val CHECK_WATCHDOG_MS = 60_000L
-        private const val POLL_INTERVAL_MS = 60_000L
 
         /** 集数数字提取正则，按优先级排列 */
         private val EPISODE_NUMBER_PATTERNS = listOf(

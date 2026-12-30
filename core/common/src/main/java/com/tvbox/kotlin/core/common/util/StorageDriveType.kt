@@ -1,5 +1,7 @@
 package com.tvbox.kotlin.core.common.util
 
+import android.content.Context
+import com.tvbox.kotlin.core.common.R
 import java.util.Locale
 
 /** 网盘类型与媒体格式判断 */
@@ -11,7 +13,11 @@ object StorageDriveType {
         ALISTWEB
     }
 
-    fun getTypeNames(): Array<String> = arrayOf("本地目录", "Webdav", "Alist网页")
+    fun getTypeNames(context: Context): Array<String> = arrayOf(
+        context.getString(R.string.drive_type_local),
+        context.getString(R.string.drive_type_webdav),
+        context.getString(R.string.drive_type_alist),
+    )
 
     fun isVideoType(type: String?): Boolean {
         if (type.isNullOrEmpty()) return false

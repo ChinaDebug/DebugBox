@@ -21,7 +21,7 @@ import kotlin.math.sin
  * 时间轴与视频进度解耦：宿主通过 [clockProvider] 逐帧提供播放位置（倍速播放、
  * 缓冲与 seek 都由宿主推算），未提供时退回按真实时间推进。
  *
- * 排版规则（对齐主流播放器）：
+ * 排版规则（按主流播放器布局）：
  * - 位置由弹幕自身时间戳决定，同一帧入场的多条弹幕会因时间差自然错开，
  *   不会整齐地并排成列；
  * - 轨道按类型分区：顶部固定、滚动、底部固定各有独立行池，
@@ -407,7 +407,7 @@ class DanmakuView @JvmOverloads constructor(
     }
 
     /**
-     * 仅校准时间基准（恢复播放/设置应用/时钟对齐）：保留同屏弹幕，
+     * 仅校准时间基准（恢复播放/设置应用/时钟同步）：保留同屏弹幕，
      * 弹幕位置由时间差自然推算，不会重新入场。
      * 位置偏差较大时同步重定位游标，避免把跳过的区间当成"迟到弹幕"逐条消费。
      */
@@ -532,7 +532,7 @@ class DanmakuView @JvmOverloads constructor(
         if (external > 0.0) {
             val drift = external - renderTimeMs
             if (drift > CLOCK_SNAP_THRESHOLD_MS || drift < -CLOCK_SNAP_THRESHOLD_MS) {
-                // 宿主位置大幅变化（seek 未显式通知）：直接对齐并平移同屏弹幕，
+                // 宿主位置大幅变化（seek 未显式通知）：直接同步并平移同屏弹幕，
                 // 避免时间轴长时间追赶造成弹幕空白或突然集中入场
                 currentTimeMs = external.toLong()
                 shiftActive(drift.toLong())
@@ -553,7 +553,7 @@ class DanmakuView @JvmOverloads constructor(
         renderTimeMs = currentTimeMs.toDouble()
     }
 
-    /** 平移同屏弹幕的时间戳：时间轴对齐后它们的相对位置保持不变，不会突然消失 */
+    /** 平移同屏弹幕的时间戳：时间轴同步后它们的相对位置保持不变，不会突然消失 */
     private fun shiftActive(delta: Long) {
         for (danmaku in active) {
             danmaku.startTime += delta
@@ -1400,7 +1400,7 @@ class DanmakuView @JvmOverloads constructor(
 
         /**
          * 逾期容忍：超过该时长仍未入场的弹幕不再补放。
-         * 取 600ms 而非更小的值：卡顿或时间轴对齐后，同一批弹幕会整体略晚于当前时刻，
+         * 取 600ms 而非更小的值：卡顿或时间轴同步后，同一批弹幕会整体略晚于当前时刻，
          * 容忍过小会把整批全部丢弃，视觉上出现一段空白。
          */
         const val SPAWN_LAG_TOLERANCE_MS = 600L
@@ -1411,7 +1411,7 @@ class DanmakuView @JvmOverloads constructor(
         /** 游标与时间轴脱节的容忍窗口：超过即重新定位，避免整段弹幕被跳过 */
         const val RESYNC_GAP_MS = 3000L
 
-        /** 相同时间戳弹幕的分摊窗口与最小步长：避免整秒精度的弹幕成批对齐出场 */
+        /** 相同时间戳弹幕的分摊窗口与最小步长：避免整秒精度的弹幕成批同时出场 */
         const val SAME_TIME_SPREAD_MS = 700L
         const val SAME_TIME_MIN_STEP_MS = 20L
 
@@ -1452,7 +1452,7 @@ class DanmakuView @JvmOverloads constructor(
         /** 掉帧时单帧生成数量最大补偿倍数 */
         const val MAX_SPAWN_FRAME_SCALE = 4
 
-        /** 偏差超过该值时直接对齐时间轴（平移同屏弹幕），不再逐帧追赶 */
+        /** 偏差超过该值时直接同步时间轴（平移同屏弹幕），不再逐帧追赶 */
         const val CLOCK_SNAP_THRESHOLD_MS = 1000L
 
         /** 同轨道相邻弹幕的随机间隔范围（毫秒）：需容纳精华脉动放大与合并角标宽度 */

@@ -13,8 +13,6 @@ import androidx.media3.common.TrackGroup
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.text.CueGroup
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
-import com.tvbox.kotlin.core.common.util.AppPreferences
 import com.tvbox.kotlin.core.common.util.RotationSupport
 import com.tvbox.kotlin.core.player.MyVideoView
 import com.tvbox.kotlin.core.player.TrackInfoBean
@@ -180,7 +178,7 @@ object PlayerMenuHelper {
                         trackId = entry.first
                         trackGroupId = groupIndex
                         renderId = renderIndex
-                        name = buildVideoDetail(format)
+                        name = buildVideoDetail(format, videoView.context)
                         selected = selectedGroups.contains(group)
                     }
                 }
@@ -199,7 +197,7 @@ object PlayerMenuHelper {
      * 组装视频轨道详情：分辨率 + 编码/杜比视界标识。
      * 与音频轨道共用 [friendlyCodec] 识别规则，杜比视界独立标注便于识别。
      */
-    private fun buildVideoDetail(format: Format): String {
+    private fun buildVideoDetail(format: Format, context: Context): String {
         val parts = mutableListOf<String>()
         if (format.width > 0 && format.height > 0) {
             parts.add("${format.width} x ${format.height}")
@@ -207,7 +205,7 @@ object PlayerMenuHelper {
         val codec = format.codecs?.takeIf { it.isNotBlank() }
             ?: format.sampleMimeType?.substringAfter('/', "")?.takeIf { it.isNotBlank() }
         if (isDolbyVisionFormat(format)) {
-            parts.add("杜比视界")
+            parts.add(context.getString(CoreUiR.string.track_dolby_vision))
         } else {
             friendlyCodec(codec).takeIf { it.isNotEmpty() }?.let { parts.add(it) }
         }
@@ -241,7 +239,11 @@ object PlayerMenuHelper {
                 .setOverrideForType(override)
             trackSelector.setParameters(builder.build())
         } catch (e: Throwable) {
-            PolarisToast.makeText(videoView.context, "视轨切换失败：${e.message}", Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(
+                videoView.context,
+                videoView.context.getString(CoreUiR.string.track_err_video_switch, e.message.orEmpty()),
+                Toast.LENGTH_SHORT,
+            ).show()
         }
     }
 
@@ -281,8 +283,12 @@ object PlayerMenuHelper {
                             trackGroupId = groupIndex
                             renderId = renderIndex
                             // 语言友好化（zh→国语、yue→粤语等），label/编码文本参与识别语言缺失的情况
-                            language = friendlyLanguage(format.language, "${format.label.orEmpty()} ${format.codecs.orEmpty()}")
-                            name = buildAudioDetail(format)
+                            language = friendlyLanguage(
+                                format.language,
+                                "${format.label.orEmpty()} ${format.codecs.orEmpty()}",
+                                videoView.context,
+                            )
+                            name = buildAudioDetail(format, videoView.context)
                             // 选中标记：currentTracks 中同引用（内容）的轨道组内该索引被选中
                             selected = selectedAudioGroups[group]?.contains(formatIndex) == true
                         })
@@ -316,20 +322,30 @@ object PlayerMenuHelper {
             trackSelector.setParameters(builder.build())
             playKey?.let { AudioTrackMemory.saveExo(videoView.context, it, bean.renderId, bean.trackGroupId, bean.trackId) }
         } catch (e: Throwable) {
-            PolarisToast.makeText(videoView.context, "音轨切换失败：${e.message}", Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(
+                videoView.context,
+                videoView.context.getString(CoreUiR.string.track_err_audio_switch, e.message.orEmpty()),
+                Toast.LENGTH_SHORT,
+            ).show()
         }
     }
 
     /** 语言友好化：语言代码/编码文本识别为中文显示名（zh→国语、yue→粤语、en→英语等） */
-    private fun friendlyLanguage(language: String?, raw: String?): String {
+    private fun friendlyLanguage(language: String?, raw: String?, context: Context): String {
         val text = "${language.orEmpty()} ${raw.orEmpty()}".lowercase()
         return when {
-            listOf("yue", "cantonese", "粤", "广东").any { text.contains(it) } -> "粤语"
-            listOf("zh", "chi", "zho", "chs", "cht", "cmn", "中", "国语", "普通话").any { text.contains(it) } -> "国语"
-            listOf("en", "eng", "english", "英").any { text.contains(it) } -> "英语"
-            listOf("ja", "jpn", "japanese", "日").any { text.contains(it) } -> "日语"
-            listOf("ko", "kor", "korean", "韩").any { text.contains(it) } -> "韩语"
-            listOf("tha", "thai", "泰").any { text.contains(it) } -> "泰语"
+            listOf("yue", "cantonese", "粤", "广东").any { text.contains(it) } ->
+                context.getString(CoreUiR.string.track_lang_cantonese)
+            listOf("zh", "chi", "zho", "chs", "cht", "cmn", "中", "国语", "普通话").any { text.contains(it) } ->
+                context.getString(CoreUiR.string.track_lang_mandarin)
+            listOf("en", "eng", "english", "英").any { text.contains(it) } ->
+                context.getString(CoreUiR.string.track_lang_english)
+            listOf("ja", "jpn", "japanese", "日").any { text.contains(it) } ->
+                context.getString(CoreUiR.string.track_lang_japanese)
+            listOf("ko", "kor", "korean", "韩").any { text.contains(it) } ->
+                context.getString(CoreUiR.string.track_lang_korean)
+            listOf("tha", "thai", "泰").any { text.contains(it) } ->
+                context.getString(CoreUiR.string.track_lang_thai)
             else -> ""
         }
     }
@@ -338,7 +354,7 @@ object PlayerMenuHelper {
      * 组装音频轨道详情（label → 声道 → 编码），识别杜比全景声 / DTS:X：
      * EAC3-JOC/AC4 等 Atmos 载体用全景声替代编码名，TrueHD/DTS-HD 保留编码并附加音效标识。
      */
-    private fun buildAudioDetail(format: Format): String {
+    private fun buildAudioDetail(format: Format, context: Context): String {
         val parts = mutableListOf<String>()
         val label = format.label?.takeIf { it.isNotBlank() && !it.equals("und", true) && it != "未知" }
         val meta = "${format.codecs.orEmpty()} ${format.sampleMimeType.orEmpty()} ${label.orEmpty()}".lowercase()
@@ -350,15 +366,17 @@ object PlayerMenuHelper {
             ?: format.sampleMimeType?.substringAfter('/', "")?.takeIf { it.isNotBlank() }
         val codecKey = codec?.substringBefore('.')?.lowercase().orEmpty()
         val codecText = if (atmos && !labelHasAtmos && codecKey in ATMOS_CODEC_KEYS) {
-            "杜比全景声"
+            context.getString(CoreUiR.string.track_dolby_atmos)
         } else {
             friendlyCodec(codec)
         }
         label?.let { parts.add(it) }
-        channelLabel(format.channelCount).takeIf { it.isNotEmpty() }?.let { parts.add(it) }
+        channelLabel(format.channelCount, context).takeIf { it.isNotEmpty() }?.let { parts.add(it) }
         if (codecText.isNotEmpty()) parts.add(codecText)
         val shown = parts.joinToString(" ").lowercase()
-        if (atmos && ATMOS_TOKENS.none { shown.contains(it) }) parts.add("杜比全景声")
+        if (atmos && ATMOS_TOKENS.none { shown.contains(it) }) {
+            parts.add(context.getString(CoreUiR.string.track_dolby_atmos))
+        }
         if (dtsx && DTSX_TOKENS.none { shown.contains(it) }) parts.add("DTS:X")
         return parts.joinToString(" / ")
     }
@@ -395,13 +413,13 @@ object PlayerMenuHelper {
     }
 
     /** 声道数映射：1=单声道、2=立体声、6=5.1 环绕声、8=7.1 环绕声，其余>2 输出 n 声道 */
-    private fun channelLabel(channelCount: Int): String {
+    private fun channelLabel(channelCount: Int, context: Context): String {
         return when (channelCount) {
-            1 -> "单声道"
-            2 -> "立体声"
-            6 -> "5.1 环绕声"
-            8 -> "7.1 环绕声"
-            in 3..Int.MAX_VALUE -> "$channelCount 声道"
+            1 -> context.getString(CoreUiR.string.track_channel_mono)
+            2 -> context.getString(CoreUiR.string.track_channel_stereo)
+            6 -> context.getString(CoreUiR.string.track_channel_5_1)
+            8 -> context.getString(CoreUiR.string.track_channel_7_1)
+            in 3..Int.MAX_VALUE -> context.getString(CoreUiR.string.track_channel_count, channelCount)
             else -> ""
         }
     }
@@ -475,7 +493,10 @@ object PlayerMenuHelper {
                             trackGroupId = groupIndex
                             renderId = renderIndex
                             language = format.language ?: ""
-                            name = format.codecs ?: "字幕 ${result.size + 1}"
+                            name = format.codecs ?: videoView.context.getString(
+                                CoreUiR.string.track_subtitle_default_name,
+                                result.size + 1,
+                            )
                             selected = selectedIds.contains(format.id ?: "")
                         })
                     }
@@ -505,7 +526,11 @@ object PlayerMenuHelper {
                 .build()
             player.trackSelectionParameters = params
         } catch (e: Throwable) {
-            PolarisToast.makeText(videoView.context, "字幕切换失败：${e.message}", Toast.LENGTH_SHORT).show()
+            PolarisToast.makeText(
+                videoView.context,
+                videoView.context.getString(CoreUiR.string.track_err_subtitle_switch, e.message.orEmpty()),
+                Toast.LENGTH_SHORT,
+            ).show()
         }
     }
 

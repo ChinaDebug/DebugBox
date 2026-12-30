@@ -24,8 +24,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -261,7 +261,7 @@ fun FastSearchScreen(
                 )
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    // 与下方站点列（180dp）等宽，视觉上对齐
+                    // 与下方站点列（180dp）等宽，视觉上齐平
                     StatusCard(progress, Modifier.width(180.dp))
                     Spacer(Modifier.width(18.dp))
                     Text(

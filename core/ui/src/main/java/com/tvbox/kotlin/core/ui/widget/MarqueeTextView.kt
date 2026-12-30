@@ -3,7 +3,6 @@ package com.tvbox.kotlin.core.ui.widget
 import android.content.Context
 import android.text.TextUtils
 import android.util.AttributeSet
-import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 

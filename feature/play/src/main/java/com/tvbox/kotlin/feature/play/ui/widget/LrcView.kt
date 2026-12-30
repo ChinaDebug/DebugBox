@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.text.TextPaint
 import android.util.AttributeSet
 import android.view.View
+import com.tvbox.kotlin.core.ui.R as CoreUiR
 import kotlin.math.abs
 
 /**
@@ -77,7 +78,7 @@ class LrcView @JvmOverloads constructor(
         if (lines.isEmpty()) {
             normalPaint.textSize = height / 12f
             normalPaint.alpha = 140
-            canvas.drawText("暂无歌词", width / 2f, centerY, normalPaint)
+            canvas.drawText(context.getString(CoreUiR.string.lrc_no_lyrics), width / 2f, centerY, normalPaint)
             return
         }
         val lineHeight = height / VISIBLE_LINES.toFloat()

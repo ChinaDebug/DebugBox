@@ -3,7 +3,6 @@ package com.tvbox.kotlin.core.common.util
 import android.content.Context
 import android.content.res.AssetManager
 import com.google.gson.Gson
-import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.tvbox.kotlin.core.common.LOG
 import java.io.BufferedReader

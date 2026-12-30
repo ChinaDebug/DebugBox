@@ -1,8 +1,8 @@
 package com.tvbox.kotlin.core.player.subtitle
 
 import android.content.Context
-import android.text.TextUtils
 import com.tvbox.kotlin.core.common.LOG
+import com.tvbox.kotlin.core.player.R
 import com.tvbox.kotlin.core.player.MyVideoView
 import com.tvbox.kotlin.core.player.subtitle.model.Subtitle
 import kotlinx.coroutines.CoroutineScope
@@ -61,7 +61,7 @@ class DefaultSubtitleEngine(context: Context) : SubtitleEngine {
     override fun setSubtitlePath(path: String?) {
         reset()
         if (path.isNullOrEmpty()) {
-            onLoad?.onError("字幕地址无效")
+            onLoad?.onError(appContext.getString(R.string.subtitle_invalid_address))
             return
         }
         loadJob = scope.launch {
@@ -70,7 +70,7 @@ class DefaultSubtitleEngine(context: Context) : SubtitleEngine {
             val captions = tto?.captions
             if (result == null || tto == null || captions.isNullOrEmpty()) {
                 // 加载失败/内容为空时回调 onError，否则搜索弹窗的加载层永不消失（卡在"加载字幕"）
-                onLoad?.onError("字幕加载失败")
+                onLoad?.onError(appContext.getString(R.string.subtitle_load_failed))
                 return@launch
             }
             subtitles = ArrayList(captions.values)

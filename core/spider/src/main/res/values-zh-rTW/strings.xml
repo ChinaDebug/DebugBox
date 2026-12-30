@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 訂閱載入錯誤提示 -->
+    <string name="config_err_empty_api">訂閱地址為空</string>
+    <string name="config_err_fetch">拉取訂閱失敗\n%1$s</string>
+    <string name="config_err_tls">HTTPS 安全連線失敗\n請檢查裝置時間是否準確後重試</string>
+    <string name="config_err_dns">域名解析失敗\n請檢查網路或切換 DNS 後重試</string>
+    <string name="config_err_timeout">網路連線超時\n請稍後重試</string>
+    <string name="config_err_not_config">訂閱返回的不是有效配置\n可能被重定向到作者網頁，請檢查訂閱地址</string>
+    <string name="config_err_http">伺服器返回 HTTP %1$s\n請稍後重試或更換訂閱</string>
+    <string name="config_err_empty_content">訂閱內容為空\n請檢查訂閱地址是否有效</string>
+    <string name="config_err_network">訂閱請求失敗\n請檢查網路後重試</string>
+    <string name="config_err_cache_jar">爬蟲元件快取已損壞\n請清理快取後重試</string>
+    <string name="config_err_net_jar_empty">爬蟲元件下載內容為空\n請檢查網路或更換訂閱</string>
+    <string name="config_err_img_jar_empty">爬蟲元件解析失敗\n請更換訂閱地址</string>
+    <string name="config_err_jar_write">爬蟲元件無效或已損壞\n請更換訂閱或聯絡源作者</string>
+    <string name="config_err_jar_net">爬蟲元件下載失敗\n%1$s</string>
+</resources>

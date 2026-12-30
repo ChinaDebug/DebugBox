@@ -188,7 +188,7 @@ class JarLoader {
                             field.set(init, dexLoader)
                         }
                     }
-                }.onFailure { LOG.i(TAG, "bind dex loader failed: ${it.message}") }
+                }
             }
             // 3. 本地配置初始化（个别 jar 的首页依赖 saveConfig 生成的配置文件）
             for (name in listOf("saveConfig", "replaceCloudDiskNames")) {

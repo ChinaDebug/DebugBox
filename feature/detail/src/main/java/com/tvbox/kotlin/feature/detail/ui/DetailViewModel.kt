@@ -4,12 +4,15 @@ import androidx.lifecycle.viewModelScope
 import com.tvbox.kotlin.core.common.bean.Movie
 import com.tvbox.kotlin.core.common.bean.SourceBean
 import com.tvbox.kotlin.core.common.bean.VodInfo
-import com.tvbox.kotlin.core.common.util.AppPreferences
+import com.tvbox.kotlin.core.common.util.AppPreferencesHolder
+import com.tvbox.kotlin.core.common.R as CommonR
 import com.tvbox.kotlin.core.data.repo.RoomDataManger
 import com.tvbox.kotlin.core.spider.ApiConfig
 import com.tvbox.kotlin.core.spider.CmsApi
 import com.tvbox.kotlin.core.spider.SearchHelper
 import com.tvbox.kotlin.core.ui.BaseViewModel
+import com.tvbox.kotlin.core.ui.UiResources
+import com.tvbox.kotlin.core.ui.R as uiR
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -54,7 +57,6 @@ data class PlayParam(
 @HiltViewModel
 class DetailViewModel @Inject constructor(
     private val apiConfig: ApiConfig,
-    private val appPreferences: AppPreferences,
     private val roomDataManger: RoomDataManger,
     private val cmsApi: CmsApi,
     private val searchHelper: SearchHelper
@@ -132,7 +134,7 @@ class DetailViewModel @Inject constructor(
                 val sourceBean = apiConfig.getSource(key)
                 if (sourceBean == null) {
                     _loadState.value = LoadState.ERROR
-                    error("站点不存在")
+                    error(UiResources.string(uiR.string.detail_error_site_not_found))
                     return@launchIO
                 }
                 // 按站点类型获取详情：type 3 走爬虫，type 0/1/4 直连采集站 HTTP
@@ -157,7 +159,8 @@ class DetailViewModel @Inject constructor(
                     video.pic = pic
                 }
                 if (video.name.isNullOrBlank()) {
-                    video.name = name?.takeIf { it.isNotBlank() } ?: "片名"
+                    video.name = name?.takeIf { it.isNotBlank() }
+                        ?: UiResources.string(uiR.string.detail_default_video_title)
                 }
 
                 val info = VodInfo().apply {
@@ -193,10 +196,10 @@ class DetailViewModel @Inject constructor(
                 _collected.value = roomDataManger.isVodCollect(key, id)
             } catch (e: TimeoutCancellationException) {
                 _loadState.value = LoadState.ERROR
-                error("加载详情超时")
+                error(UiResources.string(uiR.string.detail_error_timeout))
             } catch (e: Throwable) {
                 _loadState.value = LoadState.ERROR
-                error(e.message ?: "加载详情失败")
+                error(e.message ?: UiResources.string(uiR.string.detail_error_load_failed))
             }
         }
     }
@@ -452,11 +455,11 @@ class DetailViewModel @Inject constructor(
             if (_collected.value) {
                 roomDataManger.deleteVodCollect(sourceKey, info)
                 _collected.value = false
-                toast("已取消收藏")
+                toast(UiResources.string(uiR.string.detail_toast_unfavorited))
             } else {
                 roomDataManger.insertVodCollect(sourceKey, info)
                 _collected.value = true
-                toast("已加入收藏")
+                toast(UiResources.string(uiR.string.detail_toast_favorited))
             }
         }
     }
@@ -543,7 +546,7 @@ class DetailViewModel @Inject constructor(
                 (checkedSources == null || checkedSources[bean.key] == "1")
         }
         if (searchSources.isEmpty()) {
-            toast("没有可搜索的站点")
+            toast(UiResources.string(uiR.string.detail_toast_no_sites))
             return
         }
 
@@ -673,7 +676,11 @@ class DetailViewModel @Inject constructor(
             for (i in playUrls.indices) {
                 if (playUrls[i].isEmpty()) continue
                 val urlInfo = Movie.Video.UrlBean.UrlInfo()
-                urlInfo.flag = if (i >= playFlags.size || playFlags[i].isEmpty()) "线路$i" else playFlags[i]
+                urlInfo.flag = if (i >= playFlags.size || playFlags[i].isEmpty()) {
+                    AppPreferencesHolder.localizedString(CommonR.string.common_line_index, i)
+                } else {
+                    playFlags[i]
+                }
                 urlInfo.urls = playUrls[i]
                 infoList.add(urlInfo)
             }

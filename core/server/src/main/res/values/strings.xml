@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="server_notification_channel_name">Playback service</string>
+    <string name="server_notification_channel_desc">Keep local service running and show playback status</string>
+    <string name="server_notification_playing">Now playing</string>
+    <string name="server_notification_playing_with_title">Now playing: %1$s</string>
+    <string name="server_notification_prev">Previous</string>
+    <string name="server_notification_play_pause">Play/Pause</string>
+    <string name="server_notification_next">Next</string>
+    <string name="server_push_unsupported">No source with push_agent configured\nUnable to resolve this push address</string>
+    <string name="server_push_title">Pushed video</string>
+    <string name="server_cast_failed">Casting failed</string>
+    <string name="server_dlna_device_offline">Device is offline</string>
+    <string name="server_discovery_invalid_ip">Invalid local IP: %1$s</string>
+    <string name="server_discovery_scan_failed">Scan failed</string>
+
+    <string name="server_push_url_empty">Push URL cannot be empty</string>
+    <string name="server_push_result_direct">Pushed; direct link will play immediately</string>
+    <string name="server_push_result_agent">Pushed to push_agent source for parsing</string>
+    <string name="server_push_result_unsupported">No source with push_agent configured; cannot push this address</string>
+</resources>

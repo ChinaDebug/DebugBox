@@ -8,9 +8,3 @@ interface IsoFileSource {
     fun readEntry(entry: IsoEntry): ByteArray
     fun prefetch(offset: Long, length: Int): Boolean = false
 }
-
-internal const val ISO_ROOT_PATH = ""
-internal const val ISO_BDMV_PATH = "BDMV"
-internal const val ISO_STREAM_PATH = "BDMV/STREAM"
-internal const val ISO_PLAYLIST_PATH = "BDMV/PLAYLIST"
-internal const val ISO_CLIPINF_PATH = "BDMV/CLIPINF"

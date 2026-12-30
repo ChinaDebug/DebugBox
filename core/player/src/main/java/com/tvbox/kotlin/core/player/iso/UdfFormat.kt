@@ -2,7 +2,6 @@ package com.tvbox.kotlin.core.player.iso
 
 internal const val SECTOR_SIZE = 2048
 internal const val TAG_ANCHOR = 2
-internal const val TAG_PRIMARY_VOLUME = 1
 internal const val TAG_PARTITION = 5
 internal const val TAG_LOGICAL_VOLUME = 6
 internal const val TAG_TERMINATING = 8
@@ -12,7 +11,6 @@ internal const val TAG_FILE_ENTRY = 261
 internal const val TAG_EXTENDED_FILE_ENTRY = 266
 
 internal const val FILE_TYPE_DIRECTORY = 4
-internal const val FILE_TYPE_REGULAR = 5
 
 internal const val ICB_AD_SHORT = 0
 internal const val ICB_AD_LONG = 1
@@ -68,8 +66,6 @@ class IsoEntry internal constructor(
     val extents: List<IsoExtent>,
     internal val data: EntryData,
 )
-
-internal class IsoListing(val entries: List<IsoEntry>, val skipped: Int)
 
 internal sealed class Partition {
     class Physical(val startBlock: Long) : Partition()

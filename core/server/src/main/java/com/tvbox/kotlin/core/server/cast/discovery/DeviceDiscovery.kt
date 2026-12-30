@@ -3,6 +3,7 @@ package com.tvbox.kotlin.core.server.cast.discovery
 import android.content.Context
 import com.tvbox.kotlin.core.common.LOG
 import com.tvbox.kotlin.core.common.util.LocalIPAddress
+import com.tvbox.kotlin.core.server.R
 import com.tvbox.kotlin.core.server.cast.model.CastDevice
 import com.tvbox.kotlin.core.server.cast.model.DeviceInfo
 import kotlinx.coroutines.CoroutineScope
@@ -70,7 +71,9 @@ class DeviceDiscovery(private val context: Context) : CoroutineScope {
         val lastDot = localIp.lastIndexOf('.')
         if (lastDot < 0) {
             withContext(Dispatchers.Main) {
-                listener?.onDiscoveryError("本机 IP 非法: $localIp")
+                listener?.onDiscoveryError(
+                    context.getString(R.string.server_discovery_invalid_ip, localIp)
+                )
             }
             return
         }
@@ -98,7 +101,9 @@ class DeviceDiscovery(private val context: Context) : CoroutineScope {
         } catch (e: Exception) {
             LOG.e(TAG, "设备扫描出错: ${e.message}")
             withContext(Dispatchers.Main) {
-                listener?.onDiscoveryError(e.message ?: "扫描出错")
+                listener?.onDiscoveryError(
+                    e.message ?: context.getString(R.string.server_discovery_scan_failed)
+                )
             }
         }
     }

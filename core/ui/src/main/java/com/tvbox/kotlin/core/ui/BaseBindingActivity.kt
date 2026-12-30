@@ -3,7 +3,6 @@ package com.tvbox.kotlin.core.ui
 import android.annotation.TargetApi
 import android.content.Context
 import android.content.res.Configuration
-import android.graphics.Bitmap
 import android.graphics.Point
 import android.graphics.drawable.BitmapDrawable
 import android.os.Build
@@ -19,9 +18,7 @@ import androidx.databinding.ViewDataBinding
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import com.tvbox.kotlin.core.common.AppConstants
 import com.tvbox.kotlin.core.common.LOG
-import com.tvbox.kotlin.core.common.util.AppPreferences
 import com.tvbox.kotlin.core.common.util.LocaleHelper
 import com.tvbox.kotlin.core.common.util.WallpaperManager
 import kotlinx.coroutines.flow.Flow
@@ -137,18 +134,8 @@ abstract class BaseBindingActivity<T : ViewDataBinding> : AppCompatActivity() {
         return ratio
     }
 
-    /**
-     * 按 HOME_LOCALE 偏好应用语言环境，保证设置页切换语言后重建 Activity 即生效。
-     * 英文必须用 "en"：空语言标签 Locale.forLanguageTag("") 在中文系统上会被忽略，
-     * 导致资源仍按 values-zh 解析，切换英文无效果。
-     */
     override fun attachBaseContext(newBase: Context) {
-        val lang = try {
-            if (AppPreferences.getShared(newBase).getInt(AppConstants.HOME_LOCALE, 0) == 0) "zh" else "en"
-        } catch (_: Throwable) {
-            "zh"
-        }
-        super.attachBaseContext(LocaleHelper.onAttach(newBase, lang))
+        super.attachBaseContext(LocaleHelper.onAttach(newBase))
     }
 
     /**

@@ -7,7 +7,6 @@ import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.tvbox.kotlin.core.common.EventHub
-import com.tvbox.kotlin.core.common.LOG
 import com.tvbox.kotlin.core.common.event.ServerEvent
 import com.tvbox.kotlin.core.common.util.FileUtils
 import com.tvbox.kotlin.core.common.util.LocalIPAddress

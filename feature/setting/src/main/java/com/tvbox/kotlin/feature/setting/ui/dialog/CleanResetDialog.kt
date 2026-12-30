@@ -15,7 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import com.tvbox.kotlin.core.common.EventHub
 import com.tvbox.kotlin.core.common.event.RefreshEvent
 import com.tvbox.kotlin.core.common.util.FileUtils

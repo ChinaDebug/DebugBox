@@ -31,7 +31,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.tvbox.kotlin.core.common.util.SubtitleHelper
-import com.tvbox.kotlin.core.player.TrackInfo
 import com.tvbox.kotlin.core.player.TrackInfoBean
 import com.tvbox.kotlin.core.ui.R as CoreUiR
 import com.tvbox.kotlin.core.ui.dialog.compose.PolarisComposeDialog
@@ -47,8 +46,15 @@ import kotlin.math.roundToInt
  */
 class PlaySubtitleDialog(
     context: Context,
-    private val trackInfo: TrackInfo,
 ) : PolarisComposeDialog(context) {
+
+    private val hostContext = context
+    private val textColorNames = SubtitleHelper.getTextColorNames(context)
+    private val strokeColorNames = SubtitleHelper.getStrokeColorNames(context)
+    private val boldNames = arrayOf(
+        context.getString(CoreUiR.string.play_bold_normal),
+        context.getString(CoreUiR.string.play_bold_bold),
+    )
 
     private var subtitleSelectedListener: ((trackId: Int) -> Unit)? = null
     private var internalSubtitleListener: (() -> Unit)? = null
@@ -161,19 +167,19 @@ class PlaySubtitleDialog(
                     )
                     SubtitleStepperRow(
                         label = stringResource(CoreUiR.string.subtitle_font_color),
-                        value = SubtitleHelper.TEXT_COLOR_NAMES[textColorIndex],
+                        value = textColorNames[textColorIndex],
                         onMinus = { changeTextColor(-1) },
                         onPlus = { changeTextColor(1) },
                     )
                     SubtitleStepperRow(
                         label = stringResource(CoreUiR.string.subtitle_stroke_color),
-                        value = SubtitleHelper.STROKE_COLOR_NAMES[strokeColorIndex],
+                        value = strokeColorNames[strokeColorIndex],
                         onMinus = { changeStrokeColor(-1) },
                         onPlus = { changeStrokeColor(1) },
                     )
                     SubtitleStepperRow(
                         label = stringResource(CoreUiR.string.subtitle_font_weight),
-                        value = BOLD_NAMES[boldIndex],
+                        value = boldNames[boldIndex],
                         onMinus = { changeBold(-1) },
                         onPlus = { changeBold(1) },
                     )
@@ -198,7 +204,7 @@ class PlaySubtitleDialog(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = SubtitleHelper.getStylePreviewText(),
+                                text = SubtitleHelper.getStylePreviewText(hostContext),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = if (SubtitleHelper.getTextBold() == Typeface.BOLD) {
                                     FontWeight.Bold
@@ -280,9 +286,9 @@ class PlaySubtitleDialog(
     }
 
     private fun formatTimeText(time: Double): String = when {
-        time == 0.0 -> "0秒"
-        time > 0 -> "+${time}秒"
-        else -> "${time}秒"
+        time == 0.0 -> hostContext.getString(CoreUiR.string.play_delay_seconds, "0")
+        time > 0 -> hostContext.getString(CoreUiR.string.play_delay_plus_seconds, time.toString())
+        else -> hostContext.getString(CoreUiR.string.play_delay_seconds, time.toString())
     }
 
     @androidx.compose.runtime.Composable
@@ -352,7 +358,6 @@ class PlaySubtitleDialog(
         const val MAX_TIME_DELAY = 10.0
         const val TIME_STEP = 0.5
 
-        val BOLD_NAMES = arrayOf("常规", "粗体")
         val BOLD_VALUES = intArrayOf(Typeface.NORMAL, Typeface.BOLD)
     }
 }

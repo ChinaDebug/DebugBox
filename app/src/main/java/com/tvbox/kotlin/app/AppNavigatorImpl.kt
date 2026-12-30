@@ -54,7 +54,8 @@ class AppNavigatorImpl @Inject constructor() : AppNavigator {
     override fun goSplash(context: Context, useCache: Boolean) {
         val intent = Intent(context, SplashActivity::class.java)
         if (useCache) intent.putExtra("useCache", true)
-        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
+        // 清空旧任务栈，保证切换语言/主题或配置变更后 Home 重新创建并应用新资源
+        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivityNoAnim(intent)
     }
 

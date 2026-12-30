@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="server_notification_channel_name">播放服務</string>
+    <string name="server_notification_channel_desc">保持本機服務運行並顯示播放狀態</string>
+    <string name="server_notification_playing">正在播放</string>
+    <string name="server_notification_playing_with_title">正在播放: %1$s</string>
+    <string name="server_notification_prev">上一首</string>
+    <string name="server_notification_play_pause">播放/暫停</string>
+    <string name="server_notification_next">下一首</string>
+    <string name="server_push_unsupported">目前來源未設定支援 push_agent 的來源\n無法解析此推送網址</string>
+    <string name="server_push_title">推送影片</string>
+    <string name="server_cast_failed">投屏失敗</string>
+    <string name="server_dlna_device_offline">裝置離線</string>
+    <string name="server_discovery_invalid_ip">本機 IP 無效: %1$s</string>
+    <string name="server_discovery_scan_failed">掃描失敗</string>
+
+    <string name="server_push_url_empty">推送網址不能為空</string>
+    <string name="server_push_result_direct">已推送，直連網址將直接播放</string>
+    <string name="server_push_result_agent">已推送给 push_agent 來源解析</string>
+    <string name="server_push_result_unsupported">偵測到目前站點未設定含 push_agent 的來源，無法推送此網址</string>
+</resources>

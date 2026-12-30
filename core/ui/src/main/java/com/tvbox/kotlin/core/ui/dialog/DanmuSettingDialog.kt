@@ -500,7 +500,7 @@ class DanmuSettingDialog(
         }
     }
 
-    /** 分组框：线框与标题样式对齐画面设置的分组卡片；nested 用于子分组，线框更轻 */
+    /** 分组框：线框与标题样式沿用画面设置的分组卡片；nested 用于子分组，线框更轻 */
     @androidx.compose.runtime.Composable
     private fun DanmuGroupCard(
         title: String,

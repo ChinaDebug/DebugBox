@@ -1187,17 +1187,6 @@ class PlayViewModel @Inject constructor(
         _speed.value = speed
     }
 
-    /** 更新播放器配置 JSON，同步回写 VodInfo */
-    private fun updatePlayerCfg(block: JSONObject.() -> Unit) {
-        val cfg = playerCfg ?: JSONObject().also { playerCfg = it }
-        try {
-            cfg.block()
-            _vodInfo.value?.playerCfg = cfg.toString()
-        } catch (_: Throwable) {
-            // 配置更新失败忽略，避免影响主流程
-        }
-    }
-
     // ------------------------------------------------------------------
     // 解析器
     // ------------------------------------------------------------------

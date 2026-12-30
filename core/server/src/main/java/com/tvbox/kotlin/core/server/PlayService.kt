@@ -23,6 +23,7 @@ import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.tvbox.kotlin.core.server.R
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -45,7 +46,7 @@ class PlayService : Service() {
     @Inject
     lateinit var controlManager: ControlManager
 
-    private var videoInfo: String = DEFAULT_VIDEO_INFO
+    private var videoInfo: String = ""
 
     /** 媒体会话：承载锁屏卡片/系统媒体中心状态，通知与播放状态实时同步 */
     private var mediaSession: MediaSession? = null
@@ -193,10 +194,10 @@ class PlayService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "播放服务",
+                getString(R.string.server_notification_channel_name),
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "保持本地服务运行并显示播放状态"
+                description = getString(R.string.server_notification_channel_desc)
                 setShowBadge(false)
             }
             val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
@@ -239,14 +240,18 @@ class PlayService : Service() {
         //（彩色应用图标会被系统当通知图标渲染成白色大块；媒体语义图标应留给控制按钮）
         builder.setSmallIcon(R.drawable.ic_music_note)
             .setContentTitle(title)
-            .setContentText(if (subtitle.isEmpty()) "正在播放" else "正在播放: $subtitle")
+            .setContentText(
+                if (subtitle.isEmpty()) getString(R.string.server_notification_playing)
+                else getString(R.string.server_notification_playing_with_title, subtitle)
+            )
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setStyle(mediaStyle)
             .addAction(
                 Notification.Action.Builder(
-                    Icon.createWithResource(this, android.R.drawable.ic_media_previous), "上一首",
+                    Icon.createWithResource(this, android.R.drawable.ic_media_previous),
+                    getString(R.string.server_notification_prev),
                     buildActionPendingIntent(ACTION_PREV, REQUEST_CODE_PREV)
                 ).build()
             )
@@ -256,13 +261,14 @@ class PlayService : Service() {
                         this,
                         if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
                     ),
-                    "播放/暂停",
+                    getString(R.string.server_notification_play_pause),
                     buildActionPendingIntent(ACTION_PLAY_PAUSE, REQUEST_CODE_PLAY_PAUSE)
                 ).build()
             )
             .addAction(
                 Notification.Action.Builder(
-                    Icon.createWithResource(this, android.R.drawable.ic_media_next), "下一首",
+                    Icon.createWithResource(this, android.R.drawable.ic_media_next),
+                    getString(R.string.server_notification_next),
                     buildActionPendingIntent(ACTION_NEXT, REQUEST_CODE_NEXT)
                 ).build()
             )
@@ -326,7 +332,7 @@ class PlayService : Service() {
     companion object {
         private const val CHANNEL_ID = "tvbox_play_service"
         private const val NOTIFICATION_ID = 1
-        private const val DEFAULT_VIDEO_INFO = "TVBox&&第一集"
+
 
         private const val REQUEST_CODE_PREV = 10
         private const val REQUEST_CODE_PLAY_PAUSE = 11

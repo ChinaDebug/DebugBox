@@ -9,6 +9,8 @@ import com.frostwire.jlibtorrent.TorrentHandle
 import com.frostwire.jlibtorrent.TorrentInfo
 import com.frostwire.jlibtorrent.swig.add_torrent_params
 import com.frostwire.jlibtorrent.swig.error_code
+import com.tvbox.kotlin.core.common.util.AppPreferencesHolder
+import com.tvbox.kotlin.core.common.R as CommonR
 import java.io.File
 
 /**
@@ -123,17 +125,29 @@ object BtEngine {
 
         val ec = error_code()
         val params = add_torrent_params.parse_magnet_uri(magnet, ec)
-        if (ec.value() != 0) throw BtException(ErrorKind.OTHER, "magnet 解析失败：${ec.message()}")
+        if (ec.value() != 0) throw BtException(
+            ErrorKind.OTHER,
+            AppPreferencesHolder.localizedString(CommonR.string.bt_err_magnet_parse_failed, ec.message()),
+        )
         params.setSave_path(saveRoot.absolutePath)
 
         val nativeHandle = sm.swig().add_torrent(params, ec)
-        if (ec.value() != 0) throw BtException(ErrorKind.OTHER, "任务添加失败：${ec.message()}")
+        if (ec.value() != 0) throw BtException(
+            ErrorKind.OTHER,
+            AppPreferencesHolder.localizedString(CommonR.string.bt_err_add_task_failed, ec.message()),
+        )
         val task = BtTask(TorrentHandle(nativeHandle), saveRoot)
         current = task
 
-        val ti = waitMetadata(task) ?: throw BtException(ErrorKind.META_TIMEOUT, "解析下载超时")
+        val ti = waitMetadata(task) ?: throw BtException(
+            ErrorKind.META_TIMEOUT,
+            AppPreferencesHolder.localizedString(CommonR.string.bt_err_metadata_timeout),
+        )
         task.info = ti
-        val index = pickVideoFile(ti) ?: throw BtException(ErrorKind.NO_VIDEO_FILE, "种子内未找到可播放的视频文件")
+        val index = pickVideoFile(ti) ?: throw BtException(
+            ErrorKind.NO_VIDEO_FILE,
+            AppPreferencesHolder.localizedString(CommonR.string.bt_err_no_video_file),
+        )
         task.fileIndex = index
         prioritize(ti, index)
         enableSequentialAndTrackers(task)

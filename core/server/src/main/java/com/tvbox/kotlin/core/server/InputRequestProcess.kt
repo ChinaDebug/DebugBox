@@ -1,5 +1,6 @@
 package com.tvbox.kotlin.core.server
 
+import com.tvbox.kotlin.core.common.util.AppPreferencesHolder
 import com.tvbox.kotlin.core.common.util.UrlUtils
 import fi.iki.elonen.NanoHTTPD
 import org.json.JSONObject
@@ -74,7 +75,7 @@ class InputRequestProcess(
         if (rawUrl.isNullOrBlank()) {
             val errResult = JSONObject()
             errResult.put("status", "error")
-            errResult.put("message", "推送地址不能为空")
+            errResult.put("message", AppPreferencesHolder.localizedString(R.string.server_push_url_empty))
             return RemoteServer.createJSONResponse(NanoHTTPD.Response.Status.BAD_REQUEST, errResult.toString())
         }
         val pushUrl = rawUrl.trim()
@@ -87,15 +88,15 @@ class InputRequestProcess(
         when {
             isDirectPlayUrl -> {
                 pushType = "direct"
-                message = "已推送，直链地址将直接播放"
+                message = AppPreferencesHolder.localizedString(R.string.server_push_result_direct)
             }
             hasPushAgent -> {
                 pushType = "detail"
-                message = "已推送给 push_agent 源解析"
+                message = AppPreferencesHolder.localizedString(R.string.server_push_result_agent)
             }
             else -> {
                 pushType = "unsupported"
-                message = "检测到当前站点中未配置含 push_agent 的源，无法推送该地址"
+                message = AppPreferencesHolder.localizedString(R.string.server_push_result_unsupported)
             }
         }
 

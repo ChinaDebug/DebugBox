@@ -2,10 +2,8 @@ package com.tvbox.kotlin.core.spider
 
 import android.content.Context
 import android.net.Uri
-import android.os.Build
 import android.text.TextUtils
 import android.util.Base64
-import com.github.catvod.Init
 import com.github.catvod.crawler.JarLoader
 import com.github.catvod.crawler.JsLoader
 import com.github.catvod.crawler.JsSpiderFactory
@@ -28,6 +26,8 @@ import com.tvbox.kotlin.core.common.bean.LiveChannelItem
 import com.tvbox.kotlin.core.common.bean.ParseBean
 import com.tvbox.kotlin.core.common.bean.SourceBean
 import com.tvbox.kotlin.core.common.util.ApiLineStore
+import com.tvbox.kotlin.core.common.util.AppPreferencesHolder
+import com.tvbox.kotlin.core.common.R as CommonR
 import com.tvbox.kotlin.core.common.util.DefaultConfig
 import com.tvbox.kotlin.core.common.util.FileUtils
 import com.tvbox.kotlin.core.common.util.HawkListHelper
@@ -392,12 +392,20 @@ class ApiConfig @Inject constructor(
                     element.isJsonObject -> {
                         val obj = element.asJsonObject
                         val n = DefaultConfig.safeJsonString(obj, "name", "")
-                            .ifEmpty { "线路${result.size + 1}" }
+                            .ifEmpty {
+                                AppPreferencesHolder.localizedString(
+                                    CommonR.string.common_line_index,
+                                    result.size + 1,
+                                )
+                            }
                         val u = DefaultConfig.safeJsonString(obj, "url", "")
                             .ifEmpty { DefaultConfig.safeJsonString(obj, "api", "") }
                         n to u
                     }
-                    element.isJsonPrimitive -> "线路${result.size + 1}" to element.asString
+                    element.isJsonPrimitive -> AppPreferencesHolder.localizedString(
+                        CommonR.string.common_line_index,
+                        result.size + 1,
+                    ) to element.asString
                     else -> "" to ""
                 }
                 if (url.isNotEmpty()) result.add(name to url)
@@ -519,7 +527,11 @@ class ApiConfig @Inject constructor(
                         continue
                     }
                     val pb = ParseBean()
-                    pb.name = DefaultConfig.safeJsonString(obj, "name", "解析").trim()
+                    pb.name = DefaultConfig.safeJsonString(
+                obj,
+                "name",
+                AppPreferencesHolder.localizedString(CommonR.string.common_parse),
+            ).trim()
                     pb.setUrl(url)
                     pb.ext = DefaultConfig.safeJsonString(obj, "ext", "")
                     pb.type = DefaultConfig.safeJsonInt(obj, "type", 0)
@@ -711,7 +723,9 @@ class ApiConfig @Inject constructor(
                 liveChannelGroup.groupIndex = groupIndex++
                 // group 字段可能缺失或为 null，缺省按序号命名，避免 asString 抛 NPE 中断配置解析
                 val groupName = groupObj.get("group")?.takeIf { it.isJsonPrimitive }?.asString?.trim()
-                    .orEmpty().ifEmpty { "线路${groupIndex}" }
+                    .orEmpty().ifEmpty {
+                        AppPreferencesHolder.localizedString(CommonR.string.common_line_index, groupIndex)
+                    }
                 val splitGroupName = groupName.split("_", limit = 2)
                 liveChannelGroup.groupName = splitGroupName[0]
                 liveChannelGroup.groupPassword = if (splitGroupName.size > 1) splitGroupName[1] else ""
@@ -739,7 +753,9 @@ class ApiConfig @Inject constructor(
                         val splitText = url.split("\\$".toRegex(), limit = 2)
                         sourceUrls.add(splitText[0])
                         if (splitText.size > 1) sourceNames.add(splitText[1])
-                        else sourceNames.add("源$sourceIndex")
+                        else sourceNames.add(
+                            AppPreferencesHolder.localizedString(CommonR.string.common_source_index, sourceIndex)
+                        )
                         sourceIndex++
                     }
                     liveChannelItem.channelSourceNames = sourceNames
@@ -994,7 +1010,9 @@ class ApiConfig @Inject constructor(
                 val rawName = line.substring(0, line.length - "#genre#".length).trim().trimEnd(',')
                 val group = LiveChannelGroup()
                 group.groupIndex = groups.size
-                group.groupName = rawName.ifEmpty { "直播" }
+                group.groupName = rawName.ifEmpty {
+                    AppPreferencesHolder.localizedString(CommonR.string.common_live)
+                }
                 val pwSplit = group.groupName!!.split("_", limit = 2)
                 group.groupName = pwSplit[0].trim()
                 group.groupPassword = pwSplit.getOrNull(1)
@@ -1014,7 +1032,7 @@ class ApiConfig @Inject constructor(
                 .filter { it.isNotEmpty() && it.startsWith("http") }
             if (urls.isEmpty()) continue
             val group = currentGroup ?: groups.firstOrNull() ?: LiveChannelGroup().also {
-                it.groupName = "直播"
+                it.groupName = AppPreferencesHolder.localizedString(CommonR.string.common_live)
                 it.setLiveChannels(ArrayList())
                 groups.add(it)
             }
@@ -1077,7 +1095,9 @@ class ApiConfig @Inject constructor(
                 .map { it.trim() }
                 .filter { it.isNotEmpty() && it.startsWith("http") }
             if (validUrls.isEmpty()) return
-            val group = currentGroup ?: groupOf("直播")
+            val group = currentGroup ?: groupOf(
+                AppPreferencesHolder.localizedString(CommonR.string.common_live)
+            )
             val channels = group.getLiveChannels() ?: ArrayList<LiveChannelItem>().also {
                 group.setLiveChannels(it)
             }
@@ -1143,7 +1163,7 @@ class ApiConfig @Inject constructor(
         if (cleaned.endsWith("#genre#")) {
             cleaned = cleaned.substring(0, cleaned.length - "#genre#".length).trim().trimEnd(',')
         }
-        return cleaned.ifEmpty { "直播" }
+        return cleaned.ifEmpty { AppPreferencesHolder.localizedString(CommonR.string.common_live) }
     }
 
     /**
@@ -1182,7 +1202,9 @@ class ApiConfig @Inject constructor(
                 }
                 // 兼容 "分组_密码" 分组密码语法（与 loadLives 一致）
                 val pwSplit = groupName.split("_", limit = 2)
-                group.groupName = pwSplit[0].trim().ifEmpty { "直播" }
+                group.groupName = pwSplit[0].trim().ifEmpty {
+                    AppPreferencesHolder.localizedString(CommonR.string.common_live)
+                }
                 group.groupPassword = pwSplit.getOrNull(1)
                 group.catchup = parseCatchup(groupObj)
                 group.setLiveChannels(ArrayList())
@@ -1206,7 +1228,10 @@ class ApiConfig @Inject constructor(
                     for (url in urls) {
                         val split = url.split("\\$".toRegex(), limit = 2)
                         sourceUrls.add(split[0])
-                        sourceNames.add(if (split.size > 1) split[1] else "源$sourceIndex")
+                        sourceNames.add(
+                        if (split.size > 1) split[1]
+                        else AppPreferencesHolder.localizedString(CommonR.string.common_source_index, sourceIndex)
+                    )
                         sourceIndex++
                     }
                     item.channelSourceNames = sourceNames
@@ -1239,7 +1264,11 @@ class ApiConfig @Inject constructor(
         urls.forEach { u ->
             val split = u.split("\\$".toRegex(), limit = 2)
             val url = split[0]
-            val srcName = if (split.size > 1) split[1] else "源${sourceUrls.size + 1}"
+            val srcName = if (split.size > 1) split[1]
+            else AppPreferencesHolder.localizedString(
+                CommonR.string.common_source_index,
+                sourceUrls.size + 1,
+            )
             sourceUrls.add(url)
             sourceNames.add(srcName)
         }
@@ -1565,7 +1594,7 @@ class ApiConfig @Inject constructor(
 
     private fun addSuperParse() {
         val superPb = ParseBean()
-        superPb.name = "超级解析"
+        superPb.name = AppPreferencesHolder.localizedString(CommonR.string.common_super_parse)
         superPb.setUrl("SuperParse")
         superPb.ext = ""
         superPb.type = 4
@@ -1698,8 +1727,6 @@ class ApiConfig @Inject constructor(
     }
 
     companion object {
-        private const val TAG = "ApiConfig"
-
         /** 直播源拉取失败后的重试间隔 */
         private const val LIVE_FETCH_RETRY_INTERVAL_MS = 60_000L
         // okhttp 类 UA 是源站识别"TVBox 客户端"的特征：服务器对 okhttp UA 返回隐写配置图（findResult 提取 [A-Za-z0-9]{8}\*\* 后的 Base64 得到完整配置）

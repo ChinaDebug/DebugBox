@@ -1,5 +1,6 @@
 package com.tvbox.kotlin.feature.splash.ui
 
+import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -13,6 +14,7 @@ import com.hjq.permissions.XXPermissions
 import com.hjq.permissions.permission.PermissionLists
 import com.hjq.permissions.permission.base.IPermission
 import com.tvbox.kotlin.core.common.util.DeviceUtils
+import com.tvbox.kotlin.core.common.util.LocaleHelper
 import com.tvbox.kotlin.core.common.util.StoragePermissionUtils
 import com.tvbox.kotlin.core.design.theme.PolarisTheme
 import com.tvbox.kotlin.core.design.window.ProvideWindowSize
@@ -46,6 +48,10 @@ class SplashActivity : AppCompatActivity() {
     private var pendingSettingsReturn = false
 
     private val splashRunnable = Runnable { navigateToHome() }
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LocaleHelper.onAttach(newBase))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

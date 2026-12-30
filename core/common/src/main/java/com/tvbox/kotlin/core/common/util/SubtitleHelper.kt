@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import com.tvbox.kotlin.core.common.AppConstants
+import com.tvbox.kotlin.core.common.R
 
 /** 字幕偏好与样式常量 */
 object SubtitleHelper {
@@ -26,9 +27,6 @@ object SubtitleHelper {
     )
 
     @JvmField
-    val TEXT_COLOR_NAMES = arrayOf("白色", "黄色", "绿色", "青色", "紫色", "红色", "橙色", "灰色", "浅黄", "粉色")
-
-    @JvmField
     val STROKE_COLORS = intArrayOf(
         Color.BLACK,
         Color.WHITE,
@@ -39,9 +37,6 @@ object SubtitleHelper {
         Color.parseColor("#FF9800"),
         Color.TRANSPARENT
     )
-
-    @JvmField
-    val STROKE_COLOR_NAMES = arrayOf("黑边", "白边", "黄边", "绿边", "青边", "红边", "橙边", "无边")
 
     /** 根据屏幕宽度自适应字幕字号 */
     fun getSubtitleTextAutoSize(context: Context): Int {
@@ -119,7 +114,32 @@ object SubtitleHelper {
         AppPreferencesHolder.putIntSync(AppConstants.SUBTITLE_TIME_DELAY, 0)
     }
 
+    fun getTextColorNames(context: Context): Array<String> = arrayOf(
+        context.getString(R.string.sub_color_white),
+        context.getString(R.string.sub_color_yellow),
+        context.getString(R.string.sub_color_green),
+        context.getString(R.string.sub_color_cyan),
+        context.getString(R.string.sub_color_purple),
+        context.getString(R.string.sub_color_red),
+        context.getString(R.string.sub_color_orange),
+        context.getString(R.string.sub_color_gray),
+        context.getString(R.string.sub_color_light_yellow),
+        context.getString(R.string.sub_color_pink),
+    )
+
+    fun getStrokeColorNames(context: Context): Array<String> = arrayOf(
+        context.getString(R.string.sub_stroke_black),
+        context.getString(R.string.sub_stroke_white),
+        context.getString(R.string.sub_stroke_yellow),
+        context.getString(R.string.sub_stroke_green),
+        context.getString(R.string.sub_stroke_cyan),
+        context.getString(R.string.sub_stroke_red),
+        context.getString(R.string.sub_stroke_orange),
+        context.getString(R.string.sub_stroke_none),
+    )
+
     /** 样式预览文本 */
-    fun getStylePreviewText(): String =
-        TEXT_COLOR_NAMES[getTextColorIndex()] + STROKE_COLOR_NAMES[getStrokeColorIndex()]
+    fun getStylePreviewText(context: Context): String =
+        getTextColorNames(context)[getTextColorIndex()] +
+            getStrokeColorNames(context)[getStrokeColorIndex()]
 }

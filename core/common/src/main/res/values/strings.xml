@@ -2,4 +2,37 @@
 <resources>
     <!-- 首页历史记录条数显示 -->
     <string name="his_count_fmt">%1$d entries</string>
+
+    <string name="drive_type_local">Local Directory</string>
+    <string name="drive_type_webdav">WebDAV</string>
+    <string name="drive_type_alist">Alist Web</string>
+    <string name="sub_color_white">White</string>
+    <string name="sub_color_yellow">Yellow</string>
+    <string name="sub_color_green">Green</string>
+    <string name="sub_color_cyan">Cyan</string>
+    <string name="sub_color_purple">Purple</string>
+    <string name="sub_color_red">Red</string>
+    <string name="sub_color_orange">Orange</string>
+    <string name="sub_color_gray">Gray</string>
+    <string name="sub_color_light_yellow">Light yellow</string>
+    <string name="sub_color_pink">Pink</string>
+    <string name="sub_stroke_black">Black outline</string>
+    <string name="sub_stroke_white">White outline</string>
+    <string name="sub_stroke_yellow">Yellow outline</string>
+    <string name="sub_stroke_green">Green outline</string>
+    <string name="sub_stroke_cyan">Cyan outline</string>
+    <string name="sub_stroke_red">Red outline</string>
+    <string name="sub_stroke_orange">Orange outline</string>
+    <string name="sub_stroke_none">No outline</string>
+
+    <string name="common_line_index">Line %1$d</string>
+    <string name="common_source_index">Source %1$d</string>
+    <string name="common_super_parse">Super parse</string>
+    <string name="bt_err_magnet_parse_failed">Failed to resolve magnet: %1$s</string>
+    <string name="bt_err_add_task_failed">Failed to add task: %1$s</string>
+    <string name="bt_err_metadata_timeout">Metadata resolution timed out</string>
+    <string name="bt_err_no_video_file">No playable video file found in torrent</string>
+
+    <string name="common_live">Live</string>
+    <string name="common_parse">Parse</string>
 </resources>
