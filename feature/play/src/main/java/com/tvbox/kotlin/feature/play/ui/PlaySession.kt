@@ -6,6 +6,7 @@ import com.tvbox.kotlin.core.player.thirdparty.Kodi
 import com.tvbox.kotlin.core.player.thirdparty.MXPlayer
 import com.tvbox.kotlin.core.player.thirdparty.ReexPlayer
 import com.tvbox.kotlin.core.ui.R as uiR
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -27,6 +28,8 @@ class PlaySession(
         /** 备用地址快速切换超时（毫秒）：当前地址 10s 内未播放成功即切换下一个备用地址。
          * 超时过短会把能播的地址误判为坏地址切走 */
         private const val BACKUP_SWITCH_TIMEOUT_MS = 10000L
+        /** 无备用地址时的卡加载超时（毫秒）：内核不回调错误时兜底进入错误态 */
+        private const val NO_BACKUP_TIMEOUT_MS = 20000L
         /** 备用池为空但备用解析仍在进行时的延迟重试间隔（毫秒） */
         private const val BACKUP_WAIT_DELAY_MS = 3000L
     }
@@ -41,6 +44,13 @@ class PlaySession(
     var originalPlayUrl: String = ""
     /** 原始播放地址对应的请求头 */
     var originalHeaders: Map<String, String>? = null
+
+    /** 当前集原始地址：解析失败或无播放地址时重试需重新解析 */
+    private var currentEpisodeUrl: String = ""
+
+    /** 本次失败是否需要重新解析当前集，而非直接重放 currentPlayUrl */
+    @Volatile
+    private var retryNeedsResolve = false
 
     /** 解析任务 */
     private var loadJob: Job? = null
@@ -79,6 +89,8 @@ class PlaySession(
      */
     fun loadAndPlay(episodeUrl: String) {
         loadJob?.cancel()
+        currentEpisodeUrl = episodeUrl
+        retryNeedsResolve = false
         // 切集解析中锁定进度保存：避免旧播放器位置经 saveProgress 错写入新集进度键
         progressSaveLocked = true
         // 换集：先强制取消上一集弹幕加载，避免解析期间旧集弹幕继续加载/残留
@@ -101,7 +113,7 @@ class PlaySession(
                         if (!host.isAlive()) return@postOnUi
                         runCatching { host.videoView.release() }
                     }
-                    host.showTip(resolved.error ?: "解析失败", false, true)
+                    failPlayback(resolved.error ?: "解析失败", needResolve = true)
                     // 解析失败：无新播放器切换，直接解锁进度保存
                     progressSaveLocked = false
                     return@launch
@@ -126,10 +138,13 @@ class PlaySession(
                 host.postOnUi {
                     danmuController.checkDanmu()
                 }
-            } catch (e: Throwable) {
-                // 解析异常：确保解锁，避免后续进度保存被永久锁定
-                progressSaveLocked = false
+            } catch (e: CancellationException) {
+                // 快速切集取消上次解析：进度锁由新一次解析接管，不在此解锁
                 throw e
+            } catch (e: Throwable) {
+                // 解析异常：解锁进度保存并进入错误态，重试时重新解析当前集
+                progressSaveLocked = false
+                failPlayback("解析失败：${e.message}", needResolve = true)
             }
         }
     }
@@ -140,15 +155,17 @@ class PlaySession(
      * 统一用 [PlayHost.postOnUi] 切主线程并加 [PlayHost.isAlive] 存活守卫。
      * 第三方播放器（MX/Reex/Kodi，类型 >= [PlayerConstants.PLAYER_TYPE_MX]）直接调起外部应用，
      * 不装配播放内核，也不启动卡加载超时检测。
+     * @param restartFromBeginning 为 true 时忽略断点缓存从 0 起播（重播）
      */
-    fun startPlayUrl(url: String, headers: Map<String, String>?) {
+    fun startPlayUrl(url: String, headers: Map<String, String>?, restartFromBeginning: Boolean = false) {
         if (!host.isAlive()) return
         if (url.isEmpty()) {
-            host.showTip(host.context.getString(uiR.string.play_err_no_play_addr), false, true)
+            failPlayback(host.context.getString(uiR.string.play_err_no_play_addr), needResolve = true)
             return
         }
         currentPlayUrl = url
         currentHeaders = headers
+        retryNeedsResolve = false
         // 播放器实际装配目标集：后续保存进度键绑定该集，避免解析期间旧播放器位置错写新集键
         host.viewModel.markPlaybackStarted()
         // 净化后的本地代理地址（127.0.0.1/m3u8）不覆盖原始地址：
@@ -172,9 +189,13 @@ class PlaySession(
                     val name = PlayerHelper.getPlayerName(playerType)
                     host.showTip("调用外部播放器${name}进行播放", true, false)
                     val ok = launchExternalPlayer(playerType, url, headers)
-                    host.showTip("调用外部播放器${name}${if (ok) "成功" else "失败"}", ok, !ok)
+                    if (ok) {
+                        host.showTip("调用外部播放器${name}成功", true, false)
+                    } else {
+                        failPlayback("调用外部播放器${name}失败", needResolve = false)
+                    }
                 } catch (e: Throwable) {
-                    host.showTip("播放失败：${e.message}", false, true)
+                    failPlayback("播放失败：${e.message}", needResolve = false)
                 } finally {
                     // 旧播放器已释放/外部播放器已调起，解锁进度保存
                     progressSaveLocked = false
@@ -199,7 +220,7 @@ class PlaySession(
                 // 手动"下一集"/自动连播已删除旧集进度并置位跳过恢复，避免固定 progressKey 误恢复旧集进度
                 val start = host.viewModel.consumeStartPosition()
                 val skipRestore = host.viewModel.consumeSkipProgressRestore()
-                val restore = if (skipRestore) 0L else if (start > 0) start else host.viewModel.getSavedProgress(url)
+                val restore = if (skipRestore || restartFromBeginning) 0L else if (start > 0) start else host.viewModel.getSavedProgress(url)
                 // 通知控制视图本次装配的起始位置：恢复进度越过片头时不再自动跳片头，
                 // 避免退出重进/断点续播后进度被片头自动跳过拉回片头位置
                 host.controller.setStartPosition(restore)
@@ -216,7 +237,7 @@ class PlaySession(
                     host.videoView.start()
                 }
             } catch (e: Throwable) {
-                host.showTip("播放失败：${e.message}", false, true)
+                failPlayback("播放失败：${e.message}", needResolve = false)
             } finally {
                 // 新播放器已装配，旧播放器已释放，解锁进度保存
                 progressSaveLocked = false
@@ -250,20 +271,21 @@ class PlaySession(
     // ------------------------------------------------------------------
 
     /**
-     * 启动备用快速切换超时：有备用地址或备用仍在收集中时，
-     * 5s 内未播放成功即切换下一个备用地址（快速换源，处理"地址不能播"）。
-     * 无备用不启动——卡加载等由播放错误回调处理。
+     * 启动卡加载超时检测：有备用地址或备用仍在收集时按 [BACKUP_SWITCH_TIMEOUT_MS] 切换备用；
+     * 无备用时按 [NO_BACKUP_TIMEOUT_MS] 兜底上报超时，避免内核不回调错误导致一直卡加载。
      * 播放成功进入 onPlaying 时取消检测，不影响正常播放。
      */
     fun startBackupSwitchCheck() {
         cancelBackupSwitchCheck()
-        if (!host.viewModel.hasBackupUrls() && !host.viewModel.hasPendingBackup()) return
+        val hasBackup = host.viewModel.hasBackupUrls() || host.viewModel.hasPendingBackup()
+        val timeoutMs = if (hasBackup) BACKUP_SWITCH_TIMEOUT_MS else NO_BACKUP_TIMEOUT_MS
         val runnable = Runnable {
             if (!host.isAlive()) return@Runnable
+            if (host.viewModel.playState.value == PlayState.PLAYING) return@Runnable
             handlePlayError("播放超时")
         }
         backupSwitchRunnable = runnable
-        host.mainHandler.postDelayed(runnable, BACKUP_SWITCH_TIMEOUT_MS)
+        host.mainHandler.postDelayed(runnable, timeoutMs)
     }
 
     /** 取消备用快速切换超时检测 */
@@ -333,12 +355,40 @@ class PlaySession(
             host.mainHandler.postDelayed(backupWaitRunnable, BACKUP_WAIT_DELAY_MS)
             return
         }
-        // 其余错误（地址/网络/解析/播放器问题）一律直接显示，交由用户手动重试
+        // 其余错误（地址/网络/解析/播放器问题）一律直接显示，交由用户手动重试；
+        // 播放中不置错误态，避免延迟到达的超时判定覆盖正常播放状态
+        failPlayback(message, ignoreIfPlaying = true)
+    }
+
+    /** 统一失败入口：按需标记重新解析，非播放中时进入错误态并显示错误提示 */
+    private fun failPlayback(
+        message: String,
+        needResolve: Boolean = false,
+        ignoreIfPlaying: Boolean = false,
+    ) {
+        retryNeedsResolve = needResolve
+        if (!ignoreIfPlaying || host.viewModel.playState.value != PlayState.PLAYING) {
+            host.viewModel.updatePlayState(PlayState.ERROR)
+        }
         host.showTip(message, false, true)
     }
 
-    /** 点击重试按钮：重新播放当前地址 */
+    /** 异常重试：解析类失败重新解析当前集，播放类失败按缓存进度重放当前地址 */
     fun retry() {
+        if (retryNeedsResolve && currentEpisodeUrl.isNotEmpty()) {
+            loadAndPlay(currentEpisodeUrl)
+            return
+        }
         startPlayUrl(currentPlayUrl, currentHeaders)
+    }
+
+    /** 正常播放时重播：清除当前集进度并从开头起播；解析或装配中改为重新解析当前集 */
+    fun replay() {
+        if (progressSaveLocked) {
+            if (currentEpisodeUrl.isNotEmpty()) loadAndPlay(currentEpisodeUrl)
+            return
+        }
+        host.viewModel.clearProgress(currentPlayUrl)
+        startPlayUrl(currentPlayUrl, currentHeaders, restartFromBeginning = true)
     }
 }

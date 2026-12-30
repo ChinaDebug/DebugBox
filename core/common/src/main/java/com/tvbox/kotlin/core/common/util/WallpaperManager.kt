@@ -69,6 +69,13 @@ class WallpaperManager private constructor() {
         }
     }
 
+    /** 读取已解码缓存（不触发加载），供页面首帧直接显示壁纸避免闪默认背景 */
+    @Synchronized
+    fun getCachedBitmap(): Bitmap? {
+        val cached = cachedBitmap
+        return cached?.takeIf { !it.isRecycled }
+    }
+
     /** 清空缓存 */
     @Synchronized
     fun invalidate() {

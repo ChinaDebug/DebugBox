@@ -39,21 +39,49 @@ fun PolarisWallpaperBackdrop(
     var reloadKey by remember { mutableIntStateOf(0) }
 
     DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) reloadKey++
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
+        val manager = WallpaperManager.getInstance()
         // 壁纸变更信号：设置弹窗内更换壁纸时页面不会 resume，靠该监听实时刷新背景
         val changeListener: () -> Unit = { reloadKey++ }
-        WallpaperManager.getInstance().addChangeListener(changeListener)
+        var listenerRegistered = false
+        fun registerChangeListener() {
+            if (!listenerRegistered) {
+                manager.addChangeListener(changeListener)
+                listenerRegistered = true
+            }
+        }
+        fun unregisterChangeListener() {
+            if (listenerRegistered) {
+                manager.removeChangeListener(changeListener)
+                listenerRegistered = false
+            }
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                // 仅前台页面响应变更：后台页面同时触发会并发取消 loadWallpaper，导致前台刷新回调丢失
+                Lifecycle.Event.ON_RESUME -> {
+                    reloadKey++
+                    registerChangeListener()
+                }
+                Lifecycle.Event.ON_PAUSE -> unregisterChangeListener()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            registerChangeListener()
+        }
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            WallpaperManager.getInstance().removeChangeListener(changeListener)
+            unregisterChangeListener()
         }
     }
 
-    val bitmap by produceState<Bitmap?>(initialValue = null, reloadKey) {
-        WallpaperManager.getInstance().loadWallpaper(context, true) { value = it }
+    val bitmap by produceState<Bitmap?>(
+        initialValue = WallpaperManager.getInstance().getCachedBitmap(),
+        reloadKey,
+    ) {
+        // 复用内存缓存，避免切页首帧回退默认背景；换壁纸/首次加载由 invalidate 清缓存后触发重载
+        WallpaperManager.getInstance().loadWallpaper(context, false) { value = it }
     }
 
     Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {

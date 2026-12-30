@@ -162,7 +162,12 @@ class ControllerListenerDelegate(
     }
 
     override fun onRetryClick() {
-        session.retry()
+        // 播放异常时重试（续播当前地址），正常播放时重播（从头开始）
+        if (host.viewModel.playState.value == PlayState.ERROR) {
+            session.retry()
+        } else {
+            session.replay()
+        }
     }
 
     override fun onSelectEpisode() {

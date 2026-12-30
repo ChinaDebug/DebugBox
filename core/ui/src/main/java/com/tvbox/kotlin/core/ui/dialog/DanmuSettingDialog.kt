@@ -143,7 +143,11 @@ class DanmuSettingDialog(
                         // 开关只控制显隐：已解析的弹幕保留，重新开启按当前进度续播
                         onChanged(open, false)
                     }
-                    DanmuGroupCard(title = stringResource(uiR.string.danmu_mode)) {
+                    val danmuOn = onOffIndex == 1
+                    DanmuGroupCard(
+                        title = stringResource(uiR.string.danmu_mode),
+                        enabled = danmuOn,
+                    ) {
                         val modes = listOf(
                             stringResource(uiR.string.danmu_fancy) to fancy,
                             stringResource(uiR.string.danmu_random_color) to randomColor,
@@ -159,6 +163,7 @@ class DanmuSettingDialog(
                                 ChoiceChip(
                                     text = if (checked) "√ $label" else label,
                                     selected = checked,
+                                    enabled = danmuOn,
                                     modifier = Modifier.weight(1f),
                                     compact = true,
                                 ) {
@@ -217,7 +222,7 @@ class DanmuSettingDialog(
                         }
                         DanmuGroupCard(
                             title = stringResource(uiR.string.danmu_fancy_style),
-                            enabled = fancy,
+                            enabled = danmuOn && fancy,
                             nested = true,
                         ) {
                             ChoiceRow(
@@ -238,7 +243,7 @@ class DanmuSettingDialog(
                                 ),
                                 // 存储值与 DanmakuFancyStyle 一致：5 随机 / 1 简约 / 2 胶囊 / 3 霓虹 / 4 徽章 / 6 灯牌 / 7 斜切 / 8 贴纸 / 9 流光 / 10 星饰 / 11 底线 / 12 渐变
                                 selected = FANCY_STYLE_VALUES.indexOf(fancyStyle),
-                                enabled = fancy,
+                                enabled = danmuOn && fancy,
                                 wrap = true,
                                 compact = true,
                             ) { position ->
@@ -512,7 +517,7 @@ class DanmuSettingDialog(
         var focused by remember { mutableStateOf(false) }
         // 选中只换背景与文字色，聚焦只由 polarisFocus 绘制单层白描边，避免双重边框
         val background = when {
-            focused -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+            enabled && focused -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
             selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
             else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
         }

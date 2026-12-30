@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -50,6 +51,7 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -93,6 +95,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -162,6 +165,7 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.floor
 
 /**
@@ -869,8 +873,30 @@ private fun HomeCompactContent(
             stickyCategories = next
         }
     }
+    // 卡片区左右滑动切换分类：左滑下一分类、右滑上一分类；Hero 与分类条自身的横向滚动由子级优先消费
+    val swipeThresholdPx = with(density) { 48.dp.toPx() }
     // 吸附条覆盖式悬浮（标准 sticky 行为）：原位条完全滑入顶栏下方后才接管，不会出现两条分类条
-    Box(Modifier.fillMaxSize()) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .pointerInput(sorts, selectedId) {
+                var dragTotalX = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { dragTotalX = 0f },
+                    onDragCancel = { dragTotalX = 0f },
+                    onDragEnd = {
+                        val currentIndex = sorts.indexOfFirst { it.id == selectedId }
+                        if (currentIndex >= 0 && abs(dragTotalX) >= swipeThresholdPx) {
+                            val targetIndex = if (dragTotalX < 0f) currentIndex + 1 else currentIndex - 1
+                            sorts.getOrNull(targetIndex)?.let(onFocusSelectSort)
+                        }
+                        dragTotalX = 0f
+                    },
+                ) { _, dragAmount ->
+                    dragTotalX += dragAmount
+                }
+            }
+    ) {
     androidx.compose.material3.pulltorefresh.PullToRefreshBox(
         isRefreshing = pullRefreshing,
         onRefresh = onRefresh,
@@ -1541,7 +1567,19 @@ private fun CategoryStrip(
         recommendMode == RecommendMode.History -> stringResource(R.string.home_recommend_history)
         else -> stringResource(R.string.home_recommend_douban)
     }
+    val listState = rememberLazyListState()
+    // 竖屏触摸左右切分类后把选中标签滚到偏中位置，与详情页线路条一致；横屏保留焦点驱动滚动
+    val centerSelected = LocalWindowSize.current == PolarisWindowSize.Compact
+    val selectedIndex = sorts.indexOfFirst { it.id == selectedId }
+    LaunchedEffect(selectedId, sorts, centerSelected) {
+        if (!centerSelected || selectedIndex < 0) return@LaunchedEffect
+        withFrameNanos { }
+        val viewport = listState.layoutInfo.let { it.viewportEndOffset - it.viewportStartOffset }
+        val offset = if (viewport > 0) -viewport / 3 else 0
+        runCatching { listState.animateScrollToItem(selectedIndex, offset) }
+    }
     androidx.compose.foundation.lazy.LazyRow(
+        state = listState,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         // 预留首尾焦点放大的空间，避免首个/末个标签的高亮边框被列表边界裁掉
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 2.dp),
