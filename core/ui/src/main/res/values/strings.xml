@@ -32,14 +32,11 @@
     // History Page //
     <string name="update_badge_text">Updated</string>
     <string name="update_check_btn">Check Update</string>
-    <string name="update_checking">Checking Update (%1$d/%2$d)</string>
     <string name="update_checking_start">Checking Update…</string>
     <string name="update_check_enable">Enable Update Check</string>
     <string name="update_check_interval">Background Auto Check Interval</string>
     <string name="update_check_startup">Startup Check</string>
     <string name="update_check_wifi_only">WiFi Only</string>
-    <string name="update_found">Found %d updates</string>
-    <string name="update_no_found">No updates found</string>
 
     // Play Detail Page //
     <string name="det_play">Play</string>
@@ -70,8 +67,6 @@
     <string name="mn_config">Subscription</string>
     <string name="mn_home_show">Show Site</string>
     <string name="mn_home_type">Type</string>
-    <string name="mn_home_rec_style">Home Lines</string>
-    <string name="mn_icon">Button</string>
     <string name="mn_history_num">History</string>
     <string name="mn_live_boot">Autostart Live</string>
     <string name="mn_wall_change">Random Wallpaper</string>
@@ -150,7 +145,6 @@
     <string name="lang_en">English</string>
     <string name="search_view_text">Text List</string>
     <string name="search_view_thumb">Thumbnails</string>
-    <string name="scale_16_9">16:9</string>
     <string name="scale_4_3">4:3</string>
     <string name="bgplay_off">Off</string>
     <string name="bgplay_on">On</string>
@@ -346,8 +340,6 @@
     <string name="vod_sub_off">Subtitle Off</string>
     <string name="vod_sub_on">Subtitle On</string>
     <string name="vod_sub_no_permission">No storage permission</string>
-    <string name="vod_remaining_time">Remaining Time</string>
-    <string name="vod_ends_at">Ends at</string>
 
     <string name="subtitle_search_hint">Enter subtitle name</string>
     <string name="subtitle_search_loading">Loading subtitles...</string>
@@ -544,7 +536,6 @@
     <string name="toast_live_all_sources_failed">All lines of this channel failed to play. Please switch to another channel.</string>
     <string name="live_line_fmt">Line %1$d/%2$d</string>
     <string name="live_now">Live</string>
-    <string name="live_reserve">Reserve</string>
     <string name="live_current_no_program">No program currently</string>
 
     // Collect / History / Push / Drive code UI //

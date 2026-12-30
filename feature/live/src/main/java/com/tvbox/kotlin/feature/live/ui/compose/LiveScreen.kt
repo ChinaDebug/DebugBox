@@ -1149,7 +1149,6 @@ private fun EpgListColumn(
                 epg.index < 0 -> null
                 liveNow -> stringResource(uiR.string.live_now)
                 state.epgIncludeBack && end != null && now.after(end) -> stringResource(uiR.string.live_epg_back)
-                state.epgIncludeBack && start != null && now.before(start) -> stringResource(uiR.string.live_reserve)
                 else -> null
             }
             // EPG 列表项：左侧两行（时间 vs_15 / 节目名 ts_18），右侧 vs_100 放回看/播出状态

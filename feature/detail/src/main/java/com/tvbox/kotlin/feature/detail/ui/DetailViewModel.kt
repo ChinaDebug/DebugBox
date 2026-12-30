@@ -1,9 +1,11 @@
 package com.tvbox.kotlin.feature.detail.ui
 
 import androidx.lifecycle.viewModelScope
+import com.tvbox.kotlin.core.common.EventHub
 import com.tvbox.kotlin.core.common.bean.Movie
 import com.tvbox.kotlin.core.common.bean.SourceBean
 import com.tvbox.kotlin.core.common.bean.VodInfo
+import com.tvbox.kotlin.core.common.event.RefreshEvent
 import com.tvbox.kotlin.core.common.util.AppPreferencesHolder
 import com.tvbox.kotlin.core.common.R as CommonR
 import com.tvbox.kotlin.core.data.repo.RoomDataManger
@@ -186,11 +188,8 @@ class DetailViewModel @Inject constructor(
                 resolveHighResPoster(video.name.orEmpty())
 
                 val flag = info.playFlag ?: info.seriesFlags?.firstOrNull()?.name
-                if (flag != null) {
-                    selectFlag(flag, triggerPlay = false)
-                } else {
-                    _selectedFlag.value = null
-                }
+                _selectedFlag.value = flag
+                _selectedEpisode.value = if (flag != null) info.playEpisodeIndex else 0
                 _sortReversed.value = info.reverseSort
 
                 _collected.value = roomDataManger.isVodCollect(key, id)
@@ -279,72 +278,35 @@ class DetailViewModel @Inject constructor(
         }
     }
 
-    /** 切换播放线路，尝试按集名匹配新线路的集数位置 */
-    fun selectFlag(flagName: String, triggerPlay: Boolean) {
+    /** 切换详情页展示线路（仅浏览，不改变真实播放线路与集数；选集后才真正切换播放） */
+    fun selectFlag(flagName: String) {
         val info = _vodInfo.value ?: return
         val map = info.seriesMap ?: return
-        if (map.isEmpty()) return
-        val oldFlag = info.playFlag
-        val oldIndex = info.playEpisodeIndex
-        val oldSeriesList = oldFlag?.let { map[it] }
-        val preTotalEpisodes = oldSeriesList?.size ?: 0
-        val currentName = oldSeriesList?.getOrNull(oldIndex)?.name
-
-        info.playFlag = flagName
-        info.seriesFlags?.forEach { flag ->
-            flag.selected = (flag.name == flagName)
-        }
-
-        val newSeriesList = map[flagName]
-        val newTotalEpisodes = newSeriesList?.size ?: 0
-        var newIndex: Int
-        if (newTotalEpisodes <= 0) {
-            newIndex = 0
-            info.playEpisodeIndex = 0
-            info.playGroup = 0
-            info.playIndex = 0
-        } else {
-            // 视觉位置：正序为当前集序号（1 起），倒序为从尾部数的位置
-            val visualPosition = if (info.reverseSort) preTotalEpisodes - oldIndex else oldIndex + 1
-            newIndex = currentName?.let { name ->
-                newSeriesList?.indexOfFirst { it.name == name }?.takeIf { it >= 0 }
-            } ?: when {
-                visualPosition > newTotalEpisodes -> if (info.reverseSort) 0 else newTotalEpisodes - 1
-                else -> if (info.reverseSort) newTotalEpisodes - visualPosition else visualPosition - 1
-            }
-            info.playEpisodeIndex = newIndex
-            info.updatePlayPositionFromEpisodeIndex()
-        }
+        if (map.isEmpty() || !map.containsKey(flagName)) return
+        val oldFlag = _selectedFlag.value ?: info.playFlag
+        val oldIndex = if (_selectedFlag.value != null) _selectedEpisode.value else info.playEpisodeIndex
+        val newIndex = info.findEpisodeIndexInFlag(oldFlag, oldIndex, flagName)
         // 数据变更全部完成后再发布状态，避免 StateFlow 同步唤醒收集器读到中间态
         _selectedEpisode.value = newIndex
         _selectedFlag.value = flagName
-
-        if (triggerPlay) {
-            triggerPlay(info, newIndex)
-        }
     }
 
-    /** 选择指定剧集并触发播放 */
+    /** 选择指定剧集并触发播放（线路取当前浏览线路，播放后即为真实播放线路） */
     fun selectEpisode(absoluteIndex: Int) {
         val info = _vodInfo.value ?: return
-        val flag = info.playFlag ?: return
+        val flag = _selectedFlag.value ?: info.playFlag ?: return
         val seriesList = info.seriesMap?.get(flag) ?: return
         if (absoluteIndex !in seriesList.indices) return
 
+        if (info.playFlag != flag) {
+            info.playFlag = flag
+            info.seriesFlags?.forEach { it.selected = (it.name == flag) }
+        }
         info.playEpisodeIndex = absoluteIndex
         info.updatePlayPositionFromEpisodeIndex()
+        _selectedFlag.value = flag
         _selectedEpisode.value = absoluteIndex
-        // 换集立即写历史，与控制栏切集逻辑一致（进程被杀不丢）
-        saveHistory()
         triggerPlay(info, absoluteIndex)
-    }
-
-    /** 仅更新选中索引，不触发播放 */
-    fun updateSelectedEpisode(absoluteIndex: Int) {
-        val info = _vodInfo.value ?: return
-        info.playEpisodeIndex = absoluteIndex
-        info.updatePlayPositionFromEpisodeIndex()
-        _selectedEpisode.value = absoluteIndex
     }
 
     /**
@@ -356,6 +318,8 @@ class DetailViewModel @Inject constructor(
         val info = _vodInfo.value ?: return
         if (sourceKey.isEmpty() || vodId.isEmpty()) return
         launchIO {
+            // 播放页退出写历史是异步的，等待挂起写入完成再读，避免返回瞬间读到旧记录
+            roomDataManger.awaitHistoryWrites()
             val history = roomDataManger.getVodInfo(sourceKey, vodId) ?: return@launchIO
             val flag = history.playFlag ?: return@launchIO
             // 播放器内切过正倒序：历史中的剧集已按新顺序保存，本地列表需同步翻转一次
@@ -431,19 +395,28 @@ class DetailViewModel @Inject constructor(
         val seriesList = info.seriesMap?.get(flag) ?: return
         if (seriesList.isEmpty()) return
 
+        val displayFlag = _selectedFlag.value ?: flag
+        val oldDisplayIndex = _selectedEpisode.value
         val currentIndex = info.playEpisodeIndex
         val total = seriesList.size
         info.reverseSort = !info.reverseSort
         info.reverse()
 
-        // 反转后保持当前集数位置：重算集索引、所在分组与组内索引
+        // 反转后保持真实播放集位置：重算集索引、所在分组与组内索引
         val newIndex = total - 1 - currentIndex
         info.playEpisodeIndex = newIndex
         info.playGroup = newIndex / maxOf(info.playGroupCount, 1)
         info.playIndex = newIndex % maxOf(info.playGroupCount, 1)
         info.saveCurrentEpisodeInfo()
+        // 浏览线路同步保持同一集的镜像位置，不强行跳回真实播放线路
+        val displayTotal = info.seriesMap?.get(displayFlag)?.size ?: 0
+        val newDisplayIndex = if (displayFlag == flag) {
+            newIndex
+        } else {
+            (displayTotal - 1 - oldDisplayIndex).coerceIn(0, (displayTotal - 1).coerceAtLeast(0))
+        }
         // 数据变更全部完成后再发布状态，避免 StateFlow 同步唤醒收集器读到中间态
-        _selectedEpisode.value = newIndex
+        _selectedEpisode.value = newDisplayIndex
         _sortReversed.value = info.reverseSort
     }
 
@@ -451,14 +424,17 @@ class DetailViewModel @Inject constructor(
     fun toggleCollect() {
         val info = _vodInfo.value ?: return
         val id = info.id ?: return
-        launchIO {
+        // 写库不随页面退出取消，避免退出瞬间收藏状态丢失
+        launchPersist {
             if (_collected.value) {
                 roomDataManger.deleteVodCollect(sourceKey, info)
                 _collected.value = false
+                EventHub.post(RefreshEvent(RefreshEvent.TYPE_COLLECT))
                 toast(UiResources.string(uiR.string.detail_toast_unfavorited))
             } else {
                 roomDataManger.insertVodCollect(sourceKey, info)
                 _collected.value = true
+                EventHub.post(RefreshEvent(RefreshEvent.TYPE_COLLECT))
                 toast(UiResources.string(uiR.string.detail_toast_favorited))
             }
         }
@@ -467,38 +443,17 @@ class DetailViewModel @Inject constructor(
     /** 播放器内切换正倒序后同步详情页：预览与详情页共用同一份剧集数据 */
     fun onPlayerSortChanged(reverseSort: Boolean, episodeIndex: Int) {
         val info = _vodInfo.value ?: return
+        // 预览持有独立副本时，本地列表需按同样规则翻转一次，保证索引与集顺序一致
+        if (info.reverseSort != reverseSort) {
+            info.reverseSort = reverseSort
+            info.reverse()
+        }
         info.playEpisodeIndex = episodeIndex
         info.updatePlayPositionFromEpisodeIndex()
         info.saveCurrentEpisodeInfo()
         _sortReversed.value = reverseSort
         _selectedEpisode.value = episodeIndex
         _selectedFlag.value = info.playFlag
-    }
-
-    /** 播放器内切换线路后同步详情页选中线路与集数 */
-    fun onPlayerFlagChanged(flag: String) {
-        val info = _vodInfo.value ?: return
-        // 共享实例下 info 已是新线路，直接发布界面状态，不能再做相等短路
-        _selectedFlag.value = flag
-        _selectedEpisode.value = info.playEpisodeIndex
-    }
-
-    /** 保存播放记录到历史记录 */
-    fun saveHistory() {
-        val info = _vodInfo.value ?: return
-        val map = info.seriesMap ?: return
-        val flag = info.playFlag ?: return
-        launchIO {
-            try {
-                info.saveCurrentEpisodeInfo()
-                val seriesList = map[flag]
-                info.playNote = seriesList?.getOrNull(info.playEpisodeIndex)?.name ?: ""
-                info.totalEpisodes = seriesList?.size ?: 0
-                roomDataManger.insertVodRecord(sourceKey, info)
-            } catch (e: Throwable) {
-                // 保存历史记录失败不影响主流程
-            }
-        }
     }
 
     /**

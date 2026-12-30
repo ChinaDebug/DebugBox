@@ -31,5 +31,6 @@ keystore.properties
 *.keystore
 *.p12
 
-# 本地待办
+# 本地临时文件
 TODO.md
+.screenshots

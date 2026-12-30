@@ -77,7 +77,6 @@ class PlayEpisodeDialog(
 
     private var episodeSelectedListener: ((flag: String, episodeIndex: Int) -> Unit)? = null
     private var reverseListener: (() -> Unit)? = null
-    private var flagChangedListener: ((flag: String) -> Unit)? = null
     private var themeColor: Int = AndroidColor.WHITE
 
     private var displayFlag by mutableStateOf(currentFlag ?: "")
@@ -86,6 +85,9 @@ class PlayEpisodeDialog(
     private var selectedEpisodeIndex by mutableIntStateOf(currentEpisodeIndex)
     /** 当前是否倒序展示：与播放数据共用同一排序标记，seriesMap 本身已按展示顺序排列 */
     private var sortReversed by mutableStateOf(vodInfo.reverseSort)
+    /** 上次观察到的真实播放线路/集：仅在其变化时把浏览态复位，避免浏览切线路被轮询拉回 */
+    private var observedLiveFlag: String = vodInfo.playFlag ?: ""
+    private var observedLiveIndex: Int = vodInfo.playEpisodeIndex
 
     private val flags: List<VodInfo.VodSeriesFlag> = vodInfo.seriesFlags ?: emptyList()
 
@@ -104,15 +106,10 @@ class PlayEpisodeDialog(
         return this
     }
 
-    /** 切换线路回调：与详情页线路选中状态双向同步 */
-    fun onFlagChanged(listener: (flag: String) -> Unit): PlayEpisodeDialog {
-        flagChangedListener = listener
-        return this
-    }
-
     init {
         if (displayFlag.isEmpty()) displayFlag = flags.firstOrNull()?.name ?: ""
-        refreshSeries(displayFlag)
+        val initIndex = if (displayFlag == vodInfo.playFlag) vodInfo.playEpisodeIndex else currentEpisodeIndex
+        refreshSeries(displayFlag, initIndex)
 
         setDialogContent { close ->
             val accent = if (themeColor == AndroidColor.WHITE) {
@@ -198,26 +195,27 @@ class PlayEpisodeDialog(
             val groupStart = (groupIndex * groupCount).coerceAtMost(displaySeries.size)
             val groupEnd = (groupStart + groupCount).coerceAtMost(displaySeries.size)
             val groupItems = displaySeries.subList(groupStart, groupEnd).toList()
-            // 切线路后回到当前播放集及其所在分组，与详情页行为一致
-            LaunchedEffect(groupResetTick) {
-                if (groupResetTick == 0) return@LaunchedEffect
-                val live = vodInfo.playEpisodeIndex
-                selectedEpisodeIndex = live
-                groupIndex = (live / groupCount.coerceAtLeast(1))
-                    .coerceIn(0, (groupTotal - 1).coerceAtLeast(0))
-            }
-            // 面板打开期间当前集可能因播放结束自动续播，高亮与分组需跟随实时播放数据
+            // 面板打开期间真实播放可能自动续播或外部切集：仅在真实态变化时复位浏览位置，
+            // 用户主动浏览其它线路/集时不打断
             LaunchedEffect(Unit) {
                 while (true) {
                     val liveFlag = vodInfo.playFlag ?: ""
-                    if (liveFlag.isNotEmpty() && liveFlag != displayFlag) {
-                        displayFlag = liveFlag
-                        refreshSeries(liveFlag)
-                    }
                     val liveIndex = vodInfo.playEpisodeIndex
-                    if (liveFlag == displayFlag && liveIndex != selectedEpisodeIndex) {
-                        selectedEpisodeIndex = liveIndex
-                        groupIndex = (liveIndex / groupCount.coerceAtLeast(1))
+                    if (liveFlag.isNotEmpty() &&
+                        (liveFlag != observedLiveFlag || liveIndex != observedLiveIndex)
+                    ) {
+                        observedLiveFlag = liveFlag
+                        observedLiveIndex = liveIndex
+                        if (displayFlag != liveFlag) {
+                            displayFlag = liveFlag
+                            refreshSeries(liveFlag, liveIndex)
+                        } else {
+                            selectedEpisodeIndex = liveIndex.coerceIn(
+                                0,
+                                (displaySeries.size - 1).coerceAtLeast(0),
+                            )
+                        }
+                        groupIndex = (selectedEpisodeIndex / groupCount.coerceAtLeast(1))
                             .coerceIn(0, (groupTotal - 1).coerceAtLeast(0))
                     }
                     delay(400)
@@ -356,17 +354,14 @@ class PlayEpisodeDialog(
         }
     }
 
-    /** 切线路后请求把高亮与分组重置到当前播放集 */
-    private var groupResetTick by mutableIntStateOf(0)
-
-    /** 切换线路：先同步播放数据与详情页，列表按同步后的状态重建 */
+    /** 切换浏览线路：只更新面板展示，不改变真实播放数据，按共用规则定位同一集 */
     private fun switchFlag(flag: String) {
         if (flag == displayFlag) return
+        val fromFlag = displayFlag
         displayFlag = flag
-        flagChangedListener?.invoke(flag)
         sortReversed = vodInfo.reverseSort
-        refreshSeries(flag)
-        groupResetTick++
+        // 与详情页共用同一套集匹配规则，保证跨线路切到同名/同集数/同位置集
+        refreshSeries(flag, vodInfo.findEpisodeIndexInFlag(fromFlag, selectedEpisodeIndex, flag))
     }
 
     /**
@@ -375,7 +370,7 @@ class PlayEpisodeDialog(
      * seriesMap 已被详情页/播放器的正倒序操作物理反转，这里直接采用，
      * 不能按 sortReversed 再反转一次，否则会与详情页的集数顺序相反。
      */
-    private fun refreshSeries(flag: String) {
+    private fun refreshSeries(flag: String, targetIndex: Int) {
         displaySeries.clear()
         indexMapping.clear()
         val original = vodInfo.seriesMap?.get(flag) ?: emptyList()
@@ -383,12 +378,7 @@ class PlayEpisodeDialog(
             displaySeries.add(series)
             indexMapping.add(index)
         }
-        // 选中集以播放数据为准：切线路后宿主已按集名同步了匹配的集索引
-        selectedEpisodeIndex = if (flag == vodInfo.playFlag) {
-            vodInfo.playEpisodeIndex.coerceIn(0, (displaySeries.size - 1).coerceAtLeast(0))
-        } else {
-            0
-        }
+        selectedEpisodeIndex = targetIndex.coerceIn(0, (displaySeries.size - 1).coerceAtLeast(0))
         if (selectedEpisodeIndex >= displaySeries.size) selectedEpisodeIndex = 0
     }
 
@@ -396,12 +386,13 @@ class PlayEpisodeDialog(
     private fun handleReverse() {
         if (displaySeries.size < 2) return
         val anchor = indexMapping.getOrNull(selectedEpisodeIndex) ?: 0
+        val newIndex = displaySeries.size - 1 - anchor
         reverseListener?.invoke()
+        // 排序会同步翻转真实播放集索引（仍是同一集），刷新观察值避免轮询误判为播放变化
+        observedLiveFlag = vodInfo.playFlag ?: ""
+        observedLiveIndex = vodInfo.playEpisodeIndex
         sortReversed = vodInfo.reverseSort
-        refreshSeries(displayFlag)
-        // 反转到同一集的镜像位置，避免选中集跳到列表另一端
-        selectedEpisodeIndex = (displaySeries.size - 1 - anchor)
-            .coerceIn(0, (displaySeries.size - 1).coerceAtLeast(0))
+        refreshSeries(displayFlag, newIndex)
     }
 
     /** 选中剧集，回调真实索引 */

@@ -101,7 +101,6 @@ class DetailActivity : AppCompatActivity() {
                 playSuccessListener = { success -> playSuccess = success }
                 episodeChangedListener = { flag, index -> onPreviewEpisodeChanged(flag, index) }
                 sortChangedListener = { reverse, index -> viewModel.onPlayerSortChanged(reverse, index) }
-                flagChangedListener = { flag -> viewModel.onPlayerFlagChanged(flag) }
             }
         }
 
@@ -156,11 +155,7 @@ class DetailActivity : AppCompatActivity() {
                         onPush = ::showPushDialog,
                         onShowDesc = ::showDescDialog,
                         onCopyUrl = ::copyPlayUrl,
-                        onSelectFlag = { flag ->
-                            viewModel.selectFlag(flag, triggerPlay = false)
-                            // 同步给已挂载的预览播放器，选集面板线路选中跟随详情页
-                            viewModel.vodInfo.value?.let { playFragment?.updateVodInfo(it) }
-                        },
+                        onSelectFlag = { flag -> viewModel.selectFlag(flag) },
                         onSelectEpisode = ::selectEpisode,
                         onRetry = { viewModel.retry() },
                     )
@@ -174,7 +169,8 @@ class DetailActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        viewModel.syncEpisodeFromHistory()
+        // 预览/全屏共用内存中的 VodInfo 实时同步，仅独立播放页返回时才从历史恢复
+        if (playFragment == null) viewModel.syncEpisodeFromHistory()
     }
 
     override fun onStop() {
@@ -285,8 +281,6 @@ class DetailActivity : AppCompatActivity() {
                 val info = viewModel.vodInfo.value
                 val absoluteIndex = info?.playEpisodeIndex ?: previewPlayIndex
                 viewModel.syncPreviewEpisode(previewPlayingFlag, absoluteIndex)
-            } else {
-                viewModel.syncEpisodeFromHistory()
             }
         }
     }
@@ -323,7 +317,7 @@ class DetailActivity : AppCompatActivity() {
         // 否则预览态下任意选集都会被当成全屏入口
         if (showPreview && !fullScreenState.value && isPreviewPlaying &&
             index == previewPlayIndex &&
-            info.playFlag == previewPlayingFlag &&
+            viewModel.selectedFlag.value == previewPlayingFlag &&
             info.getplayIndex() == previewPlayIndex && playSuccess
         ) {
             enterFullscreenOrientation()
@@ -380,12 +374,7 @@ class DetailActivity : AppCompatActivity() {
 
     private fun saveVod() {
         if (!playSuccess) return
-        val fragment = playFragment
-        if (fragment != null && fragment.isAdded) {
-            fragment.saveVodRecord()
-        } else {
-            viewModel.saveHistory()
-        }
+        playFragment?.takeIf { it.isAdded }?.saveVodRecord()
     }
 
     private fun showQuickSearch(keyword: String) {
@@ -432,7 +421,7 @@ class DetailActivity : AppCompatActivity() {
             ?.takeIf { it.isNotBlank() }
         val info = viewModel.vodInfo.value
         val flag = info?.playFlag
-        val seriesUrl = flag?.let { info.seriesMap?.get(it) }?.getOrNull(viewModel.selectedEpisode.value)?.url
+        val seriesUrl = flag?.let { info.seriesMap?.get(it) }?.getOrNull(info.playEpisodeIndex)?.url
         val url = realUrl ?: seriesUrl
         if (url.isNullOrBlank()) return
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager

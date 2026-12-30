@@ -29,14 +29,11 @@
     // History Page //
     <string name="update_badge_text">有更新</string>
     <string name="update_check_btn">檢測更新</string>
-    <string name="update_checking">正在檢測更新(%1$d/%2$d)</string>
     <string name="update_checking_start">正在檢測更新…</string>
     <string name="update_check_enable">開啟更新檢測</string>
     <string name="update_check_interval">後臺自動檢測間隔</string>
     <string name="update_check_startup">啟動時檢測</string>
     <string name="update_check_wifi_only">僅WiFi下檢測</string>
-    <string name="update_found">發現%d個更新</string>
-    <string name="update_no_found">暫無更新</string>
 
     // Play Detail Page //
     <string name="det_play">播放</string>
@@ -66,8 +63,6 @@
     <string name="mn_config">訂閱地址</string>
     <string name="mn_home_show">站點顯示</string>
     <string name="mn_home_type">推薦</string>
-    <string name="mn_home_rec_style">首頁多行</string>
-    <string name="mn_icon">按鈕位置</string>
     <string name="mn_history_num">歷史條數</string>
     <string name="mn_live_boot">啟動時進直播</string>
     <string name="mn_wall_change">隨機桌布</string>
@@ -150,7 +145,6 @@
     <string name="lang_en">英語</string>
     <string name="search_view_text">文字列表</string>
     <string name="search_view_thumb">縮圖</string>
-    <string name="scale_16_9">16:9</string>
     <string name="scale_4_3">4:3</string>
     <string name="bgplay_off">關閉</string>
     <string name="bgplay_on">開啟</string>
@@ -345,8 +339,6 @@
     <string name="vod_sub_off">字幕已關閉</string>
     <string name="vod_sub_on">字幕已開啟</string>
     <string name="vod_sub_no_permission">沒有儲存許可權</string>
-    <string name="vod_remaining_time">影片剩餘</string>
-    <string name="vod_ends_at">影片結束</string>
 
     // Media3 軌道選擇
     <string name="exo_track_selection_title_video">影片</string>
@@ -525,7 +517,6 @@
     <string name="toast_live_all_sources_failed">當前頻道所有線路均無法播放，請手動換臺</string>
     <string name="live_line_fmt">線路 %1$d/%2$d</string>
     <string name="live_now">直播</string>
-    <string name="live_reserve">預約</string>
     <string name="live_current_no_program">當前無節目</string>
 
     // 收藏/歷史/推送/網盤程式碼介面 //

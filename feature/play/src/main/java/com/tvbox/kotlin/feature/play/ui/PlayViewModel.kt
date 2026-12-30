@@ -186,6 +186,8 @@ class PlayViewModel @Inject constructor(
     /** 已实际开始播放的集索引，与 [playbackStartedFlag] 配套 */
     @Volatile
     private var playbackStartedIndex = -1
+    /** 最近一次加载的排序方向：用于检测共享 VodInfo 被原地反转后同步播放索引 */
+    private var loadedReverseSort: Boolean? = null
     /** 来源站点 key */
     private var sourceKey: String? = null
     /** 备用播放地址队列：解析时竞速收集的其他解析站结果，首个播放失败后依次尝试 */
@@ -237,7 +239,25 @@ class PlayViewModel @Inject constructor(
         _title.value = title ?: ""
         startPosition = if (position > 0) position else DEFAULT_START_POSITION
         this.sourceKey = sourceKey
+        val previousInfo = _vodInfo.value
+        val previousReverseSort = loadedReverseSort ?: previousInfo?.reverseSort
         _vodInfo.value = vodInfo
+        loadedReverseSort = vodInfo?.reverseSort
+        if (vodInfo != null) {
+            val sameVideo = previousInfo != null &&
+                previousInfo.id == vodInfo.id &&
+                previousInfo.sourceKey == vodInfo.sourceKey
+            if (previousInfo != null && !sameVideo) {
+                // 切换影片：清空上一影片的播放绑定，等待新播放装配后重新标记
+                playbackStartedFlag = null
+                playbackStartedIndex = -1
+            } else if (sameVideo && previousReverseSort != null &&
+                previousReverseSort != vodInfo.reverseSort
+            ) {
+                // 详情页切换排序后刷新/共享剧集顺序：实际播放集索引随列表镜像，避免进度键错位
+                mirrorPlaybackStartedIndex(vodInfo)
+            }
+        }
         if (!playerCfgJson.isNullOrEmpty()) {
             try {
                 playerCfg = JSONObject(playerCfgJson)
@@ -1002,24 +1022,6 @@ class PlayViewModel @Inject constructor(
         (playerCfg?.optLong("et", 0L) ?: 0L).toInt().coerceAtLeast(0)
 
     /**
-     * 切集后立即同步历史记录（集索引/线路），
-     * 保证从全屏返回详情页时集数列表选中集与当前播放集一致。
-     * 不依赖播放进度（position 可能为 0），切集成功即落库。
-     */
-    private fun syncHistoryAfterEpisodeSwitch() {
-        val info = _vodInfo.value ?: return
-        val key = sourceKey ?: return
-        val vodId = info.id ?: return
-        if (key.isEmpty() || vodId.isEmpty()) return
-        val flag = info.playFlag
-        // 持久化当前集进度键，删除历史记录时据此清理该集进度缓存
-        info.playProgressKey = if (!flag.isNullOrEmpty()) buildStableProgressKey(info, flag) else lastPlayUrl
-        launchIO {
-            runCatching { roomDataManger.insertVodRecord(key, info) }
-        }
-    }
-
-    /**
      * 播放下一集。
      * 倒序播放时"下一集"沿索引递减方向走，与详情页/选集弹窗的倒序列表一致。
      * @return 下一集 URL，null 表示无下一集
@@ -1037,8 +1039,6 @@ class PlayViewModel @Inject constructor(
         info.playGroup = nextIndex / groupCount
         info.playIndex = nextIndex % groupCount
         info.saveCurrentEpisodeInfo()
-        // 切集成功立即同步历史，返回详情页时集数列表选中集一致
-        syncHistoryAfterEpisodeSwitch()
         val series = seriesList[nextIndex]
         _currentEpisode.value = series
         _currentUrl.value = series.url ?: ""
@@ -1064,8 +1064,6 @@ class PlayViewModel @Inject constructor(
         info.playGroup = prevIndex / groupCount
         info.playIndex = prevIndex % groupCount
         info.saveCurrentEpisodeInfo()
-        // 切集成功立即同步历史，返回详情页时集数列表选中集一致
-        syncHistoryAfterEpisodeSwitch()
         val series = seriesList[prevIndex]
         _currentEpisode.value = series
         _currentUrl.value = series.url ?: ""
@@ -1085,8 +1083,6 @@ class PlayViewModel @Inject constructor(
         info.playGroup = episodeIndex / groupCount
         info.playIndex = episodeIndex % groupCount
         info.saveCurrentEpisodeInfo()
-        // 切集成功立即同步历史，返回详情页时集数列表选中集一致
-        syncHistoryAfterEpisodeSwitch()
         val series = seriesList[episodeIndex]
         _currentEpisode.value = series
         _currentUrl.value = series.url ?: ""
@@ -1107,47 +1103,6 @@ class PlayViewModel @Inject constructor(
         return selectEpisode(episodeIndex)
     }
 
-    /**
-     * 切换当前线路但不触发播放：按集名匹配新线路的集索引，
-     * 与详情页选中线路的语义一致，只同步状态、不重新解析。
-     */
-    fun selectFlagSilently(flag: String) {
-        val info = _vodInfo.value ?: return
-        val map = info.seriesMap ?: return
-        val newList = map[flag] ?: return
-        if (newList.isEmpty() || info.playFlag == flag) return
-        val oldList = info.playFlag?.let { map[it] }
-        val currentName = oldList?.getOrNull(info.playEpisodeIndex)?.name
-        info.playFlag = flag
-        info.seriesFlags?.forEach { it.selected = (it.name == flag) }
-        val newIndex = currentName?.let { name ->
-            newList.indexOfFirst { it.name == name }.takeIf { it >= 0 }
-        } ?: info.playEpisodeIndex.coerceIn(0, newList.lastIndex)
-        info.playEpisodeIndex = newIndex
-        info.updatePlayPositionFromEpisodeIndex()
-        // 仅当前会话状态：未产生观看行为，不写历史也不动进度键
-    }
-
-    /**
-     * 切换播放线路（flag），并重置剧集索引到 0。
-     * @return 新线路下第一集 URL，无剧集返回 null
-     */
-    fun switchFlag(flag: String): String? {
-        val info = _vodInfo.value ?: return null
-        val seriesList = info.seriesMap?.get(flag) ?: return null
-        if (seriesList.isEmpty()) return null
-        info.playFlag = flag
-        info.playEpisodeIndex = 0
-        info.playGroup = 0
-        info.playIndex = 0
-        info.saveCurrentEpisodeInfo()
-        val series = seriesList[0]
-        _currentEpisode.value = series
-        _currentUrl.value = series.url ?: ""
-        _currentPosition.value = 0L
-        return series.url
-    }
-
     /** 反转全部线路的剧集顺序（与详情页同一规则），并保持当前集不变 */
     fun reverseSeries() {
         val info = _vodInfo.value ?: return
@@ -1165,7 +1120,19 @@ class PlayViewModel @Inject constructor(
         info.playGroup = newIndex / groupCount
         info.playIndex = newIndex % groupCount
         info.saveCurrentEpisodeInfo()
+        // 实际播放集索引随列表反转同步镜像，避免进度键仍按旧索引落到其它集
+        mirrorPlaybackStartedIndex(info)
+        loadedReverseSort = info.reverseSort
         // 排序只改当前会话数据，与详情页一致：暂停/退出时由统一保存流程写入历史
+    }
+
+    /** 剧集列表反转后，把已开始播放集的索引同步到镜像位置 */
+    private fun mirrorPlaybackStartedIndex(info: VodInfo) {
+        val startedFlag = playbackStartedFlag
+        val startedIndex = playbackStartedIndex
+        if (startedFlag.isNullOrEmpty() || startedIndex < 0) return
+        val total = info.seriesMap?.get(startedFlag)?.size ?: 0
+        if (total > 0) playbackStartedIndex = total - 1 - startedIndex
     }
 
     // ------------------------------------------------------------------
@@ -1332,12 +1299,16 @@ class PlayViewModel @Inject constructor(
             currentSourceEpisodes > 0 && playIndex + 1 >= currentSourceEpisodes
         }
         videoUpdateChecker.setVideoUpdate(key, vodId, !isLatestEpisode)
-        EventHub.post(RefreshEvent(RefreshEvent.TYPE_HISTORY))
-        launchIO {
+        // 写库完成后再发刷新事件，避免历史页收到事件时数据尚未落库；写库不随页面退出取消
+        roomDataManger.beginHistoryWrite()
+        launchPersist {
             try {
                 roomDataManger.insertVodRecord(key, info)
+                EventHub.post(RefreshEvent(RefreshEvent.TYPE_HISTORY))
             } catch (e: Throwable) {
                 error(context.getString(uiR.string.play_err_save_record, e.message ?: ""))
+            } finally {
+                roomDataManger.finishHistoryWrite()
             }
         }
     }

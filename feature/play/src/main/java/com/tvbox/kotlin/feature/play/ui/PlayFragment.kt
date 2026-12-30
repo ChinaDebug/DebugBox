@@ -193,10 +193,6 @@ class PlayFragment : Fragment() {
                     sortChangedListener?.invoke(it.reverseSort, it.playEpisodeIndex)
                 }
             }
-            .onFlagChanged { flag ->
-                viewModel.selectFlagSilently(flag)
-                flagChangedListener?.invoke(flag)
-            }
         panel.setOnDismissListener { episodePanel = null }
         episodePanel = panel
         panel.show()
@@ -210,9 +206,6 @@ class PlayFragment : Fragment() {
 
     /** 排序切换回调：预览与详情页共用剧集数据，需同步详情页的排序与选中集 */
     var sortChangedListener: ((reverseSort: Boolean, episodeIndex: Int) -> Unit)? = null
-
-    /** 线路切换回调：预览面板切线路后同步详情页选中线路 */
-    var flagChangedListener: ((flag: String) -> Unit)? = null
 
     /** 视图就绪前调用 setData 时暂存的播放数据，onViewCreated 后重放 */
     private var pendingData: Bundle? = null
@@ -606,6 +599,8 @@ class PlayFragment : Fragment() {
 
     /** 保存观看记录（由详情页在退出时调用，仅播放成功且有进度后记录） */
     fun saveVodRecord() {
+        // 切集解析中跳过，避免旧播放器位置错写入新集历史
+        if (!::session.isInitialized || session.progressSaveLocked) return
         val pos = mVideoView.currentPosition
         // 兜底：播放器可能处于非播放状态导致 getCurrentPosition 返回 0，
         // 使用 ViewModel 最近一次更新（周期任务）的进度

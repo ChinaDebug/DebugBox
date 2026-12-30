@@ -9,6 +9,7 @@ import com.tvbox.kotlin.core.common.AppConstants
 import com.tvbox.kotlin.core.common.EventHub
 import com.tvbox.kotlin.core.common.LOG
 import com.tvbox.kotlin.core.common.bean.AbsJson
+import com.tvbox.kotlin.core.common.bean.EpisodeNumberUtils
 import com.tvbox.kotlin.core.common.bean.VodInfo
 import com.tvbox.kotlin.core.common.event.RefreshEvent
 import com.tvbox.kotlin.core.common.util.AppPreferences
@@ -363,7 +364,7 @@ class VideoUpdateChecker @Inject constructor(
             jsonVod, savedVodInfo.playFlag, savedVodInfo.playEpisodeName
         )
         if (currentEpisodeNumber > 0) {
-            val playedEpisodeNumber = extractEpisodeNumberRaw(savedVodInfo.playEpisodeName)
+            val playedEpisodeNumber = EpisodeNumberUtils.extractNumber(savedVodInfo.playEpisodeName)
             if (playedEpisodeNumber > 0) {
                 return currentEpisodeNumber > playedEpisodeNumber
             }
@@ -401,7 +402,7 @@ class VideoUpdateChecker @Inject constructor(
 
     private fun extractEpisodeNumber(playNote: String?): Int {
         if (playNote.isNullOrEmpty()) return -1
-        val number = extractEpisodeNumberRaw(playNote)
+        val number = EpisodeNumberUtils.extractNumber(playNote)
         return if (number > 0) number - 1 else -1
     }
 
@@ -421,14 +422,14 @@ class VideoUpdateChecker @Inject constructor(
                 ?.let { playUrls.getOrNull(it) } ?: return 0
             if (targetPlayUrl.isEmpty()) return 0
 
-            val pattern = inferEpisodePattern(playedEpisodeName)
+            val pattern = EpisodeNumberUtils.inferPattern(playedEpisodeName)
             val episodes = if (targetPlayUrl.contains("#")) targetPlayUrl.split("#") else listOf(targetPlayUrl)
             var maxNumber = 0
             for (episode in episodes) {
                 val episodeName = extractEpisodeName(episode) ?: continue
                 if (pattern != null && !pattern.matches(episodeName)) continue
-                if (pattern == null && isNoiseEpisode(episodeName)) continue
-                val number = extractEpisodeNumberRaw(episodeName)
+                if (pattern == null && EpisodeNumberUtils.isNoise(episodeName)) continue
+                val number = EpisodeNumberUtils.extractNumber(episodeName)
                 if (number > maxNumber) maxNumber = number
             }
             return maxNumber
@@ -469,82 +470,6 @@ class VideoUpdateChecker @Inject constructor(
         if (episodeUrl.isNullOrEmpty()) return null
         val index = episodeUrl.indexOf('$')
         return if (index >= 0) episodeUrl.substring(0, index) else episodeUrl
-    }
-
-    /** 根据已看集名推断命名模式，避免片名中的数字被误判 */
-    private fun inferEpisodePattern(episodeName: String?): Regex? {
-        if (episodeName.isNullOrEmpty()) return null
-        return when {
-            Regex(".*第[\\d零一二两三四五六七八九十百千万]+[集话章节回期].*").matches(episodeName) ->
-                Regex(".*第[\\d零一二两三四五六七八九十百千万]+[集话章节回期].*")
-            Regex("(?i).*EP\\d+.*").matches(episodeName) ->
-                Regex("(?i).*EP\\d+.*")
-            Regex("(?i).*\\bE\\d+\\b.*").matches(episodeName) ->
-                Regex("(?i).*\\bE\\d+\\b.*")
-            Regex("(?i).*S\\d+E\\d+.*").matches(episodeName) ->
-                Regex("(?i).*S\\d+E\\d+.*")
-            Regex("(?i).*Vol(?:ume)?\\.?\\s*\\d+.*").matches(episodeName) ->
-                Regex("(?i).*Vol(?:ume)?\\.?\\s*\\d+.*")
-            Regex(".*_\\d+.*").matches(episodeName) ->
-                Regex(".*_\\d+.*")
-            Regex("^\\s*-?\\d+\\s*$").matches(episodeName) ->
-                Regex("^\\s*-?\\d+\\s*$")
-            Regex(".*\\.\\d+\\s*$").matches(episodeName) ->
-                Regex(".*\\.\\d+\\s*$")
-            Regex(".*\\s\\d+\\s*$").matches(episodeName) ->
-                Regex(".*\\s\\d+\\s*$")
-            Regex(".*-\\d+\\s*$").matches(episodeName) ->
-                Regex(".*-\\d+\\s*$")
-            else -> null
-        }
-    }
-
-    private fun isNoiseEpisode(episodeName: String): Boolean {
-        val lower = episodeName.lowercase()
-        return EPISODE_NOISE_KEYWORDS.any { lower.contains(it) }
-    }
-
-    /** 提取集数数字，支持中文数字，排除疑似年份 */
-    private fun extractEpisodeNumberRaw(name: String?): Int {
-        if (name.isNullOrEmpty()) return 0
-        val trimmed = name.trim()
-        for (pattern in EPISODE_NUMBER_PATTERNS) {
-            val matcher = pattern.find(trimmed) ?: continue
-            val group = matcher.groupValues.getOrNull(1) ?: continue
-            if (group.isEmpty()) continue
-            val first = group.first()
-            return if (first in '0'..'9') group.toIntOrNull() ?: 0
-            else chineseNumberToInt(group)
-        }
-        // 兜底：取最后一个连续数字，排除年份
-        var lastNumber = 0
-        Regex("\\d+").findAll(trimmed).forEach { match ->
-            val number = match.value.toIntOrNull() ?: return@forEach
-            if (number in 1900..2099) return@forEach
-            lastNumber = number
-        }
-        return lastNumber
-    }
-
-    /** 中文数字转阿拉伯数字，支持零到万级 */
-    private fun chineseNumberToInt(chinese: String): Int {
-        if (chinese.isEmpty()) return 0
-        var result = 0
-        var current = 0
-        for (c in chinese) {
-            val digit = CHINESE_DIGITS[c]
-            if (digit != null) {
-                current = digit
-            } else {
-                val unit = CHINESE_UNITS[c]
-                if (unit != null) {
-                    if (current == 0) current = 1
-                    result += current * unit
-                    current = 0
-                }
-            }
-        }
-        return result + current
     }
 
     /** 是否处于 WiFi 网络 */
@@ -595,32 +520,5 @@ class VideoUpdateChecker @Inject constructor(
         private const val TOTAL_CHECK_TIMEOUT_MS = 45_000L
         /** 看门狗总时长：超过则强制收尾复位检测中标记，避免历史较多/源响应慢时图标一直转圈 */
         private const val CHECK_WATCHDOG_MS = 60_000L
-
-        /** 集数数字提取正则，按优先级排列 */
-        private val EPISODE_NUMBER_PATTERNS = listOf(
-            Regex("第([\\d零一二两三四五六七八九十百千万]+)[集话章节回期]"),
-            Regex("(?i)EP(\\d+)"),
-            Regex("(?i)\\bE(\\d+)\\b"),
-            Regex("(?i)S\\d+E(\\d+)"),
-            Regex("(?i)Vol(?:ume)?\\.?\\s*(\\d+)"),
-            Regex("_(\\d+)\\s*$"),
-            Regex("_(\\d+)"),
-            Regex("\\.(\\d+)\\s*$"),
-            Regex("\\s(\\d+)\\s*$"),
-            Regex("^[\\s\\-]*(\\d+)\\s*$"),
-            Regex("-(\\d+)\\s*$")
-        )
-
-        /** 非主线集数关键字 */
-        private val EPISODE_NOISE_KEYWORDS = listOf(
-            "预告", "片花", "花絮", "彩蛋", "总集", "ova", "oad", "sp", "pv"
-        )
-
-        private val CHINESE_DIGITS = mapOf(
-            '零' to 0, '一' to 1, '二' to 2, '两' to 2, '三' to 3,
-            '四' to 4, '五' to 5, '六' to 6, '七' to 7, '八' to 8, '九' to 9
-        )
-
-        private val CHINESE_UNITS = mapOf('十' to 10, '百' to 100, '千' to 1000, '万' to 10000)
     }
 }

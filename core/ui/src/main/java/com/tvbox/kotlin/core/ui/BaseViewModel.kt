@@ -3,8 +3,10 @@ package com.tvbox.kotlin.core.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -28,9 +30,17 @@ abstract class BaseViewModel : ViewModel() {
         viewModelScope.launch { _error.emit(msg) }
     }
 
+    /** 关键持久化作用域：不随 ViewModel 清除取消，避免退出页面瞬间写库/事件被中断 */
+    private val persistScope = CoroutineScope(SupervisorJob())
+
     /** 在 IO 线程执行耗时任务，异常统一交给 handler；返回 Job 供调用方取消 */
     protected fun launchIO(block: suspend () -> Unit): Job {
         return viewModelScope.launch(Dispatchers.IO + handler) { block() }
+    }
+
+    /** 执行不随页面销毁取消的写库任务（历史/收藏等关键持久化） */
+    protected fun launchPersist(block: suspend () -> Unit): Job {
+        return persistScope.launch(Dispatchers.IO + handler) { block() }
     }
 
     protected fun toast(msg: String) {

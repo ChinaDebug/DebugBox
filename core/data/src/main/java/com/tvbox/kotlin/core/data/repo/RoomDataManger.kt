@@ -18,9 +18,12 @@ import com.tvbox.kotlin.core.data.entity.StorageDrive
 import com.tvbox.kotlin.core.data.entity.VodCollect
 import com.tvbox.kotlin.core.data.entity.VodRecord
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -41,6 +44,26 @@ class RoomDataManger @Inject constructor(
 
     /** 观看记录写入互斥锁：get-then-insert 非原子，并发保存会插入重复记录 */
     private val vodRecordMutex = Mutex()
+
+    /** 已入队但尚未完成的历史写入数量：返回详情页读取历史前等待归零，避免读到旧记录 */
+    private val pendingHistoryWrites = AtomicInteger(0)
+
+    /** 登记一次即将入队的历史写入，须与 [finishHistoryWrite] 成对调用 */
+    fun beginHistoryWrite() {
+        pendingHistoryWrites.incrementAndGet()
+    }
+
+    /** 结束一次历史写入 */
+    fun finishHistoryWrite() {
+        pendingHistoryWrites.decrementAndGet()
+    }
+
+    /** 等待挂起的历史写入完成（带超时，避免写库异常时长期阻塞） */
+    suspend fun awaitHistoryWrites(timeoutMs: Long = 500L) {
+        withTimeoutOrNull(timeoutMs) {
+            while (pendingHistoryWrites.get() > 0) delay(10L)
+        }
+    }
 
     /** 序列化 VodInfo 时排除 seriesFlags 与 seriesMap，避免剧集结构冗余存储 */
     private val vodInfoStrategy = object : ExclusionStrategy {

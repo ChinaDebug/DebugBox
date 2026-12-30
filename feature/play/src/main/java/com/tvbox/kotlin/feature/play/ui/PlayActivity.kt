@@ -347,7 +347,10 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
             override fun handleOnBackPressed() {
                 if (mController.handleBackPressed()) return
                 saveCurrentProgress()
-                viewModel.saveVodRecord(mVideoView.currentPosition)
+                // 切集解析中跳过，避免旧播放器位置错写入新集历史
+                if (!session.progressSaveLocked) {
+                    viewModel.saveVodRecord(mVideoView.currentPosition)
+                }
                 isEnabled = false
                 onBackPressedDispatcher.onBackPressed()
             }
@@ -1062,9 +1065,6 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
             }
             .onReverse {
                 viewModel.reverseSeries()
-            }
-            .onFlagChanged { flag ->
-                viewModel.selectFlagSilently(flag)
             }
             .show()
     }

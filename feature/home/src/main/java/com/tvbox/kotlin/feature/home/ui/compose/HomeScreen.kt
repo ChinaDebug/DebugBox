@@ -2214,6 +2214,8 @@ private fun EmbeddedHistoryContent(
     val deleteMode by viewModel.deleteMode.collectAsStateWithLifecycle()
     val checking by viewModel.checking.collectAsStateWithLifecycle()
     var confirmClear by remember { mutableStateOf(false) }
+    // 进入历史页主动刷新：HistoryViewModel 随首页常驻，仅靠事件可能漏刷新
+    LaunchedEffect(Unit) { viewModel.loadHistory() }
     // 离开历史页时退出删除模式，避免切到其它页面再回来仍处于删除态
     DisposableEffect(Unit) { onDispose { viewModel.exitDeleteMode() } }
     // 跳转详情/设置等外部界面（宿主 Activity 进入后台）同样退出删除模式
@@ -2267,6 +2269,8 @@ private fun EmbeddedCollectContent(
     val list by viewModel.collectList.collectAsStateWithLifecycle()
     val deleteMode by viewModel.deleteMode.collectAsStateWithLifecycle()
     var confirmClear by remember { mutableStateOf(false) }
+    // 进入收藏页主动刷新：CollectViewModel 随首页常驻，仅靠事件可能漏刷新
+    LaunchedEffect(Unit) { viewModel.loadCollects() }
     // 离开收藏页时退出删除模式，与历史页保持一致
     DisposableEffect(Unit) { onDispose { viewModel.exitDeleteMode() } }
     // 跳转详情/设置等外部界面（宿主 Activity 进入后台）同样退出删除模式

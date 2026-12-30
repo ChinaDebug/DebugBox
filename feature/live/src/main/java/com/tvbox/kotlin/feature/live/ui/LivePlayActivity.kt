@@ -881,7 +881,7 @@ class LivePlayActivity : AppCompatActivity() {
     }
 
     private fun updateEpgDisplay(list: List<Epginfo>) {
-        // 当前频道是否支持回看，控制 EPG 列表"回看/预约"标记
+        // 当前频道是否支持回看，控制 EPG 列表回看标记
         val includeBack = viewModel.currentChannel.value?.include_back ?: false
         if (list.isEmpty()) {
             // index = -1 标记占位项，列表不显示直播/回看状态

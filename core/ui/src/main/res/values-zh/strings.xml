@@ -29,14 +29,11 @@
     // History Page //
     <string name="update_badge_text">有更新</string>
     <string name="update_check_btn">检测更新</string>
-    <string name="update_checking">正在检测更新(%1$d/%2$d)</string>
     <string name="update_checking_start">正在检测更新…</string>
     <string name="update_check_enable">开启更新检测</string>
     <string name="update_check_interval">后台自动检测间隔</string>
     <string name="update_check_startup">启动时检测</string>
     <string name="update_check_wifi_only">仅WiFi下检测</string>
-    <string name="update_found">发现%d个更新</string>
-    <string name="update_no_found">暂无更新</string>
 
     // Play Detail Page //
     <string name="det_play">播放</string>
@@ -66,8 +63,6 @@
     <string name="mn_config">订阅地址</string>
     <string name="mn_home_show">站点显示</string>
     <string name="mn_home_type">推荐</string>
-    <string name="mn_home_rec_style">首页多行</string>
-    <string name="mn_icon">按钮位置</string>
     <string name="mn_history_num">历史条数</string>
     <string name="mn_live_boot">启动时进直播</string>
     <string name="mn_wall_change">随机壁纸</string>
@@ -150,7 +145,6 @@
     <string name="lang_en">英语</string>
     <string name="search_view_text">文字列表</string>
     <string name="search_view_thumb">缩略图</string>
-    <string name="scale_16_9">16:9</string>
     <string name="scale_4_3">4:3</string>
     <string name="bgplay_off">关闭</string>
     <string name="bgplay_on">开启</string>
@@ -345,8 +339,6 @@
     <string name="vod_sub_off">字幕已关闭</string>
     <string name="vod_sub_on">字幕已开启</string>
     <string name="vod_sub_no_permission">没有存储权限</string>
-    <string name="vod_remaining_time">影片剩余</string>
-    <string name="vod_ends_at">影片结束</string>
 
     // Media3 轨道选择
     <string name="exo_track_selection_title_video">视频</string>
@@ -525,7 +517,6 @@
     <string name="toast_live_all_sources_failed">当前频道所有线路均无法播放，请手动换台</string>
     <string name="live_line_fmt">线路 %1$d/%2$d</string>
     <string name="live_now">直播</string>
-    <string name="live_reserve">预约</string>
     <string name="live_current_no_program">当前无节目</string>
 
     // 收藏/历史/推送/网盘代码界面 //
