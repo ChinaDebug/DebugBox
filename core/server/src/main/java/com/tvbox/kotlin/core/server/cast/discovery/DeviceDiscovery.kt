@@ -128,7 +128,8 @@ class DeviceDiscovery(private val context: Context) : CoroutineScope {
                     name = info.name,
                     hostAddress = ip,
                     port = info.port,
-                    deviceType = parseDeviceType(info.type)
+                    deviceType = parseDeviceType(info.type),
+                    remotePort = info.remotePort
                 )
                 synchronized(discoveredDevices) {
                     if (discoveredDevices.add(device)) {
@@ -152,16 +153,6 @@ class DeviceDiscovery(private val context: Context) : CoroutineScope {
             CastDevice.DEVICE_TYPE_CHROMECAST -> CastDevice.DeviceType.CHROMECAST
             else -> CastDevice.DeviceType.UNKNOWN
         }
-    }
-
-    /** 获取已发现的设备列表 */
-    fun getDiscoveredDevices(): List<CastDevice> =
-        synchronized(discoveredDevices) { discoveredDevices.toList() }
-
-    /** 释放资源 */
-    fun release() {
-        stopDiscovery()
-        job.cancel()
     }
 
     /** 设备发现监听器 */

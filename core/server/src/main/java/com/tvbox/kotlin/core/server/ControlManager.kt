@@ -17,6 +17,12 @@ import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** 本地推送服务实际监听端口，供投屏设备信息上报，未启动时为默认端口 */
+object LocalServerPort {
+    @Volatile
+    var port: Int = AppConstants.LOCAL_SERVER_PORT
+}
+
 /**
  * 本地服务控制管理器。
  *
@@ -76,6 +82,7 @@ class ControlManager @Inject constructor(
                 remote.start()
                 server = remote
                 currentPort = port
+                LocalServerPort.port = port
                 val dohEnabled = preferences.getInt(AppConstants.DOH_URL, 0) > 0
                 host.onServerStarted(port, dohEnabled)
                 return
@@ -100,6 +107,7 @@ class ControlManager @Inject constructor(
         serverRefCount = 0
         server?.takeIf { it.isStarting() }?.stop()
         server = null
+        LocalServerPort.port = AppConstants.LOCAL_SERVER_PORT
     }
 
     /** 构造 DataReceiver，将远端推送转发到事件总线与广播 */

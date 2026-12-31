@@ -76,7 +76,7 @@
     <string name="mn_wall_blur">Wallpaper Blur</string>
     <string name="mn_wall_local">Local File</string>
     <string name="mn_cast_setting">Cast Setting</string>
-    <string name="cast_enable">Allow Cast Receive</string>
+    <string name="cast_enable">Allow Cast / Push Receive</string>
     <string name="cast_device_name">Cast Device Name</string>
     <string name="toast_cast_name_saved">Device name saved</string>
     <string name="mn_play_type">Kernel</string>
@@ -392,7 +392,7 @@
     <string name="cast_refresh">Refresh</string>
     <string name="cast_success">Cast successful</string>
     <string name="cast_failed">Cast failed</string>
-    <string name="cast_connecting">Connecting...</string>
+    <string name="cast_preparing_danmu">Preparing danmu for cast…</string>
     <string name="cast_disconnect">Disconnect</string>
 
     // Push to Device //
@@ -586,6 +586,8 @@
     <string name="play_err_parse_failed">Parse failed</string>
     <string name="play_err_save_record">Failed to save watch history: %1$s</string>
     <string name="play_err_no_content_cast">No playable content to cast</string>
+    <string name="play_err_cast_invalid_url">Current playback address cannot be cast</string>
+    <string name="play_err_cast_local_proxy">Local proxy playback cannot be cast; the receiving device cannot access it</string>
     <string name="play_err_jianpian">Jianpian parse failed</string>
     <string name="play_err_video_addr">Invalid video source address</string>
     <string name="play_err_thunder">Magnet parse exception</string>
@@ -763,6 +765,7 @@
     <string name="push_sending_to">Sending to: %1$s</string>
     <string name="push_error_source_not_found">Target device has no such site</string>
     <string name="push_error_missing_params">Missing parameters</string>
+    <string name="push_error_cast_disabled">Target device has disabled cast/push receive</string>
     <string name="home_load_failed">Load failed</string>
     <string name="home_refresh_failed">Refresh failed</string>
     <string name="splash_tagline">Media hub · Immersive playback</string>

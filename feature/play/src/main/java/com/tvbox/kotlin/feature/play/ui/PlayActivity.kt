@@ -31,15 +31,23 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
+import com.tvbox.kotlin.core.common.AppConstants
 import com.tvbox.kotlin.core.common.EventHub
 import com.tvbox.kotlin.core.common.TypedEvent
+import com.tvbox.kotlin.core.common.bean.DrivePlayFile
+import com.tvbox.kotlin.core.common.bean.DrivePlaySession
 import com.tvbox.kotlin.core.common.bean.ParseBean
 import com.tvbox.kotlin.core.common.bean.VodInfo
+import com.tvbox.kotlin.core.common.util.PlayExtras
 import com.tvbox.kotlin.core.server.ControlManager
 import com.tvbox.kotlin.core.network.OkHttpHelper
+import com.tvbox.kotlin.core.ui.DriveBrowser
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.tvbox.kotlin.core.player.MyVideoView
 import com.tvbox.kotlin.core.player.PlayerConstants
 import com.tvbox.kotlin.core.player.danmaku.DanmakuView
@@ -54,6 +62,9 @@ import com.tvbox.kotlin.feature.play.ui.widget.LyricLoader
 import org.json.JSONArray
 import com.tvbox.kotlin.feature.play.ui.subtitle.SubtitleRepository
 import dagger.hilt.android.AndroidEntryPoint
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import javax.inject.Inject
 
 /**
@@ -79,6 +90,9 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
     @Inject
     lateinit var okHttpHelper: OkHttpHelper
 
+    @Inject
+    lateinit var driveBrowser: DriveBrowser
+
     companion object {
         // Intent extras 键名
         const val EXTRA_URL = "url"
@@ -86,8 +100,10 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
         const val EXTRA_POSITION = "position"
         const val EXTRA_VOD_ID = "vodId"
         const val EXTRA_SOURCE_KEY = "sourceKey"
-        const val EXTRA_VOD_INFO = "vodInfo"
-        const val EXTRA_PLAYER_CFG = "playerCfg"
+        const val EXTRA_VOD_INFO = PlayExtras.VOD_INFO
+        const val EXTRA_PLAYER_CFG = PlayExtras.PLAYER_CFG
+        const val EXTRA_PLAY_MODE = PlayExtras.PLAY_MODE
+        const val EXTRA_DRIVE_SESSION = PlayExtras.DRIVE_SESSION
         const val EXTRA_DANMU = "danmu"
         const val EXTRA_DANMU_FILE = "danmakuFilePath"
         const val EXTRA_PARSE_LIST = "parseList"
@@ -145,6 +161,28 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
 
     /** 投屏接收模式：由投屏请求直接携带播放地址进入，不记历史/进度，控制栏精简 */
     private var isCastMode = false
+
+    /** 网盘临时播放模式：保留选集/自动连播，切集与字幕按需解析直链，不写任何记录 */
+    private var isDriveMode = false
+    private var driveSession: DrivePlaySession? = null
+    private var driveEpisodeJob: Job? = null
+    private var driveSubtitleJob: Job? = null
+    private val driveSubtitleDir: File by lazy { File(cacheDir, "drive_subtitle") }
+
+    /** 网盘切集/重试接管：切集前先按文件标识解析当前有效直链 */
+    private val driveEpisodeDelegate = object : ControllerListenerDelegate.EpisodeDelegate {
+        override fun onPlayNext(): Boolean = switchDriveByStep(forward = true)
+
+        override fun onPlayPrevious(): Boolean = switchDriveByStep(forward = false)
+
+        override fun onAutoNext(): Boolean = switchDriveByStep(forward = true)
+
+        override fun onRetry(): Boolean {
+            if (!isDriveMode || driveSession == null) return false
+            replayCurrentDriveEpisode()
+            return true
+        }
+    }
 
     /** 纯音频模式是否生效：自动检测到纯音频源后进入（隐藏弹幕/字幕，显示波形+歌词面板） */
     private var audioModeActive = false
@@ -256,7 +294,11 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
             playWithPurify = this@PlayActivity::playWithPurify
         }
         menuController.onRestartPlay = {
-            session.startPlayUrl(session.currentPlayUrl, session.currentHeaders)
+            if (isDriveMode) {
+                replayCurrentDriveEpisode()
+            } else {
+                session.startPlayUrl(session.currentPlayUrl, session.currentHeaders)
+            }
         }
         controllerDelegate = ControllerListenerDelegate(
             host, danmuController, subtitleController, menuController, session
@@ -402,10 +444,20 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
             }
         }
 
-        // 投屏接收模式：无影片信息但携带播放地址（isCastMode 判定）
-        if (vodInfo == null && url.isNotEmpty()) {
-            isCastMode = true
+        // 播放模式判定：网盘模式显式传入剧集会话；投屏/直链推送仍按无影片信息判定
+        val playMode = intent.getStringExtra(EXTRA_PLAY_MODE)
+        isDriveMode = playMode == PlayExtras.MODE_DRIVE && vodInfo != null
+        driveSession = if (isDriveMode) DrivePlaySession.decode(intent.getStringExtra(EXTRA_DRIVE_SESSION)) else null
+        if (driveSession == null) isDriveMode = false
+        val castProvider: (suspend () -> String?)? = if (isDriveMode) {
+            { resolveCurrentDriveForCast() }
+        } else {
+            null
         }
+        viewModel.setCastUrlProvider(castProvider)
+        isCastMode = !isDriveMode && vodInfo == null && url.isNotEmpty()
+        // 投屏、直链推送、网盘均为临时播放：不写历史与进度，也不读写各集记忆
+        viewModel.setTempPlayback(isCastMode || isDriveMode)
 
         viewModel.loadPlayInfo(
             url,
@@ -442,7 +494,17 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
         menuController.applyScreenDisplay()
 
         // 启动播放
-        if (url.isNotEmpty()) {
+        if (isDriveMode) {
+            controllerDelegate.episodeDelegate = driveEpisodeDelegate
+            if (url.isNotEmpty()) {
+                // 网盘首集直链已由列表页解析，直接装配播放，跳过净化与爬虫解析
+                session.startPlayUrl(url, viewModel.getPlayerCfgHeaders())
+                scheduleDriveSubtitleAutoMatch()
+            } else {
+                showTip(getString(uiR.string.play_err_no_video_addr), false, true)
+            }
+            danmuController.checkDanmu()
+        } else if (url.isNotEmpty()) {
             if (isCastMode) {
                 // 投屏接收：直接播放发送端给出的直链，不做广告净化（净化属发送端本地处理，
                 // 对投屏直链再净化会因下载/本地服务链路导致播放失败）
@@ -560,6 +622,9 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
         unregisterNotificationControlReceiver()
         stopPlayService()
         lyricJob?.cancel()
+        driveEpisodeJob?.cancel()
+        driveSubtitleJob?.cancel()
+        if (isDriveMode) runCatching { driveSubtitleDir.deleteRecursively() }
         mController.clearListener()
         // 退出界面：强制取消弹幕加载（阻塞网络任务结束后凭代际丢弃结果，不操作已销毁的视图）
         danmuController.cancelLoad()
@@ -603,8 +668,8 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
                     if (isCastMode) mController.setCastMode(true)
                     // 首次进入播放状态时尝试记录（内部有 position>0 守卫，
                     // 刚开播时可能为 0 而不记录，后续由 saveCurrentProgress/退出时补记）。
-                    // 投屏接收模式不写历史
-                    if (!historySaved && !isCastMode) {
+                    // 临时播放模式不写历史
+                    if (!historySaved && !viewModel.isTempPlayback()) {
                         historySaved = true
                         viewModel.saveVodRecord(mVideoView.currentPosition)
                     }
@@ -656,9 +721,9 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
     // 进度保存
     // ------------------------------------------------------------------
 
-    /** 保存当前播放进度（投屏接收模式不保存进度与历史） */
+    /** 保存当前播放进度（投屏/直链推送/网盘临时播放不保存进度与历史） */
     private fun saveCurrentProgress() {
-        if (isCastMode) return
+        if (viewModel.isTempPlayback()) return
         // 切集解析中跳过保存，避免旧播放器位置错写入新集进度键
         if (session.progressSaveLocked) return
         val url = session.currentPlayUrl
@@ -1053,20 +1118,180 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
         PlayEpisodeDialog(this, info, currentFlag, currentIdx)
             .setThemeColor(getThemeColor())
             .onEpisodeSelected { flag, episodeIndex ->
-                // 先保存当前集进度（此刻集索引仍是旧集，进度键对应正确）
-                saveCurrentProgress()
-                val url = viewModel.selectEpisodeInFlag(flag, episodeIndex)
-                if (!url.isNullOrEmpty()) {
-                    // 换集恢复目标集真实进度（进度键随实际播放集，各集独立）
-                    session.loadAndPlay(url)
+                if (isDriveMode) {
+                    switchDriveEpisode(flag, episodeIndex)
                 } else {
-                    PolarisToast.makeText(this, getString(uiR.string.play_err_no_video_addr), Toast.LENGTH_SHORT).show()
+                    // 先保存当前集进度（此刻集索引仍是旧集，进度键对应正确）
+                    saveCurrentProgress()
+                    val url = viewModel.selectEpisodeInFlag(flag, episodeIndex)
+                    if (!url.isNullOrEmpty()) {
+                        // 换集恢复目标集真实进度（进度键随实际播放集，各集独立）
+                        session.loadAndPlay(url)
+                    } else {
+                        PolarisToast.makeText(this, getString(uiR.string.play_err_no_video_addr), Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
             .onReverse {
                 viewModel.reverseSeries()
             }
             .show()
+    }
+
+    // ------------------------------------------------------------------
+    // 网盘临时播放（切集按需解析、字幕自动匹配）
+    // ------------------------------------------------------------------
+
+    /** 按播放方向切换网盘剧集：边界返回 false 交给默认逻辑提示 */
+    private fun switchDriveByStep(forward: Boolean): Boolean {
+        if (!isDriveMode) return false
+        val info = viewModel.vodInfo.value ?: return false
+        val flag = info.playFlag ?: return false
+        val seriesList = info.seriesMap?.get(flag) ?: return false
+        val direction = if (forward) 1 else -1
+        val delta = if (info.reverseSort) -direction else direction
+        val target = info.playEpisodeIndex + delta
+        if (target !in seriesList.indices) return false
+        switchDriveEpisode(flag, target)
+        return true
+    }
+
+    /** 网盘切集：先解析目标集有效直链，成功后再更新索引，失败时保持当前集继续播放 */
+    private fun switchDriveEpisode(flag: String, episodeIndex: Int) {
+        val info = viewModel.vodInfo.value ?: return
+        val seriesList = info.seriesMap?.get(flag) ?: return
+        if (episodeIndex !in seriesList.indices) return
+        val fileName = seriesList[episodeIndex].url ?: return
+        val file = driveSession?.episodes?.firstOrNull { it.name == fileName } ?: return
+        launchDriveEpisode(file) { url ->
+            viewModel.selectEpisodeInFlag(flag, episodeIndex)
+            resetDriveSubtitleForSwitch()
+            session.startPlayUrl(url, viewModel.getPlayerCfgHeaders())
+            scheduleDriveSubtitleAutoMatch()
+        }
+    }
+
+    /** 网盘重试/重播/切换内核：重新解析当前集直链后装配播放 */
+    private fun replayCurrentDriveEpisode() {
+        val info = viewModel.vodInfo.value ?: return
+        val flag = info.playFlag ?: return
+        val fileName = info.getVodSeries(flag, info.playEpisodeIndex)?.url ?: return
+        val file = driveSession?.episodes?.firstOrNull { it.name == fileName } ?: return
+        launchDriveEpisode(file) { url ->
+            session.startPlayUrl(url, viewModel.getPlayerCfgHeaders())
+            scheduleDriveSubtitleAutoMatch()
+        }
+    }
+
+    /** 解析直链成功后回调播放；解析失败提示并保留当前状态，取消旧任务时不误报 */
+    private fun launchDriveEpisode(file: DrivePlayFile, onResolved: (String) -> Unit) {
+        val sessionData = driveSession ?: return
+        driveEpisodeJob?.cancel()
+        driveEpisodeJob = lifecycleScope.launch {
+            val url = resolveDriveFileUrl(sessionData, file)
+            if (isFinishing || isDestroyed) return@launch
+            if (url.isNullOrEmpty()) {
+                PolarisToast.makeText(
+                    this@PlayActivity,
+                    getString(uiR.string.toast_file_addr_failed),
+                    Toast.LENGTH_SHORT,
+                ).show()
+                return@launch
+            }
+            onResolved(url)
+        }
+    }
+
+    /** 解析网盘文件当前有效直链：WebDAV/本地取列表地址，Alist 按路径换取 */
+    private suspend fun resolveDriveFileUrl(sessionData: DrivePlaySession, file: DrivePlayFile): String? =
+        withContext(Dispatchers.IO) {
+            val root = sessionData.createDriveNode()
+            val node = sessionData.createFileNode(file, root)
+            try {
+                driveBrowser.resolveFileUrl(root, node)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                null
+            }
+        }
+
+    /** 网盘投屏前按当前集文件标识重新解析最新直链，避免 Alist 临时链接过期 */
+    private suspend fun resolveCurrentDriveForCast(): String? {
+        val sessionData = driveSession ?: return null
+        val info = viewModel.vodInfo.value ?: return null
+        val flag = info.playFlag ?: return null
+        val fileName = info.getVodSeries(flag, info.playEpisodeIndex)?.url ?: return null
+        val file = sessionData.episodes.firstOrNull { it.name == fileName } ?: return null
+        return resolveDriveFileUrl(sessionData, file)
+    }
+
+    /** 换集时清空上一集字幕并取消未完成的匹配任务 */
+    private fun resetDriveSubtitleForSwitch() {
+        driveSubtitleJob?.cancel()
+        viewModel.setSubtitle("")
+        subtitleController.clearSubtitleForSwitch()
+    }
+
+    /** 当前集开始播放后自动匹配同目录字幕，失败静默不影响视频 */
+    private fun scheduleDriveSubtitleAutoMatch() {
+        val sessionData = driveSession ?: return
+        if (sessionData.subtitles.isEmpty()) return
+        val info = viewModel.vodInfo.value ?: return
+        val flag = info.playFlag ?: return
+        val currentFileName = info.getVodSeries(flag, info.playEpisodeIndex)?.url ?: return
+        val subtitle = DriveSubtitleMatcher.match(currentFileName, sessionData.subtitles) ?: return
+        driveSubtitleJob?.cancel()
+        driveSubtitleJob = lifecycleScope.launch {
+            val path = loadDriveSubtitle(sessionData, subtitle) ?: return@launch
+            if (isFinishing || isDestroyed) return@launch
+            val liveInfo = viewModel.vodInfo.value ?: return@launch
+            val liveName = liveInfo.getVodSeries(liveInfo.playFlag ?: return@launch, liveInfo.playEpisodeIndex)?.url
+            if (liveName != currentFileName) return@launch
+            subtitleController.setSubtitle(path, silent = true)
+            viewModel.setSubtitle(path)
+        }
+    }
+
+    /** 准备字幕路径：Alist 先换取直链，远程文件带认证头下载到临时目录，本地文件直接加载 */
+    private suspend fun loadDriveSubtitle(sessionData: DrivePlaySession, subtitle: DrivePlayFile): String? {
+        val url = resolveDriveFileUrl(sessionData, subtitle) ?: return null
+        if (!url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true)) {
+            return url
+        }
+        return withContext(Dispatchers.IO) {
+            var connection: HttpURLConnection? = null
+            try {
+                val dir = driveSubtitleDir
+                if (!dir.exists()) dir.mkdirs()
+                dir.listFiles()?.forEach { it.delete() }
+                val ext = subtitle.name.substringAfterLast('.', "srt").lowercase()
+                val out = File(dir, "sub_${subtitle.name.hashCode()}.$ext")
+                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 15_000
+                    readTimeout = 15_000
+                    instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", AppConstants.UA_DEFAULT)
+                    viewModel.getPlayerCfgHeaders()?.forEach { (key, value) ->
+                        if (!key.equals("TVBox-Iso", ignoreCase = true)) {
+                            setRequestProperty(key, value)
+                        }
+                    }
+                }
+                connection = conn
+                if (conn.responseCode !in 200..299) return@withContext null
+                conn.inputStream.use { input ->
+                    out.outputStream().use { output -> input.copyTo(output) }
+                }
+                if (out.exists() && out.length() > 0) out.absolutePath else null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                null
+            } finally {
+                runCatching { connection?.disconnect() }
+            }
+        }
     }
 
     /** 读取当前主题色 */

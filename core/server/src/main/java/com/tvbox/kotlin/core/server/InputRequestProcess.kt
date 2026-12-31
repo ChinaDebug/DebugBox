@@ -1,5 +1,6 @@
 package com.tvbox.kotlin.core.server
 
+import com.tvbox.kotlin.core.common.AppConstants
 import com.tvbox.kotlin.core.common.util.AppPreferencesHolder
 import com.tvbox.kotlin.core.common.util.UrlUtils
 import fi.iki.elonen.NanoHTTPD
@@ -69,12 +70,24 @@ class InputRequestProcess(
         return RemoteServer.createPlainTextResponse(NanoHTTPD.Response.Status.NOT_FOUND, "Error 404, file not found.")
     }
 
+    /** 投屏/推送接收是否开启（投屏、详情页推送、Web 远程推送共用） */
+    private fun isCastReceiveEnabled(): Boolean =
+        AppPreferencesHolder.getBoolean(AppConstants.CAST_ENABLE, true)
+
     /** 处理推送地址 */
     private fun handlePush(params: Map<String, String>, dataReceiver: DataReceiver): NanoHTTPD.Response {
+        if (!isCastReceiveEnabled()) {
+            val errResult = JSONObject()
+            errResult.put("status", "error")
+            errResult.put("code", "cast_disabled")
+            errResult.put("message", AppPreferencesHolder.localizedString(R.string.server_push_result_disabled))
+            return RemoteServer.createJSONResponse(NanoHTTPD.Response.Status.OK, errResult.toString())
+        }
         val rawUrl = params["url"]
         if (rawUrl.isNullOrBlank()) {
             val errResult = JSONObject()
             errResult.put("status", "error")
+            errResult.put("code", "url_empty")
             errResult.put("message", AppPreferencesHolder.localizedString(R.string.server_push_url_empty))
             return RemoteServer.createJSONResponse(NanoHTTPD.Response.Status.BAD_REQUEST, errResult.toString())
         }
@@ -110,6 +123,10 @@ class InputRequestProcess(
 
     /** 处理镜像推送 */
     private fun handleMirror(params: Map<String, String>, dataReceiver: DataReceiver): NanoHTTPD.Response {
+        // 投屏/详情页推送共用同一个接收开关
+        if (!isCastReceiveEnabled()) {
+            return RemoteServer.createPlainTextResponse(NanoHTTPD.Response.Status.OK, "cast_disabled")
+        }
         val id = params["id"] ?: return RemoteServer.createPlainTextResponse(
             NanoHTTPD.Response.Status.BAD_REQUEST, "missing_params"
         )

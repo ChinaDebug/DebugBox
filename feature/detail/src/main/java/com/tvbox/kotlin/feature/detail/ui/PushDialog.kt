@@ -1,6 +1,8 @@
 package com.tvbox.kotlin.feature.detail.ui
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.widget.Toast
 import com.tvbox.kotlin.core.ui.toast.PolarisToast
 import androidx.compose.foundation.background
@@ -53,7 +55,6 @@ import java.util.concurrent.TimeUnit
 /**
  * 推送设备选择对话框（Compose 版）。
  * 搜索局域网 TVBox 设备，选择后 POST /action（do=mirror）镜像推送当前影片。
- * 尺寸同 dialog_push（vs_450 宽，列表 vs_200 高）。
  */
 class PushDialog(context: Context) : PolarisComposeDialog(context) {
 
@@ -198,7 +199,7 @@ class PushDialog(context: Context) : PolarisComposeDialog(context) {
         Thread {
             var result: String? = null
             try {
-                val url = "http://${device.hostAddress}:$REMOTE_SERVER_PORT/action"
+                val url = "http://${device.hostAddress}:${device.pushPort()}/action"
                 val form = FormBody.Builder()
                     .add("id", id)
                     .add("sourceKey", key)
@@ -215,9 +216,13 @@ class PushDialog(context: Context) : PolarisComposeDialog(context) {
                 "mirrored" -> context.getString(CoreUiR.string.push_success)
                 "source_not_found" -> context.getString(CoreUiR.string.push_error_source_not_found)
                 "missing_params" -> context.getString(CoreUiR.string.push_error_missing_params)
+                "cast_disabled" -> context.getString(CoreUiR.string.push_error_cast_disabled)
                 else -> context.getString(CoreUiR.string.push_failed)
             }
-            scope.launch { PolarisToast.makeText(context, text, Toast.LENGTH_SHORT).show() }
+            // 弹窗选择设备后会立即关闭并取消 scope，结果提示改由主线程 Handler 展示
+            Handler(Looper.getMainLooper()).post {
+                PolarisToast.makeText(context, text, Toast.LENGTH_SHORT).show()
+            }
         }.start()
     }
 
@@ -243,7 +248,7 @@ class PushDialog(context: Context) : PolarisComposeDialog(context) {
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = "${device.hostAddress}:$REMOTE_SERVER_PORT",
+                text = "${device.hostAddress}:${device.pushPort()}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -251,8 +256,11 @@ class PushDialog(context: Context) : PolarisComposeDialog(context) {
         }
     }
 
+    /** 接收端推送端口：优先使用设备上报的实际端口，旧版接收端回退默认端口 */
+    private fun CastDevice.pushPort(): Int = remotePort.takeIf { it > 0 } ?: REMOTE_SERVER_PORT
+
     companion object {
-        /** 接收端 RemoteServer 推送端口（非投屏 9979） */
+        /** 接收端 RemoteServer 默认推送端口（非投屏 9979） */
         private const val REMOTE_SERVER_PORT = 9978
     }
 }

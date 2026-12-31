@@ -4990,7 +4990,7 @@ body[data-weui-theme="dark"] .weui-picker__mask {
   padding-bottom: 8px;
 }
 .weui-form__title {
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 700;
   letter-spacing: -0.3px;
 }
@@ -5026,11 +5026,18 @@ body[data-weui-theme="dark"] .weui-picker__mask {
   border: 1px solid rgba(0, 0, 0, 0.1);
   border: 1px solid var(--weui-FG-3);
   border-radius: 8px;
-  padding: 8px 12px;
-  font-size: 14px;
-  min-height: 38px;
+  padding: 10px 12px;
+  font-size: 15px;
+  min-height: 44px;
+  line-height: 1.5;
   box-sizing: border-box;
   transition: border-color 0.2s, box-shadow 0.2s;
+}
+.weui-cells__group_form .weui-cell_vcode.weui-cell_wrap .weui-input,
+.weui-cells__group_form .weui-cell_vcode.weui-cell_wrap textarea {
+  font-size: 15px;
+  min-height: 44px;
+  line-height: 1.5;
 }
 .weui-cells__group_form .weui-input:focus,
 .weui-cells__group_form .weui-textarea:focus,
@@ -5041,13 +5048,13 @@ body[data-weui-theme="dark"] .weui-picker__mask {
   outline: none;
 }
 .weui-cells__group_form .weui-vcode-btn {
-  border-radius: 6px;
-  font-size: 13px;
+  border-radius: 8px;
+  font-size: 14px;
   font-weight: 500;
-  padding: 0 12px;
-  line-height: 30px;
-  height: 30px;
-  min-height: 30px;
+  padding: 0 16px;
+  line-height: 40px;
+  height: 40px;
+  min-height: 40px;
   border: 0;
   box-shadow: none;
   margin-left: 10px;
@@ -5156,9 +5163,79 @@ body[data-weui-theme="dark"] .weui-picker__mask {
 }
 
 /* 移动端推送页优化 */
+/* 移动端基础尺寸：保证触控目标与文字可读性 */
+.weui-btn_mini {
+  padding: 8px 16px;
+  font-size: 14px;
+}
+.weui-tabbar__item {
+  padding: 10px 0;
+}
+.weui-tabbar__icon {
+  width: 24px !important;
+  height: 24px !important;
+  margin: 3px 0 !important;
+}
+.weui-tabbar__label {
+  font-size: 12px;
+}
+
+/* 推送按钮行：两按钮等宽，避免 PC/移动端错位 */
+.push-actions .weui-cell__bd {
+  width: 100%;
+}
+.push-actions__row {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+}
+.push-actions__row .weui-btn {
+  flex: 1;
+  height: 44px;
+  min-height: 44px;
+  line-height: 44px;
+  padding: 0 16px;
+  font-size: 15px;
+  border-radius: 8px;
+  margin-left: 0;
+  min-width: 0;
+}
+.push-actions__row {
+  flex-wrap: nowrap;
+}
+
+/* 输入框与行内按钮始终同一行，避免宽屏下 30vw 最小宽度导致换行 */
+.weui-cells__group_form .weui-cell_vcode.weui-cell_wrap .weui-cell__bd.weui-flex {
+  flex-wrap: nowrap;
+  min-width: 0;
+  width: 100%;
+}
+.weui-cells__group_form .weui-cell__control_flex {
+  min-width: 0;
+}
+.weui-cells__group_form .weui-vcode-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+/* 语言切换控件 */
+.lang-switch {
+  position: fixed;
+  top: 8px;
+  right: 10px;
+  z-index: 9999;
+  font-size: 13px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--weui-FG-3);
+  background: var(--weui-BG-2);
+  color: var(--weui-FG-0);
+  opacity: 0.9;
+}
+
 @media screen and (max-width: 480px) {
   .weui-form__title {
-    font-size: 22px;
+    font-size: 24px;
   }
   .weui-cell_vcode .weui-btn {
     padding-left: 12px;
@@ -5167,11 +5244,112 @@ body[data-weui-theme="dark"] .weui-picker__mask {
   }
   .push-tips {
     margin: 12px 16px 0;
-    padding: 12px 14px;
-    font-size: 11px;
+    padding: 14px;
+    font-size: 13px;
   }
   .push-tips__label {
     display: block;
     margin-bottom: 2px;
+  }
+}
+
+/* PC / 平板宽屏适配：居中内容区、放大控件，滚动条保持浏览器右侧 */
+@media screen and (min-width: 769px) {
+  .page__bd {
+    height: auto !important;
+    min-height: 100%;
+  }
+  .weui-tab {
+    width: 100%;
+    max-width: 860px;
+    height: auto;
+    min-height: 100vh;
+    margin: 0 auto;
+    border-left: 1px solid var(--weui-FG-3);
+    border-right: 1px solid var(--weui-FG-3);
+  }
+  .weui-tab__panel {
+    overflow: visible;
+    flex: 1 0 auto;
+  }
+  .weui-tab__panel .weui-form {
+    min-height: 0;
+  }
+  .weui-tabbar {
+    position: sticky;
+    bottom: 0;
+  }
+  .lang-switch {
+    right: max(12px, calc((100vw - 860px) / 2 + 12px));
+  }
+  .weui-form {
+    padding-top: 40px;
+  }
+  .weui-form__text-area {
+    padding-top: 24px;
+    padding-bottom: 12px;
+  }
+  .weui-form__title {
+    font-size: 28px;
+  }
+  .weui-form__control-area {
+    margin-top: 16px;
+    margin-bottom: 32px;
+  }
+  .weui-cells__group_form .weui-cells {
+    margin-left: 24px;
+    margin-right: 24px;
+    padding: 12px 20px;
+  }
+  .weui-cells__group_form .weui-cell {
+    padding: 10px 0;
+  }
+  .weui-cells__group_form .weui-cell_vcode.weui-cell_wrap .weui-input,
+  .weui-cells__group_form .weui-cell_vcode.weui-cell_wrap textarea,
+  .weui-cells__group_form .weui-input,
+  .weui-cells__group_form .weui-textarea,
+  .weui-cells__group_form textarea {
+    font-size: 16px;
+    min-height: 44px;
+    padding: 10px 14px;
+    line-height: 1.5;
+  }
+  .weui-cells__group_form .weui-vcode-btn {
+    height: 42px;
+    min-height: 42px;
+    line-height: 42px;
+    padding: 0 18px;
+    font-size: 15px;
+    border-radius: 8px;
+  }
+  .push-actions__row .weui-btn {
+    height: 46px;
+    min-height: 46px;
+    line-height: 46px;
+    font-size: 16px;
+    padding: 0 22px;
+  }
+  .push-tips {
+    margin: 18px 24px 0;
+    padding: 16px 18px;
+    font-size: 14px;
+  }
+  .push-tips__title {
+    font-size: 15px;
+  }
+  .weui-btn_mini {
+    padding: 8px 18px;
+    font-size: 14px;
+  }
+  .weui-tabbar__item {
+    padding: 12px 0;
+  }
+  .weui-tabbar__icon {
+    width: 26px !important;
+    height: 26px !important;
+    margin: 4px 0 !important;
+  }
+  .weui-tabbar__label {
+    font-size: 13px;
   }
 }

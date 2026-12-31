@@ -44,8 +44,7 @@ import kotlinx.coroutines.flow.StateFlow
 
 /**
  * 播放页投屏对话框（Compose 版）。
- * 展示扫描状态与设备列表，选择设备后回调 [onDeviceSelected]；
- * 尺寸同 dialog_play_cast（vs_450 宽，列表 vs_200 高）。
+ * 展示扫描状态与设备列表，选择设备后回调 [onDeviceSelected]。
  */
 class PlayCastDialog(
     context: Context,

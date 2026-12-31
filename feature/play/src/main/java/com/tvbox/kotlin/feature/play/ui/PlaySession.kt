@@ -182,6 +182,7 @@ class PlaySession(
             originalHeaders = headers
         }
         host.viewModel.setPlayUrl(if (isLocalProxy) originalPlayUrl else url)
+        host.viewModel.setPlayHeaders(if (isLocalProxy) originalHeaders ?: headers else headers)
 
         // 第三方播放器：调用外部应用播放，不装配播放内核、不启动卡加载超时检测
         val playerType = host.viewModel.playerType.value

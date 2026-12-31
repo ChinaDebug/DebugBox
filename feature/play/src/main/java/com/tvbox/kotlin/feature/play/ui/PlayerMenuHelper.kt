@@ -320,7 +320,10 @@ object PlayerMenuHelper {
                 .setRendererDisabled(bean.renderId, false)
                 .setOverrideForType(override)
             trackSelector.setParameters(builder.build())
-            playKey?.let { AudioTrackMemory.saveExo(videoView.context, it, bean.renderId, bean.trackGroupId, bean.trackId) }
+            // 临时播放模式进度键为空：只切换音轨，不写音轨记忆
+            playKey?.takeIf { it.isNotEmpty() }?.let {
+                AudioTrackMemory.saveExo(videoView.context, it, bean.renderId, bean.trackGroupId, bean.trackId)
+            }
         } catch (e: Throwable) {
             PolarisToast.makeText(
                 videoView.context,

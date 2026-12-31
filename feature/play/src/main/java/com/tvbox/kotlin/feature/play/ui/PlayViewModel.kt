@@ -11,7 +11,9 @@ import com.tvbox.kotlin.core.common.bean.ParseBean
 import com.tvbox.kotlin.core.common.bean.VodInfo
 import com.tvbox.kotlin.core.common.event.RefreshEvent
 import com.tvbox.kotlin.core.common.util.AppPreferences
+import com.tvbox.kotlin.core.common.util.CastUrlValidator
 import com.tvbox.kotlin.core.common.util.DefaultConfig
+import com.tvbox.kotlin.core.common.util.LocalIPAddress
 import com.tvbox.kotlin.core.common.util.MD5
 import com.tvbox.kotlin.core.data.VideoUpdateChecker
 import com.tvbox.kotlin.core.data.repo.RoomDataManger
@@ -103,6 +105,14 @@ class PlayViewModel @Inject constructor(
     private val _currentUrl = MutableStateFlow("")
     val currentUrl: StateFlow<String> = _currentUrl.asStateFlow()
 
+    /** 当前播放实际使用的请求头，投屏时合并透传（如站点 Referer/Cookie/UA） */
+    @Volatile
+    private var currentPlayHeaders: Map<String, String>? = null
+
+    /** 网盘模式投屏地址刷新器：由播放页提供，投屏前重新解析当前集直链，避免 Alist 临时链过期 */
+    @Volatile
+    private var castUrlProvider: (suspend () -> String?)? = null
+
     /** 爬虫 playerContent 返回的 LRC 歌词内容（源未提供时为空），播放层据此显示滚动歌词 */
     private val _currentLrc = MutableStateFlow("")
     val currentLrc: StateFlow<String> = _currentLrc.asStateFlow()
@@ -174,6 +184,8 @@ class PlayViewModel @Inject constructor(
     private val dlnaRenderers = HashMap<String, DlnaRenderer>()
     private var dlnaCollectJob: Job? = null
 
+    /** 临时播放模式（投屏接收/直链推送/网盘播放）：不写历史、不读写进度与各集记忆 */
+    private var tempPlayback = false
     /** 播放进度记忆 key，由 playerContent 返回，用于进度缓存隔离 */
     private var progressKey: String? = null
     /** 起始播放位置，用于首次播放恢复 */
@@ -271,11 +283,21 @@ class PlayViewModel @Inject constructor(
         if (url.isNotEmpty()) {
             // 直接给定播放地址：不写 _currentUrl，播放由 UI 层显式调用
             // startPlayUrl 驱动，避免 currentUrl 收集器与显式播放重复
+            // 网盘等带剧集的直链播放仍需填充当前集信息，供标题与选集面板展示
+            if (vodInfo != null) refreshCurrentEpisode(vodInfo)
         } else if (vodInfo != null) {
             // 未给定地址时按当前剧集加载
             refreshCurrentEpisode(vodInfo)
         }
     }
+
+    /** 设置临时播放模式：启用后所有历史、进度、片头片尾与字幕/音轨记忆均不落盘 */
+    fun setTempPlayback(enabled: Boolean) {
+        tempPlayback = enabled
+    }
+
+    /** 当前是否为临时播放模式 */
+    fun isTempPlayback(): Boolean = tempPlayback
 
     /**
      * 解析默认内核：用户手动指定优先，否则按点播首选内核映射
@@ -345,7 +367,7 @@ class PlayViewModel @Inject constructor(
                 setProgressKey(protocol.url)
                 return ResolvedPlay(
                     protocol.url,
-                    mergeHeaders(protocol.headers, playerCfgHeaders()),
+                    mergeHeaders(protocol.headers, getPlayerCfgHeaders()),
                     needParse = false
                 )
             }
@@ -739,23 +761,6 @@ class PlayViewModel @Inject constructor(
         }
     }
 
-    /** 从播放器配置 JSON 提取请求头（playerCfg.headers 数组），用于 tvbox-drive 直链的 headers 装配 */
-    private fun playerCfgHeaders(): Map<String, String>? {
-        val cfg = playerCfg ?: return null
-        return try {
-            val arr = cfg.optJSONArray("headers") ?: return null
-            val map = HashMap<String, String>()
-            for (i in 0 until arr.length()) {
-                val h = arr.optJSONObject(i) ?: continue
-                val name = h.optString("name")
-                if (name.isNotEmpty()) map[name] = h.optString("value")
-            }
-            if (map.isEmpty()) null else map
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
     /** 合并两组请求头，后者优先 */
     private fun mergeHeaders(
         a: Map<String, String>?,
@@ -810,6 +815,16 @@ class PlayViewModel @Inject constructor(
     fun setPlayUrl(url: String) {
         _currentUrl.value = url
         _currentPosition.value = 0L
+    }
+
+    /** 记录当前播放实际使用的请求头，供投屏透传 */
+    fun setPlayHeaders(headers: Map<String, String>?) {
+        currentPlayHeaders = headers
+    }
+
+    /** 设置投屏前刷新直链的提供者（网盘模式专用） */
+    fun setCastUrlProvider(provider: (suspend () -> String?)?) {
+        castUrlProvider = provider
     }
 
     /** 设置爬虫返回的 LRC 歌词内容（解析播放内容时写入），播放层观察后显示 */
@@ -938,10 +953,7 @@ class PlayViewModel @Inject constructor(
         return pos
     }
 
-    /**
-     * 从播放器配置中提取请求头（headers 数组：{"name":..., "value":...}），
-     * 供直链播放（如网盘 WebDAV 认证）应用。
-     */
+    /** 从播放器配置提取 headers 数组（name/value），供直链播放与投屏透传 */
     fun getPlayerCfgHeaders(): Map<String, String>? {
         val cfg = playerCfg ?: return null
         return try {
@@ -976,8 +988,9 @@ class PlayViewModel @Inject constructor(
     fun backgroundPlayType(): Int =
         appPreferences.get(AppConstants.BACKGROUND_PLAY_TYPE, 0)
 
-    /** 获取进度缓存 key，无则使用 URL 的 MD5 */
+    /** 获取进度缓存 key，无则使用 URL 的 MD5；临时播放返回空避免字幕/音轨记忆键落盘 */
     fun getProgressKey(): String {
+        if (tempPlayback) return ""
         val key = progressKey
         if (!key.isNullOrEmpty()) return key
         val url = _currentUrl.value
@@ -1007,6 +1020,7 @@ class PlayViewModel @Inject constructor(
      * 供控制视图持久化/恢复跳过时间，退出视频后重新进入仍保留设置。
      */
     fun skipTimeKey(): String {
+        if (tempPlayback) return ""
         val info = _vodInfo.value ?: return ""
         val key = sourceKey ?: return ""
         val vodId = info.id ?: return ""
@@ -1182,6 +1196,7 @@ class PlayViewModel @Inject constructor(
      * @param position 当前位置（毫秒）
      */
     fun saveProgress(url: String, position: Long) {
+        if (tempPlayback) return
         if (url.isEmpty() || position <= 0) return
         lastPlayUrl = url
         // 总时长为 0（未进入播放）时不保存
@@ -1205,6 +1220,7 @@ class PlayViewModel @Inject constructor(
      * 不再读取 playerCfg 的 st，避免重置片头归 0 后仍被旧 st 拉回跳过位置。
      */
     fun getSavedProgress(url: String): Long {
+        if (tempPlayback) return 0L
         if (url.isEmpty()) return 0L
         return appPreferences.getLong(resolveProgressKey(url), 0L)
     }
@@ -1213,6 +1229,7 @@ class PlayViewModel @Inject constructor(
      * 删除指定地址的进度缓存（播放完成时清除当前集进度，避免下次恢复临近结尾）。
      */
     fun clearProgress(url: String) {
+        if (tempPlayback) return
         if (url.isEmpty()) return
         val cacheKey = resolveProgressKey(url)
         launchIO {
@@ -1273,6 +1290,7 @@ class PlayViewModel @Inject constructor(
      * @param position 当前播放进度（毫秒），由调用方传入播放器实际位置
      */
     fun saveVodRecord(position: Long = _currentPosition.value) {
+        if (tempPlayback) return
         if (position <= 0) return
         val info = _vodInfo.value ?: return
         val key = sourceKey ?: return
@@ -1375,25 +1393,62 @@ class PlayViewModel @Inject constructor(
         _castScanning.value = false
     }
 
-    /** 投屏当前视频到目标设备，结果通过 [onResult] 回调（成功后暂停本地播放）。
-     *  携带弹幕数据（优先已下载的 XML 内容，否则原始 URL/base64，接收端均可解析） */
+    /** 投屏当前视频：弹幕只发送实际内容（缓存优先，否则拉取一次），拉取失败不携带弹幕 */
     fun castCurrentToDevice(device: CastDevice, onResult: ((Boolean) -> Unit)? = null) {
-        val url = _currentUrl.value
-        if (url.isEmpty()) {
+        val fallbackUrl = _currentUrl.value
+        if (fallbackUrl.isEmpty() && castUrlProvider == null) {
             error(context.getString(uiR.string.play_err_no_content_cast))
             onResult?.invoke(false)
             return
         }
         val episodeName = _currentEpisode.value?.name ?: ""
         val title = _title.value.ifEmpty { episodeName }
-        if (device.deviceType == CastDevice.DeviceType.DLNA) {
-            val renderer = dlnaRenderers[device.hostAddress]
-            if (renderer == null) {
-                error(context.getString(uiR.string.cast_failed))
+        val position = _currentPosition.value
+        viewModelScope.launch {
+            // 网盘模式按稳定文件标识重新解析当前直链，避免 Alist 签名链接过期
+            val url = castUrlProvider?.invoke()?.takeIf { it.isNotEmpty() } ?: fallbackUrl
+            if (url.isEmpty()) {
+                error(context.getString(uiR.string.play_err_no_content_cast))
                 onResult?.invoke(false)
-                return
+                return@launch
             }
-            dlnaManager.cast(renderer, url, title, _currentPosition.value) { success, _ ->
+            castUrlRejectReason(url)?.let { reason ->
+                error(context.getString(reason))
+                onResult?.invoke(false)
+                return@launch
+            }
+            val headers = mergeHeaders(currentPlayHeaders, getPlayerCfgHeaders())?.takeIf { it.isNotEmpty() }
+            if (device.deviceType == CastDevice.DeviceType.DLNA) {
+                val renderer = dlnaRenderers[device.hostAddress]
+                if (renderer == null) {
+                    error(context.getString(uiR.string.cast_failed))
+                    onResult?.invoke(false)
+                    return@launch
+                }
+                dlnaManager.cast(renderer, url, title, position) { success, _ ->
+                    if (success) {
+                        toast(context.getString(uiR.string.cast_success))
+                    } else {
+                        error(context.getString(uiR.string.cast_failed))
+                    }
+                    onResult?.invoke(success)
+                }
+                return@launch
+            }
+            val danmuSource = getDanmu()
+            val cachedDanmu = getCachedDanmuContent()?.takeIf { it.isNotEmpty() }
+            if (cachedDanmu == null && danmuSource.isNotBlank()) {
+                toast(context.getString(uiR.string.cast_preparing_danmu))
+            }
+            val danmuData = cachedDanmu ?: fetchDanmuContentForCast(danmuSource, episodeName)
+            val data = CastData(
+                url = url,
+                title = title,
+                position = position,
+                headers = headers,
+                danmakuData = danmuData
+            )
+            CastManager.getInstance(application).castToDevice(device, data) { success ->
                 if (success) {
                     toast(context.getString(uiR.string.cast_success))
                 } else {
@@ -1401,28 +1456,35 @@ class PlayViewModel @Inject constructor(
                 }
                 onResult?.invoke(success)
             }
-            return
         }
-        val danmuData = getCachedDanmuContent() ?: getDanmu()
-        val data = CastData(
-            url = url,
-            title = title,
-            position = _currentPosition.value,
-            duration = _duration.value,
-            isPlaying = _playState.value == PlayState.PLAYING,
-            episodeName = episodeName,
-            playerType = _playerType.value,
-            danmakuData = danmuData.takeIf { it.isNotEmpty() },
-            hasDanmaku = danmuData.isNotEmpty()
-        )
-        CastManager.getInstance(application).castToDevice(device, data) { success ->
-            if (success) {
-                toast(context.getString(uiR.string.cast_success))
-            } else {
-                error(context.getString(uiR.string.cast_failed))
-            }
-            onResult?.invoke(success)
+    }
+
+    /** 校验投屏地址，返回不可投屏提示资源 id；拒绝非 http(s)、回环及本机本地代理地址 */
+    private fun castUrlRejectReason(url: String): Int? {
+        val uri = CastUrlValidator.parseRemoteHttpUri(url) ?: return uiR.string.play_err_cast_invalid_url
+        val host = uri.host?.lowercase().orEmpty()
+        if (CastUrlValidator.isLoopbackHost(host)) return uiR.string.play_err_cast_local_proxy
+        val path = uri.path?.lowercase().orEmpty()
+        val localPath = path == "/proxy" || path == "/m3u8" || path.startsWith("/file/")
+        val localIp = runCatching { LocalIPAddress.getLocalIPAddress(application) }.getOrNull()?.lowercase()
+        val localPort = runCatching { controlManager.currentPort() }.getOrDefault(-1)
+        if (host == localIp && (localPath || (localPort > 0 && uri.port == localPort))) {
+            return uiR.string.play_err_cast_local_proxy
         }
+        return null
+    }
+
+    /** 投屏前从弹幕源拉取一次实际内容；失败返回 null，不回退发送源地址 */
+    private suspend fun fetchDanmuContentForCast(source: String, episodeHint: String): String? {
+        if (source.isBlank()) return null
+        val content = DanmuLoader.fetchContentForCast(
+            danmu = source,
+            remoteFetcher = { url -> fetchDanmu(url) },
+            episodeHint = episodeHint
+        )?.takeIf { it.isNotEmpty() } ?: return null
+        // 拉取期间若已切换弹幕源则不回写缓存，避免污染新集
+        if (source == getDanmu()) cacheDanmuContent(content)
+        return content
     }
 
     // ------------------------------------------------------------------

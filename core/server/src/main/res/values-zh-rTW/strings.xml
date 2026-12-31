@@ -18,4 +18,5 @@
     <string name="server_push_result_direct">已推送，直連網址將直接播放</string>
     <string name="server_push_result_agent">已推送给 push_agent 來源解析</string>
     <string name="server_push_result_unsupported">偵測到目前站點未設定含 push_agent 的來源，無法推送此網址</string>
+    <string name="server_push_result_disabled">接收端已關閉投屏/推送接收</string>
 </resources>

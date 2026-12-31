@@ -44,7 +44,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tvbox.kotlin.core.common.bean.DriveFolderFile
+import com.tvbox.kotlin.core.common.util.PlayExtras
 import com.tvbox.kotlin.core.common.util.StorageDriveType
+import com.tvbox.kotlin.feature.drive.ui.DrivePlaylistBuilder
 import com.tvbox.kotlin.core.design.component.PolarisEmpty
 import com.tvbox.kotlin.core.design.icon.PolarisIcons
 import com.tvbox.kotlin.core.design.focus.polarisFocus
@@ -194,12 +196,15 @@ fun DriveScreenEmbedded(
             } else if (item.isDrive() || !item.isFile) {
                 viewModel.browseFolder(item)
             } else if (StorageDriveType.isPlayableType(item.fileType)) {
+                // 点击时快照当前目录列表，异步解析直链期间目录可能被切换
+                val dirFiles = viewModel.items.value
+                val folderName = viewModel.currentFolder.value?.name
                 // Alist 需按文件路径换取直链，统一走异步解析；音频由播放器自动进入纯音频模式
                 viewModel.resolvePlayUrl(item) { url ->
                     if (url.isNullOrEmpty()) {
                         PolarisToast.makeText(context, uiR.string.toast_file_addr_failed, Toast.LENGTH_SHORT).show()
                     } else {
-                        navigator.goPlay(context, url, item.name, extras = drivePlayExtras(item))
+                        navigator.goPlay(context, url, item.name, extras = drivePlayExtras(item, dirFiles, folderName))
                     }
                 }
             } else {
@@ -209,13 +214,16 @@ fun DriveScreenEmbedded(
     )
 }
 
-/** WebDAV 需要 Basic 认证头，ISO 需要显式类型标记 */
-private fun drivePlayExtras(file: DriveFolderFile): android.content.Intent? {
+/** 组装网盘播放扩展：剧集/字幕会话、WebDAV 认证头与 ISO 标记，会话只存文件标识 */
+private fun drivePlayExtras(
+    file: DriveFolderFile,
+    dirFiles: List<DriveFolderFile>,
+    folderName: String?,
+): android.content.Intent? {
+    val root = findDriveRoot(file)
     val headers = org.json.JSONArray()
-    var node: DriveFolderFile? = file
-    while (node != null && !node.isDrive()) node = node.parentFolder
-    if (node?.getDriveType() == StorageDriveType.TYPE.WEBDAV) {
-        node.getWebDAVBase64Credential()?.let { credential ->
+    if (root?.getDriveType() == StorageDriveType.TYPE.WEBDAV) {
+        root.getWebDAVBase64Credential()?.let { credential ->
             headers.put(org.json.JSONObject().apply {
                 put("name", "authorization")
                 put("value", "Basic $credential")
@@ -228,11 +236,27 @@ private fun drivePlayExtras(file: DriveFolderFile): android.content.Intent? {
             put("value", "1")
         })
     }
-    if (headers.length() == 0) return null
-    return android.content.Intent().putExtra(
-        "playerCfg",
-        org.json.JSONObject().put("headers", headers).toString(),
-    )
+    val extras = android.content.Intent()
+    if (root != null) {
+        DrivePlaylistBuilder.buildPlayData(file, folderName, dirFiles, root)?.let { data ->
+            extras.putExtra(PlayExtras.VOD_INFO, data.vodInfo)
+            extras.putExtra(PlayExtras.PLAY_MODE, PlayExtras.MODE_DRIVE)
+            extras.putExtra(PlayExtras.DRIVE_SESSION, data.session.encode())
+        }
+    }
+    if (headers.length() > 0) {
+        extras.putExtra(
+            PlayExtras.PLAYER_CFG,
+            org.json.JSONObject().put("headers", headers).toString(),
+        )
+    }
+    return extras.extras?.takeIf { !it.isEmpty }?.let { extras }
+}
+
+private fun findDriveRoot(file: DriveFolderFile): DriveFolderFile? {
+    var node: DriveFolderFile? = file
+    while (node != null && !node.isDrive()) node = node.parentFolder
+    return node
 }
 
 @Composable

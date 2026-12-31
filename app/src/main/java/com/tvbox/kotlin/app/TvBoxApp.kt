@@ -12,6 +12,7 @@ import com.tvbox.kotlin.core.common.AppConstants
 import com.tvbox.kotlin.core.common.LOG
 import com.tvbox.kotlin.core.common.util.AppPreferences
 import com.tvbox.kotlin.core.common.util.AppPreferencesHolder
+import com.tvbox.kotlin.core.common.util.CastUrlValidator
 import com.tvbox.kotlin.core.design.window.PolarisDevice
 import com.tvbox.kotlin.core.network.OkHttpHelper
 import com.tvbox.kotlin.core.player.MediaSources
@@ -21,6 +22,8 @@ import com.tvbox.kotlin.core.ui.R as uiR
 import com.tvbox.kotlin.core.ui.UiResources
 import com.tvbox.kotlin.feature.play.ui.PlayActivity
 import dagger.hilt.android.HiltAndroidApp
+import org.json.JSONArray
+import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Provider
 
@@ -138,11 +141,6 @@ class TvBoxApp : Application(), coil3.SingletonImageLoader.Factory {
         /** 隔离进程 WebView 数据目录后缀，须与主进程默认目录区分 */
         private const val SPIDER_WEBVIEW_DIR = "spider"
 
-        const val CAST_ACTION_PAUSE = "com.tvbox.kotlin.cast.PAUSE"
-        const val CAST_ACTION_RESUME = "com.tvbox.kotlin.cast.RESUME"
-        const val CAST_ACTION_STOP = "com.tvbox.kotlin.cast.STOP"
-        const val CAST_ACTION_SEEK = "com.tvbox.kotlin.cast.SEEK"
-
         @Volatile
         lateinit var instance: TvBoxApp
             private set
@@ -171,22 +169,22 @@ class TvBoxApp : Application(), coil3.SingletonImageLoader.Factory {
 
     /**
      * 初始化投屏服务（接收端）。
-     * 后台线程延迟 2 秒启动，确保网络已就绪；
-     * 不启动该服务时本机无法被其他设备搜索到。
-     * 仅当"允许接收投屏"开启时启动，关闭时本机不再被其他设备发现。
+     * 监听器始终注册，使运行中打开“允许接收投屏/推送”后也能立即响应；
+     * 服务仅在开关开启时后台延迟 2 秒启动，关闭时本机不被发现。
      */
     private fun initCastServer() {
-        if (!preferences.get(AppConstants.CAST_ENABLE, true)) return
         val handler = Handler(Looper.getMainLooper())
         Thread {
             try {
-                Thread.sleep(2000)
                 val bridge = CastBridge.getInstance(this)
-                bridge.startCastServer()
                 bridge.setCastListener(object : CastBridge.CastListener {
                     override fun onReceivePlay(data: CastData?) {
                         val url = data?.url
-                        if (url.isNullOrEmpty()) return
+                        val uri = url?.let { CastUrlValidator.parseRemoteHttpUri(it) }
+                        if (url.isNullOrEmpty() || uri == null || CastUrlValidator.isLoopbackHost(uri.host.orEmpty())) {
+                            LOG.w(TAG, "忽略非法投屏地址")
+                            return
+                        }
                         val title = data.title ?: applicationContext.getString(uiR.string.cast_video)
                         val position = data.position
                         handler.post {
@@ -197,6 +195,25 @@ class TvBoxApp : Application(), coil3.SingletonImageLoader.Factory {
                                     putExtra(PlayActivity.EXTRA_URL, url)
                                     putExtra(PlayActivity.EXTRA_TITLE, title)
                                     putExtra(PlayActivity.EXTRA_POSITION, position)
+                                    // 透传发送端请求头（网盘 WebDAV 认证、ISO 标记等），接收端按直链播放
+                                    val headers = data.headers
+                                    if (!headers.isNullOrEmpty()) {
+                                        val arr = JSONArray()
+                                        headers.forEach { (name, value) ->
+                                            if (name.isNotBlank()) {
+                                                arr.put(JSONObject().apply {
+                                                    put("name", name)
+                                                    put("value", value)
+                                                })
+                                            }
+                                        }
+                                        if (arr.length() > 0) {
+                                            putExtra(
+                                                PlayActivity.EXTRA_PLAYER_CFG,
+                                                JSONObject().put("headers", arr).toString()
+                                            )
+                                        }
+                                    }
                                     // 弹幕数据写临时文件传递（Intent 直传 1MB+ 字符串会超 Binder 事务限制导致崩溃）
                                     val danmuData = data.danmakuData
                                     if (!danmuData.isNullOrEmpty()) {
@@ -212,25 +229,11 @@ class TvBoxApp : Application(), coil3.SingletonImageLoader.Factory {
                             )
                         }
                     }
-
-                    override fun onReceivePause() {
-                        sendBroadcast(Intent(CAST_ACTION_PAUSE))
-                    }
-
-                    override fun onReceiveResume() {
-                        sendBroadcast(Intent(CAST_ACTION_RESUME))
-                    }
-
-                    override fun onReceiveStop() {
-                        sendBroadcast(Intent(CAST_ACTION_STOP))
-                    }
-
-                    override fun onReceiveSeek(position: Long) {
-                        sendBroadcast(Intent(CAST_ACTION_SEEK).putExtra("position", position))
-                    }
-
-                    override fun onStatusRequested(): CastData = CastData()
                 })
+                Thread.sleep(2000)
+                if (preferences.get(AppConstants.CAST_ENABLE, true)) {
+                    bridge.startCastServer()
+                }
             } catch (e: Throwable) {
                 LOG.e(TAG, "投屏服务启动失败", e)
             }

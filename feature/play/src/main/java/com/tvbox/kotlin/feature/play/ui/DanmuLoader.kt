@@ -186,6 +186,28 @@ object DanmuLoader {
         view.config = currentConfig()
     }
 
+    /** 仅拉取弹幕实际内容供投屏携带；本地代理/文件地址只有发送端可访问，失败返回 null */
+    suspend fun fetchContentForCast(
+        danmu: String,
+        remoteFetcher: (suspend (String) -> String?)? = null,
+        episodeHint: String = ""
+    ): String? = withContext(Dispatchers.IO) {
+        if (danmu.isBlank()) return@withContext null
+        val normalized = normalizeDanmuSource(danmu)
+        if (normalized.isEmpty() || hasInvalidPort(normalized)) return@withContext null
+        when (val fetched = fetchContent(normalized, remoteFetcher, episodeHint)) {
+            is FetchResult.Content -> fetched.text.takeIf { it.isNotBlank() }
+            FetchResult.NotFound, FetchResult.NetworkError -> null
+        }
+    }
+
+    /** 非本地代理的远程 URL 含无效端口（爬虫未启动）时无需请求 */
+    private fun hasInvalidPort(normalized: String): Boolean =
+        normalized.startsWith("http", ignoreCase = true) &&
+            normalized.contains(":-1") &&
+            !normalized.contains("127.0.0.1") &&
+            !normalized.contains("localhost")
+
     /**
      * 加载弹幕并注入到目标视图。
      *
@@ -220,10 +242,7 @@ object DanmuLoader {
         // 规范化协议头（去除首尾空白、全角冒号转半角），避免源写法不标准导致误判
         val normalized = normalizeDanmuSource(danmu)
         if (normalized.isEmpty()) return@withContext DanmuLoadResult.Empty
-        // URL 含无效端口（爬虫未启动）时无需下载；本地代理地址由 remoteFetcher 直调爬虫，不依赖端口
-        if (normalized.startsWith("http", ignoreCase = true) && normalized.contains(":-1") &&
-            !normalized.contains("127.0.0.1") && !normalized.contains("localhost")
-        ) {
+        if (hasInvalidPort(normalized)) {
             return@withContext DanmuLoadResult.InvalidPort
         }
         // 网络拉取放锁外：旧任务阻塞在 HTTP 中时，新任务不必等锁

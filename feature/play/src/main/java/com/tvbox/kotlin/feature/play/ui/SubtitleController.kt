@@ -50,9 +50,9 @@ class SubtitleController(
     /** 内置字幕/音轨切换时记录的进度 */
     private var mTrackSwitchProgress = 0L
 
-    /** 当前播放项的字幕缓存键 */
+    /** 当前播放项的字幕缓存键；临时播放模式为空，字幕不落盘 */
     private val subtitleCacheKey: String
-        get() = "${host.viewModel.getProgressKey()}-subt"
+        get() = host.viewModel.getProgressKey().takeIf { it.isNotEmpty() }?.let { "$it-subt" } ?: ""
 
     /** 播放器准备完成后初始化字幕（当前仅支持外置字幕，内置轨道待底层接入） */
     fun initSubtitle() {
@@ -175,9 +175,22 @@ class SubtitleController(
         }
     }
 
-    /** 设置字幕（本地路径或远程地址） */
-    fun setSubtitle(path: String) {
+    /** 换集时清空当前字幕与加载任务，静默隐藏不弹提示 */
+    fun clearSubtitleForSwitch() {
+        host.subtitleView?.apply {
+            setOnSubtitleLoadListener(null)
+            visibility = View.GONE
+            setSubtitlePath(null)
+            setText("")
+            isInternal = false
+            hasInternal = false
+        }
+    }
+
+    /** 设置字幕（本地路径或远程地址），silent 为 true 时静默加载不弹提示（网盘自动匹配） */
+    fun setSubtitle(path: String, silent: Boolean = false) {
         if (path.isEmpty()) {
+            if (silent) return
             PolarisToast.makeText(host.context, host.context.getString(uiR.string.subtitle_invalid_url), Toast.LENGTH_SHORT).show()
             searchSubtitleDialog?.notifyLoadResult(false, host.context.getString(uiR.string.subtitle_invalid_url))
             return
@@ -185,17 +198,21 @@ class SubtitleController(
         host.subtitleView?.visibility = View.GONE
         host.subtitleView?.setOnSubtitleLoadListener(object : SubtitleEngine.OnSubtitleLoadListener {
             override fun onSuccess() {
-                PolarisToast.makeText(host.context, host.context.getString(uiR.string.subtitle_load_success), Toast.LENGTH_SHORT).show()
+                if (!silent) {
+                    PolarisToast.makeText(host.context, host.context.getString(uiR.string.subtitle_load_success), Toast.LENGTH_SHORT).show()
+                }
                 host.subtitleView?.setOnSubtitleLoadListener(null)
                 searchSubtitleDialog?.notifyLoadResult(true, null)
             }
 
             override fun onError(error: String) {
-                PolarisToast.makeText(
-                    host.context,
-                    host.context.getString(uiR.string.subtitle_load_fail, error),
-                    Toast.LENGTH_SHORT
-                ).show()
+                if (!silent) {
+                    PolarisToast.makeText(
+                        host.context,
+                        host.context.getString(uiR.string.subtitle_load_fail, error),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
                 host.subtitleView?.setOnSubtitleLoadListener(null)
                 searchSubtitleDialog?.notifyLoadResult(false, host.context.getString(uiR.string.subtitle_load_fail, error))
             }

@@ -167,6 +167,19 @@ class DetailActivity : AppCompatActivity() {
         initData()
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        // singleTask 复用实例时需重置预览态并重新加载 pushed/mirrored 影片
+        previewVodInfo = null
+        previewPlayingFlag = ""
+        previewPlayIndex = -1
+        isPreviewPlaying = false
+        playSuccess = false
+        fullScreenState.value = false
+        initData()
+    }
+
     override fun onResume() {
         super.onResume()
         // 预览/全屏共用内存中的 VodInfo 实时同步，仅独立播放页返回时才从历史恢复

@@ -5,6 +5,7 @@ import android.os.Build
 import com.tvbox.kotlin.core.common.AppConstants
 import com.tvbox.kotlin.core.common.LOG
 import com.tvbox.kotlin.core.common.util.AppPreferences
+import com.tvbox.kotlin.core.server.LocalServerPort
 import com.tvbox.kotlin.core.server.cast.model.CastData
 import com.tvbox.kotlin.core.server.cast.model.CastDevice
 import com.tvbox.kotlin.core.server.cast.model.CastMessage
@@ -23,16 +24,8 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.CoroutineContext
 
 /**
- * 投屏服务端。
- *
- * 基于 NanoHTTPD 接收来自其他设备的投屏与控制请求，
- * 并通过 OkHttp 向远端设备发送投屏消息。
- *
- * 路由：
- * - GET  /device/info    返回本机设备信息
- * - POST /cast/play      投屏播放请求
- * - POST /cast/control   播放控制（暂停/继续/停止/跳转）
- * - GET  /cast/status    获取接收端播放状态
+ * 投屏服务端：NanoHTTPD 接收 `/device/info` 与 `/cast/play` 请求，
+ * 并通过 OkHttp 向目标设备发送投屏请求。
  */
 class CastServer(
     context: Context,
@@ -75,20 +68,12 @@ class CastServer(
         }
     }
 
-    /** 释放资源，彻底取消协程 */
-    fun release() {
-        stopServer()
-        job.cancel()
-    }
-
     override fun serve(session: IHTTPSession): Response {
         val uri = session.uri ?: ""
         val method = session.method
         return when {
             uri == "/device/info" && method == Method.GET -> handleDeviceInfo()
             uri == "/cast/play" && method == Method.POST -> handlePlay(session)
-            uri == "/cast/control" && method == Method.POST -> handleControl(session)
-            uri == "/cast/status" && method == Method.GET -> handleGetStatus()
             else -> newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Not Found")
         }
     }
@@ -99,7 +84,8 @@ class CastServer(
             name = deviceName(),
             type = CastDevice.DEVICE_TYPE_TVBOX,
             version = "1.0",
-            port = CastDevice.DEFAULT_CAST_PORT
+            port = CastDevice.DEFAULT_CAST_PORT,
+            remotePort = LocalServerPort.port
         )
         return newFixedLengthResponse(Response.Status.OK, "application/json", deviceInfo.toJson())
     }
@@ -137,36 +123,6 @@ class CastServer(
         }
     }
 
-    /** 处理控制请求 */
-    private fun handleControl(session: IHTTPSession): Response {
-        return try {
-            val body = readBody(session)
-            val message = CastMessage.fromJson(body)
-            launch(Dispatchers.Main) {
-                when (message?.type) {
-                    CastMessage.MessageType.PAUSE -> listener.onPauseRequested()
-                    CastMessage.MessageType.RESUME -> listener.onResumeRequested()
-                    CastMessage.MessageType.STOP -> listener.onStopRequested()
-                    CastMessage.MessageType.SEEK -> listener.onSeekRequested(message.data?.position ?: 0)
-                    else -> {}
-                }
-            }
-            newFixedLengthResponse(Response.Status.OK, MIME_PLAINTEXT, "OK")
-        } catch (e: Exception) {
-            newFixedLengthResponse(Response.Status.INTERNAL_ERROR, MIME_PLAINTEXT, e.message)
-        }
-    }
-
-    /** 处理获取状态请求 */
-    private fun handleGetStatus(): Response {
-        val status = listener.onStatusRequested()
-        val message = CastMessage(
-            type = CastMessage.MessageType.STATUS_RESPONSE,
-            data = status
-        )
-        return newFixedLengthResponse(Response.Status.OK, "application/json", message.toJson())
-    }
-
     /** 读取请求体 */
     private fun readBody(session: IHTTPSession): String {
         val map = HashMap<String, String>()
@@ -174,18 +130,14 @@ class CastServer(
         return map["postData"] ?: ""
     }
 
-    /** 发送消息到指定设备 */
-    fun sendMessage(device: CastDevice, message: CastMessage, callback: ((Boolean) -> Unit)? = null) {
+    /** 发送投屏播放请求到指定设备 */
+    fun sendPlay(device: CastDevice, data: CastData, callback: ((Boolean) -> Unit)? = null) {
         launch {
             var success = false
             try {
-                val url = when (message.type) {
-                    CastMessage.MessageType.PLAY ->
-                        "http://${device.hostAddress}:${device.port}/cast/play"
-                    else ->
-                        "http://${device.hostAddress}:${device.port}/cast/control"
-                }
+                val url = "http://${device.hostAddress}:${device.port}/cast/play"
                 val mediaType = "application/json; charset=utf-8".toMediaTypeOrNull()
+                val message = CastMessage(type = CastMessage.MessageType.PLAY, data = data)
                 val requestBody = message.toJson().toRequestBody(mediaType)
                 val request = Request.Builder().url(url).post(requestBody).build()
                 client.newCall(request).execute().use { response ->
@@ -203,11 +155,6 @@ class CastServer(
     /** 投屏服务端监听器 */
     interface CastServerListener {
         fun onPlayRequested(data: CastData?)
-        fun onPauseRequested()
-        fun onResumeRequested()
-        fun onStopRequested()
-        fun onSeekRequested(position: Long)
-        fun onStatusRequested(): CastData
     }
 
     companion object {

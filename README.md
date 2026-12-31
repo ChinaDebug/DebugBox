@@ -10,12 +10,14 @@
 ## 功能特性
 
 ### 订阅与站点
+
 - 单订阅地址与多仓（接口合集）订阅，多仓可保存多套线路并随时切换。
 - 站点类型：XML 采集站（0）、JSON 采集站（1/4）、Jar/JS/Py 爬虫站（3）。
 - 采集站首页分类直连获取，接口不可用时自动回退 JSON 分类。
 - 支持站点筛选、聚合搜索、快速搜索与搜索分词。
 
 ### 点播
+
 - 硬解优先 / 软解优先 / 仅硬解 / 仅软解四种解码模式，音频统一 FFmpeg 软解并支持音频透传。
 - Anime4K 画质增强（仅硬解），参数实时生效。
 - 画面比例支持适应 / 填充 / 拉伸 / 原始四种模式。
@@ -26,11 +28,13 @@
 - 可切换 MX Player、Reex Player、Kodi 等外置播放器（检测到安装后提供选项）。
 
 ### 直播
+
 - 频道分组、频道密码、台标、EPG 节目单与回看。
 - 横屏遥控：上下键换台、左右键换源/信息、数字键直达频道；竖屏节目单常驻并支持遥控浏览。
 - 进入直播自动播放上次记忆的频道与线路；切台时清除上一路残留画面。
 
 ### 弹幕
+
 - 自研 Polaris 弹幕引擎（`core/player/danmaku`），不依赖第三方渲染库。
 - 滚动、顶部固定、底部固定三类独立行池。
 - 支持位置、颜色、字号、描边、花式背景、图片弹幕（含 data URI）与高级弹幕。
@@ -39,6 +43,7 @@
 - 仅使用进程内内存缓存（弹幕内容、表情图片、渲染位图），不做跨集落盘。
 
 ### 界面
+
 - Compose 设计系统（`core/design`）：明暗模式、种子色与 HSL 动态配色，主题即时生效。
 - 壁纸背景与模糊、玻璃质感弹窗，横竖屏分别适配。
 - 遥控器全场景焦点管理，TV 遥控与触摸双交互。
@@ -46,7 +51,16 @@
 - 海报网格列数：竖屏 3 列、手机横屏 5 列、平板与电视 6 列（搜索类页面横屏统一 5 列）。
 - 兼容 4:3、16:9、21:9 等屏幕比例。
 
+### 投屏与推送
+
+- 内置轻量自研收发一体投屏服务端，支持投屏播放与投屏接收。
+- 支持 DLNA 投屏。
+- 发送端支持携带弹幕投屏（DLNA 不支持），无需接收端有特定订阅源配置。
+- 详情页支持推送当前播放的完整详情页到接收端（接收端需要有发送端相同的订阅源站点）。
+- Web远程页支持直链、磁力、Base64等地址推送。
+
 ### 三端适配
+
 - **TV**：1280dp 画布、6 列海报；遥控方向键 + 确认键全场景焦点（自研 `polarisFocus`，同时支持触摸），隐藏系统状态栏/导航栏，不做挖孔预留。
 - **平板**：横屏 1280dp、竖屏 420dp；横屏使用侧边导航，竖屏使用底部导航；挖孔屏仅左右短边预留避让。
 - **手机**：竖屏 420dp 画布 3 列并避让底部导航栏；横屏切换为 1024dp 画布 5 列的紧凑布局并隐藏状态栏；播放器支持 PiP、横竖屏切换与长按倍速。
@@ -54,6 +68,7 @@
 - Android 16（targetSdk 36）大屏默认忽略方向锁定，Manifest 声明 `android.window.PROPERTY_COMPAT_ALLOW_ORIENTATION_OVERRIDE`，保证播放器与直播的横竖屏切换生效。
 
 ### 网络与存储
+
 - 浏览器 UA 优先，401/403/406 时回退 okhttp UA。
 - TLS 兼容层使用系统支持套件，支持 DoH、Hosts 直连与广告域名拦截。
 - WebDAV 与 Alist 网盘浏览与播放（Alist 走账号密码登录并换取直链）；本地 HTTP 服务提供 `clan://` 配置读取。
@@ -61,7 +76,6 @@
 ## 技术栈
 
 Kotlin、Coroutines、Hilt、OkHttp、XStream、Room 3、Jetpack Compose Material3、Media3 ExoPlayer、Coil 3、QuickJS（JS 爬虫）、Pyramid（Python 爬虫）、Sardine（WebDAV）、cling（DLNA）、FFmpeg（NDK r27+ 自编译 JNI）、自研 Polaris 弹幕引擎（`core/player/danmaku`）、zxing（二维码）。UI 采用 Compose，仅播放宿主（`MyVideoView`、`DanmakuView`、`SimpleSubtitleView`、播放/直播控制层 View 容器）保留平台 View。
-
 
 ## 项目结构
 
@@ -191,50 +205,50 @@ feature/push            推送
 
 ### 全局字段
 
-| 字段 | 类型 | 说明 |
-|------|------|------|
-| `spider` | string | 爬虫 Jar 地址，可附加 `;md5;校验值` |
-| `wallpaper` | string | 背景壁纸地址 |
-| `jarCache` | string | 是否复用 Jar 缓存，`"true"` / `"false"` |
-| `livePlayHeaders` | array | 直播播放附加请求头 |
-| `sites`（或 `video.sites`） | array | 站点列表 |
-| `parses` | array | 解析器列表 |
-| `flags` | array | 需要 VIP 解析的播放标识 |
-| `lives` | array | 直播源配置 |
-| `rules` | array | 嗅探与广告规则 |
-| `ads` | array | 广告域名黑名单 |
-| `hosts` | array | 域名→IP 直连映射，格式 `"域名=IP"` |
+| 字段                       | 类型     | 说明                               |
+| ------------------------ | ------ | -------------------------------- |
+| `spider`                 | string | 爬虫 Jar 地址，可附加 `;md5;校验值`         |
+| `wallpaper`              | string | 背景壁纸地址                           |
+| `jarCache`               | string | 是否复用 Jar 缓存，`"true"` / `"false"` |
+| `livePlayHeaders`        | array  | 直播播放附加请求头                        |
+| `sites`（或 `video.sites`） | array  | 站点列表                             |
+| `parses`                 | array  | 解析器列表                            |
+| `flags`                  | array  | 需要 VIP 解析的播放标识                   |
+| `lives`                  | array  | 直播源配置                            |
+| `rules`                  | array  | 嗅探与广告规则                          |
+| `ads`                    | array  | 广告域名黑名单                          |
+| `hosts`                  | array  | 域名→IP 直连映射，格式 `"域名=IP"`          |
 
 ### 站点（sites）
 
-| 字段 | 类型 | 必填 | 说明 |
-|------|------|------|------|
-| `key` | string | 是 | 站点唯一标识 |
-| `name` | string | 是 | 站点显示名称 |
-| `type` | int | 是 | `0`=XML 采集站，`1`=JSON 采集站，`3`=爬虫（Jar/JS/Py），`4`=JSON 采集站（支持筛选扩展） |
-| `api` | string | 是 | 采集站接口地址或爬虫类名 |
-| `searchable` | int | 否 | 是否参与搜索，默认 1 |
-| `quickSearch` | int | 否 | 是否参与快速搜索，默认 1 |
-| `filterable` | int | 否 | 是否支持筛选，默认 1 |
-| `hide` | int | 否 | 是否在列表隐藏，默认 0 |
-| `playUrl` | string | 否 | 播放解析地址 |
-| `ext` | string | 否 | 站点扩展参数 |
-| `jar` | string | 否 | 站点独立 Jar 地址 |
-| `playerType` | int | 否 | `-1` 跟随全局；`0/1/2` 统一归为内置 Exo；`3`=MX，`4`=Reex，`5`=Kodi |
-| `categories` | array | 否 | 首页分类排序，未列出的分类追加到末尾 |
-| `click` | string | 否 | 嗅探点击选择器 |
-| `style` | string | 否 | 展示风格 |
+| 字段            | 类型     | 必填 | 说明                                                              |
+| ------------- | ------ | -- | --------------------------------------------------------------- |
+| `key`         | string | 是  | 站点唯一标识                                                          |
+| `name`        | string | 是  | 站点显示名称                                                          |
+| `type`        | int    | 是  | `0`=XML 采集站，`1`=JSON 采集站，`3`=爬虫（Jar/JS/Py），`4`=JSON 采集站（支持筛选扩展） |
+| `api`         | string | 是  | 采集站接口地址或爬虫类名                                                    |
+| `searchable`  | int    | 否  | 是否参与搜索，默认 1                                                     |
+| `quickSearch` | int    | 否  | 是否参与快速搜索，默认 1                                                   |
+| `filterable`  | int    | 否  | 是否支持筛选，默认 1                                                     |
+| `hide`        | int    | 否  | 是否在列表隐藏，默认 0                                                    |
+| `playUrl`     | string | 否  | 播放解析地址                                                          |
+| `ext`         | string | 否  | 站点扩展参数                                                          |
+| `jar`         | string | 否  | 站点独立 Jar 地址                                                     |
+| `playerType`  | int    | 否  | `-1` 跟随全局；`0/1/2` 统一归为内置 Exo；`3`=MX，`4`=Reex，`5`=Kodi           |
+| `categories`  | array  | 否  | 首页分类排序，未列出的分类追加到末尾                                              |
+| `click`       | string | 否  | 嗅探点击选择器                                                         |
+| `style`       | string | 否  | 展示风格                                                            |
 
 采集站（type 0/1/4）的首页分类由 App 直连获取：优先请求苹果CMS 的 `at/xml/?ac=list` 解析 `<class>` 节点，接口不可用时回退为 JSON 列表中的分类去重。
 
 ### 解析器（parses）
 
-| 字段 | 类型 | 必填 | 说明 |
-|------|------|------|------|
-| `name` | string | 是 | 解析器名称 |
-| `type` | int | 否 | `0`=普通嗅探，`1`=JSON 解析，`2`=JSON 扩展，`3`=聚合 |
-| `url` | string | 是 | 解析地址；填 `SuperParse` 表示启用超级解析，本身不出现在解析列表 |
-| `ext` | object | 否 | type=1 时需包含 `flag` 数组声明支持的播放源 |
+| 字段     | 类型     | 必填 | 说明                                      |
+| ------ | ------ | -- | --------------------------------------- |
+| `name` | string | 是  | 解析器名称                                   |
+| `type` | int    | 否  | `0`=普通嗅探，`1`=JSON 解析，`2`=JSON 扩展，`3`=聚合 |
+| `url`  | string | 是  | 解析地址；填 `SuperParse` 表示启用超级解析，本身不出现在解析列表 |
+| `ext`  | object | 否  | type=1 时需包含 `flag` 数组声明支持的播放源           |
 
 超级解析：在 `parses` 中加入 `{"name": "超级解析", "url": "SuperParse"}`，App 会聚合所有可用解析器并行竞速。
 
@@ -269,28 +283,28 @@ feature/push            推送
 ]
 ```
 
-| 字段 | 类型 | 说明 |
-|------|------|------|
-| `group` | string | 分组名称，可附加密码 `分组名_密码` |
-| `channels[].name` | string | 频道名称 |
-| `channels[].urls` | array | 播放地址列表，格式 `url$源名称` |
-| `type` | string | FongMi 格式固定 `"0"`（txt 直播源） |
-| `url` | string | 直播源地址 |
-| `epg` | string | EPG 节目单地址，支持xml和gz压缩格式 |
-| `logo` | string | 台标地址，占位符 `{name}`（频道名）或 `{epgid}`（EPG ID），二者不可混用 |
+| 字段                | 类型     | 说明                                               |
+| ----------------- | ------ | ------------------------------------------------ |
+| `group`           | string | 分组名称，可附加密码 `分组名_密码`                              |
+| `channels[].name` | string | 频道名称                                             |
+| `channels[].urls` | array  | 播放地址列表，格式 `url$源名称`                              |
+| `type`            | string | FongMi 格式固定 `"0"`（txt 直播源）                       |
+| `url`             | string | 直播源地址                                            |
+| `epg`             | string | EPG 节目单地址，支持xml和gz压缩格式                           |
+| `logo`            | string | 台标地址，占位符 `{name}`（频道名）或 `{epgid}`（EPG ID），二者不可混用 |
 
 直播内置播放内核恒为 Exo，配置中的 `playerType` 会被忽略。
 
 ### 嗅探规则（rules）
 
-| 字段 | 类型 | 说明 |
-|------|------|------|
-| `host` | string | 单个域名（与 `rule`/`filter` 搭配） |
-| `hosts` | array | 多个域名（与 `regex`/`script` 搭配） |
-| `rule` | array | 嗅探规则 |
-| `filter` | array | 结果过滤规则 |
-| `regex` | array | 广告匹配规则，含 `ad` 的规则按广告处理 |
-| `script` | array | 注入脚本（自动点击等） |
+| 字段       | 类型     | 说明                          |
+| -------- | ------ | --------------------------- |
+| `host`   | string | 单个域名（与 `rule`/`filter` 搭配）  |
+| `hosts`  | array  | 多个域名（与 `regex`/`script` 搭配） |
+| `rule`   | array  | 嗅探规则                        |
+| `filter` | array  | 结果过滤规则                      |
+| `regex`  | array  | 广告匹配规则，含 `ad` 的规则按广告处理      |
+| `script` | array  | 注入脚本（自动点击等）                 |
 
 ### 其它
 

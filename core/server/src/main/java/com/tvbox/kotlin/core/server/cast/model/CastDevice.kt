@@ -10,7 +10,9 @@ data class CastDevice(
     val hostAddress: String,
     val port: Int = DEFAULT_CAST_PORT,
     val deviceType: DeviceType = DeviceType.UNKNOWN,
-    val lastSeen: Long = System.currentTimeMillis()
+    val lastSeen: Long = System.currentTimeMillis(),
+    /** 接收端 RemoteServer 推送端口，0 表示未上报（旧版接收端） */
+    val remotePort: Int = 0
 ) {
 
     /** 设备类型枚举 */

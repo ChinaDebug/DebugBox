@@ -38,6 +38,16 @@ class ControllerListenerDelegate(
     /** 两端：打开右侧选集面板 */
     var onSelectEpisodeAction: (() -> Unit)? = null
 
+    /** 非解析链路切集（网盘模式）：返回 true 表示已接管，false 走站点默认逻辑 */
+    var episodeDelegate: EpisodeDelegate? = null
+
+    interface EpisodeDelegate {
+        fun onPlayNext(): Boolean = false
+        fun onPlayPrevious(): Boolean = false
+        fun onAutoNext(): Boolean = false
+        fun onRetry(): Boolean = false
+    }
+
     override fun onPlayPause() {
         if (host.videoView.isPlaying) {
             // 暂停后部分内核立即回收解码器，先取位置避免读取失真
@@ -67,6 +77,7 @@ class ControllerListenerDelegate(
     }
 
     override fun onPlayNext() {
+        if (episodeDelegate?.onPlayNext() == true) return
         val url = host.viewModel.playNext()
         if (url.isNullOrEmpty()) {
             // 边界提示检测正倒序
@@ -84,6 +95,7 @@ class ControllerListenerDelegate(
     }
 
     override fun onPlayPrevious() {
+        if (episodeDelegate?.onPlayPrevious() == true) return
         val url = host.viewModel.playPrevious()
         if (url.isNullOrEmpty()) {
             // 边界提示检测正倒序
@@ -162,6 +174,7 @@ class ControllerListenerDelegate(
     }
 
     override fun onRetryClick() {
+        if (episodeDelegate?.onRetry() == true) return
         // 播放异常时重试（续播当前地址），正常播放时重播（从头开始）
         if (host.viewModel.playState.value == PlayState.ERROR) {
             session.retry()
@@ -223,6 +236,8 @@ class ControllerListenerDelegate(
         playSuccessListener?.invoke(false)
         // 播放完成清除当前集进度缓存：避免下次播放该集恢复临近结尾立即播完切集
         host.viewModel.clearProgress(session.currentPlayUrl)
+        // 网盘模式按需重新解析下一集直链，末集返回 false 保持完成态
+        if (episodeDelegate?.onAutoNext() == true) return
         // 播放完成自动下一集：进度键每集独立，新集自然恢复自身进度
         val url = host.viewModel.playNext()
         if (!url.isNullOrEmpty()) {

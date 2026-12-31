@@ -3,59 +3,19 @@ package com.tvbox.kotlin.core.server.cast.model
 import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
 
-/**
- * 投屏消息数据类。
- *
- * 用于发送端与接收端之间的协议消息封装，JSON 序列化基于 Gson。
- */
+/** 投屏协议消息（Gson JSON），当前仅承载播放请求 */
 data class CastMessage(
     @SerializedName("type")
     val type: MessageType,
 
     @SerializedName("data")
-    val data: CastData? = null,
-
-    @SerializedName("timestamp")
-    val timestamp: Long = System.currentTimeMillis(),
-
-    @SerializedName("from")
-    val from: String = "",
-
-    @SerializedName("to")
-    val to: String = ""
+    val data: CastData? = null
 ) {
 
     /** 消息类型 */
     enum class MessageType {
         /** 播放 */
-        PLAY,
-
-        /** 暂停 */
-        PAUSE,
-
-        /** 继续 */
-        RESUME,
-
-        /** 停止 */
-        STOP,
-
-        /** 跳转 */
-        SEEK,
-
-        /** 更新进度 */
-        UPDATE_PROGRESS,
-
-        /** 获取状态 */
-        GET_STATUS,
-
-        /** 状态响应 */
-        STATUS_RESPONSE,
-
-        /** 心跳 */
-        HEARTBEAT,
-
-        /** 设备信息 */
-        DEVICE_INFO
+        PLAY
     }
 
     fun toJson(): String = Gson().toJson(this)
@@ -69,11 +29,7 @@ data class CastMessage(
     }
 }
 
-/**
- * 投屏数据。
- *
- * 由 CastData 数据类迁移，承载播放媒体地址、标题、进度、弹幕等信息。
- */
+/** 投屏数据：播放地址、标题、进度、请求头与弹幕内容 */
 data class CastData(
     @SerializedName("url")
     val url: String? = null,
@@ -84,32 +40,12 @@ data class CastData(
     @SerializedName("position")
     val position: Long = 0,
 
-    @SerializedName("duration")
-    val duration: Long = 0,
-
-    @SerializedName("isPlaying")
-    val isPlaying: Boolean = false,
-
     @SerializedName("headers")
     val headers: Map<String, String>? = null,
 
-    @SerializedName("episode")
-    val episode: Int = 0,
-
-    @SerializedName("episodeName")
-    val episodeName: String? = null,
-
-    /** 播放器类型：0=系统, 2=Exo，默认 Exo */
-    @SerializedName("playerType")
-    val playerType: Int = 2,
-
-    /** 弹幕 XML 内容 */
+    /** 弹幕 XML/JSON 内容 */
     @SerializedName("danmakuData")
-    val danmakuData: String? = null,
-
-    /** 是否有弹幕 */
-    @SerializedName("hasDanmaku")
-    val hasDanmaku: Boolean = false
+    val danmakuData: String? = null
 )
 
 /**
@@ -128,7 +64,11 @@ data class DeviceInfo(
     val version: String,
 
     @SerializedName("port")
-    val port: Int = CastDevice.DEFAULT_CAST_PORT
+    val port: Int = CastDevice.DEFAULT_CAST_PORT,
+
+    /** 接收端 RemoteServer 推送端口，0 表示未上报（旧版接收端） */
+    @SerializedName("remotePort")
+    val remotePort: Int = 0
 ) {
     fun toJson(): String = Gson().toJson(this)
 

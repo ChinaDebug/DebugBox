@@ -72,7 +72,7 @@
     <string name="mn_wall_blur">桌布虛化</string>
     <string name="mn_wall_local">本地檔案</string>
     <string name="mn_cast_setting">投屏設定</string>
-    <string name="cast_enable">允許接收投屏</string>
+    <string name="cast_enable">允許接收投屏/推送</string>
     <string name="cast_device_name">投屏裝置名</string>
     <string name="toast_cast_name_saved">裝置名已儲存</string>
     <string name="mn_play_type">核心</string>
@@ -373,7 +373,7 @@
     <string name="cast_refresh">重新整理</string>
     <string name="cast_success">投屏成功</string>
     <string name="cast_failed">投屏失敗</string>
-    <string name="cast_connecting">正在連線...</string>
+    <string name="cast_preparing_danmu">正在準備彈幕投放…</string>
     <string name="cast_disconnect">斷開連線</string>
 
     // Push to Device //
@@ -567,6 +567,8 @@
     <string name="play_err_parse_failed">解析失敗</string>
     <string name="play_err_save_record">儲存觀看記錄失敗：%1$s</string>
     <string name="play_err_no_content_cast">無播放內容可投屏</string>
+    <string name="play_err_cast_invalid_url">目前播放位址無法投放</string>
+    <string name="play_err_cast_local_proxy">目前使用本機代理位址，接收端無法存取，無法投放</string>
     <string name="play_err_jianpian">薦片解析失敗</string>
     <string name="play_err_video_addr">影片源地址錯誤</string>
     <string name="play_err_thunder">磁力解析異常</string>
@@ -763,6 +765,7 @@
     <string name="push_sending_to">正在推送到: %1$s</string>
     <string name="push_error_source_not_found">接收端無此站點</string>
     <string name="push_error_missing_params">引數缺失</string>
+    <string name="push_error_cast_disabled">目標裝置已關閉投屏/推送接收</string>
     <string name="home_load_failed">載入失敗</string>
     <string name="home_refresh_failed">重新整理失敗</string>
     <string name="splash_tagline">影視聚合 · 沉浸播放</string>
