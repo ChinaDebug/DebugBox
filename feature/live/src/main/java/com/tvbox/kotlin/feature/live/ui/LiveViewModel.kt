@@ -302,7 +302,7 @@ class LiveViewModel @Inject constructor(
         // 导致播放器不重载，先置空再置值确保每次都触发 collect 重载
         _currentUrl.value = ""
         _currentUrl.value = url
-        _currentHeaders.value = buildPlayHeaders(url)
+        _currentHeaders.value = buildPlayHeaders(url, channel.getUserAgent())
         saveLastChannel(group, channel)
         loadEpg(channel.channelName)
         _playState.value = 0
@@ -326,7 +326,7 @@ class LiveViewModel @Inject constructor(
         _isCatchup.value = true
         _currentUrl.value = ""
         _currentUrl.value = url
-        _currentHeaders.value = buildPlayHeaders(url)
+        _currentHeaders.value = buildPlayHeaders(url, channel.getUserAgent())
         _playState.value = 0
         return true
     }
@@ -339,7 +339,7 @@ class LiveViewModel @Inject constructor(
         _isCatchup.value = false
         _currentUrl.value = ""
         _currentUrl.value = url
-        _currentHeaders.value = buildPlayHeaders(url)
+        _currentHeaders.value = buildPlayHeaders(url, channel.getUserAgent())
         _playState.value = 0
         return true
     }
@@ -1078,8 +1078,9 @@ class LiveViewModel @Inject constructor(
     /**
      * 构造直播播放请求头
      * 解析 [ApiConfig.livePlayHeaders]，匹配 URL 命中 flag 时使用对应 header，否则使用默认 UA。
+     * [userAgent] 为 m3u 源 `#EXTVLCOPT:http-user-agent` 指定的线路 UA，优先于配置与默认值。
      */
-    fun buildPlayHeaders(url: String): Map<String, String> {
+    fun buildPlayHeaders(url: String, userAgent: String? = null): Map<String, String> {
         val headers = HashMap<String, String>()
         val playHeaders: JsonArray? = apiConfig.livePlayHeaders
         try {
@@ -1106,6 +1107,7 @@ class LiveViewModel @Inject constructor(
         } catch (_: Throwable) {
             headers["User-Agent"] = "Lavf/59.27.100"
         }
+        if (!userAgent.isNullOrBlank()) headers["User-Agent"] = userAgent
         return headers
     }
 
