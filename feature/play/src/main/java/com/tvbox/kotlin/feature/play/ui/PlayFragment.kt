@@ -152,13 +152,13 @@ class PlayFragment : Fragment() {
         }
     }
 
-    /** 弹出右侧选集面板：选集后切换播放并同步详情页集数选中状态 */
-    private fun showEpisodePanel() {
-        if (!isAdded) return
+    /** 弹出右侧选集面板：选集后切换播放并同步详情页集数选中状态；无剧集返回 false */
+    private fun showEpisodePanel(): Boolean {
+        if (!isAdded) return false
         val info = viewModel.vodInfo.value
         if (info == null || info.isSeriesEmpty()) {
             PolarisToast.makeText(requireContext(), getString(uiR.string.play_no_episodes), Toast.LENGTH_SHORT).show()
-            return
+            return false
         }
         // 连点入口时先关掉已打开的面板，避免叠加多个窗口
         episodePanel?.dismiss()
@@ -196,6 +196,7 @@ class PlayFragment : Fragment() {
         panel.setOnDismissListener { episodePanel = null }
         episodePanel = panel
         panel.show()
+        return true
     }
 
     /** 播放成功状态回调（播放/错误/完成时通知宿主详情页） */

@@ -35,8 +35,8 @@ class ControllerListenerDelegate(
     var onScreenLongPressSpeed: (() -> Boolean)? = null
     var onScreenLongPressSpeedRelease: (() -> Unit)? = null
 
-    /** 两端：打开右侧选集面板 */
-    var onSelectEpisodeAction: (() -> Unit)? = null
+    /** 两端：打开右侧选集面板，返回 false 表示当前无剧集可展示 */
+    var onSelectEpisodeAction: (() -> Boolean)? = null
 
     /** 非解析链路切集（网盘模式）：返回 true 表示已接管，false 走站点默认逻辑 */
     var episodeDelegate: EpisodeDelegate? = null
@@ -183,9 +183,7 @@ class ControllerListenerDelegate(
         }
     }
 
-    override fun onSelectEpisode() {
-        onSelectEpisodeAction?.invoke()
-    }
+    override fun onSelectEpisode(): Boolean = onSelectEpisodeAction?.invoke() ?: false
 
     override fun onParseChanged(parse: ParseBean) {
         host.viewModel.changeParse(parse)

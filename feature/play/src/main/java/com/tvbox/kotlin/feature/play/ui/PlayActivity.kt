@@ -1105,12 +1105,12 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
     // 选集弹窗
     // ------------------------------------------------------------------
 
-    /** 显示选集弹窗，选择剧集后切换并播放 */
-    private fun showEpisodeDialog() {
+    /** 显示选集弹窗，选择剧集后切换并播放；无剧集返回 false */
+    private fun showEpisodeDialog(): Boolean {
         val info = viewModel.vodInfo.value
         if (info == null || info.isSeriesEmpty()) {
             PolarisToast.makeText(this, getString(uiR.string.play_no_episodes), Toast.LENGTH_SHORT).show()
-            return
+            return false
         }
         val currentFlag = info.playFlag ?: ""
         val currentIdx = info.playEpisodeIndex
@@ -1136,6 +1136,7 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
                 viewModel.reverseSeries()
             }
             .show()
+        return true
     }
 
     // ------------------------------------------------------------------

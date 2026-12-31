@@ -37,6 +37,8 @@ class PushViewModel @Inject constructor(
     fun refresh() {
         val running = controlManager.isServerRunning()
         _running.value = running
-        _address.value = if (running) controlManager.getAddress(false) else ""
+        val base = if (running) controlManager.getAddress(false) else ""
+        // 推屏二维码直达推送面板，避免落到 Web 默认搜索页
+        _address.value = if (base.isEmpty()) "" else "${base}push.html"
     }
 }

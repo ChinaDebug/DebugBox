@@ -237,7 +237,8 @@ class PlayerVodControlView @JvmOverloads constructor(
         fun onCastClick()
         fun onOrientationClick()
         fun onRetryClick()
-        fun onSelectEpisode()
+        /** 打开选集面板，返回 false 表示当前无剧集可展示 */
+        fun onSelectEpisode(): Boolean
         fun onParseChanged(parse: ParseBean)
         fun onBackPressed(): Boolean
         fun onPrepared()
@@ -315,6 +316,7 @@ class PlayerVodControlView @JvmOverloads constructor(
 
     private var focusTarget by mutableIntStateOf(FOCUS_PLAY_PAUSE)
     private var focusNonce by mutableIntStateOf(0)
+    private var episodePanelRequest by mutableIntStateOf(0)
     private var focusedSkip by mutableIntStateOf(0)
 
     private var stalling by mutableStateOf(false)
@@ -923,15 +925,9 @@ class PlayerVodControlView @JvmOverloads constructor(
                 }
                 return true
             }
-            // 菜单键显隐控制栏
+            // 菜单键：有剧集直接弹选集，投屏/无剧集回退控制栏显隐
             KeyEvent.KEYCODE_MENU -> {
-                if (isBottomBarVisible()) {
-                    hideBottom()
-                } else {
-                    isKeyUp = false
-                    focusTarget = FOCUS_PLAY_PAUSE
-                    showBottom()
-                }
+                handleMenuKeyForEpisodes()
                 return true
             }
         }
@@ -1029,6 +1025,25 @@ class PlayerVodControlView @JvmOverloads constructor(
         } else {
             showLockView()
         }
+    }
+
+    /**
+     * 菜单键打开选集面板：有剧集直接弹出，无剧集或投屏接收回退控制栏显隐。
+     * 控制栏可见时经 Compose 侧先清焦点再弹窗，避免持焦节点被移除后遥控落点异常。
+     */
+    private fun handleMenuKeyForEpisodes() {
+        if (isCastMode) {
+            toggleControlBar()
+            return
+        }
+        if (isBottomBarVisible()) {
+            episodePanelRequest++
+            return
+        }
+        if (listener?.onSelectEpisode() == true) return
+        isKeyUp = false
+        focusTarget = FOCUS_PLAY_PAUSE
+        showBottom()
     }
 
     /** 显示暂停条 */
@@ -1523,6 +1538,7 @@ class PlayerVodControlView @JvmOverloads constructor(
     @Composable
     private fun PlayerControlContent() {
         val miniTopVisible = isMiniTopVisible()
+        val focusManager = LocalFocusManager.current
 
         BoxWithConstraints(Modifier.fillMaxSize()) {
             // 预览窗远小于全屏画布，控件按窗口宽度比例同步缩小；
@@ -1592,6 +1608,14 @@ class PlayerVodControlView @JvmOverloads constructor(
                     ) {
                         BottomBar()
                     }
+                }
+
+                // 控制栏可见时菜单键打开选集：先释放 Compose 焦点再隐藏控制栏，避免持焦节点被移除后落点异常
+                LaunchedEffect(episodePanelRequest) {
+                    if (episodePanelRequest == 0) return@LaunchedEffect
+                    focusManager.clearFocus(force = true)
+                    hideBottom()
+                    listener?.onSelectEpisode()
                 }
 
                 // 控制栏显示后设置初始焦点：UP 键唤出聚焦片头按钮，其余聚焦暂停按钮

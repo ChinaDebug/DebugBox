@@ -98,7 +98,9 @@ class ApiDialog(
             }
             val address = remember {
                 runCatching { controlManager.startServer() }
-                runCatching { controlManager.getAddress(false) }.getOrDefault("")
+                val base = runCatching { controlManager.getAddress(false) }.getOrDefault("")
+                // 订阅二维码直达订阅面板，避免落到 Web 默认搜索页
+                if (base.isEmpty()) "" else "${base}api.html"
             }
             val qrCode = remember(address) {
                 runCatching { QRCodeGen.generateBitmap(address, 300, 300)?.asImageBitmap() }.getOrNull()
