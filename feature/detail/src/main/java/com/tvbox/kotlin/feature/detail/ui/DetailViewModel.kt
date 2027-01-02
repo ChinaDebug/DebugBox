@@ -310,47 +310,8 @@ class DetailViewModel @Inject constructor(
     }
 
     /**
-     * 从播放页返回时同步播放位置：播放页是独立 Activity（info 为序列化副本），
-     * 控制栏切集后本实例的 info 未更新，从历史记录恢复最新线路/集索引，
-     * 保证集数列表选中状态一致，避免记忆进度按旧集保存异常。
-     */
-    fun syncEpisodeFromHistory() {
-        val info = _vodInfo.value ?: return
-        if (sourceKey.isEmpty() || vodId.isEmpty()) return
-        launchIO {
-            // 播放页退出写历史是异步的，等待挂起写入完成再读，避免返回瞬间读到旧记录
-            roomDataManger.awaitHistoryWrites()
-            val history = roomDataManger.getVodInfo(sourceKey, vodId) ?: return@launchIO
-            val flag = history.playFlag ?: return@launchIO
-            // 播放器内切过正倒序：历史中的剧集已按新顺序保存，本地列表需同步翻转一次
-            if (history.reverseSort != info.reverseSort) {
-                info.reverseSort = history.reverseSort
-                info.reverse()
-                _sortReversed.value = history.reverseSort
-            }
-            val index = history.playEpisodeIndex
-            // 共享实例下 info 可能已被播放页更新，需与界面状态比较而不是与 info 比较
-            val uiFlag = _selectedFlag.value ?: info.playFlag
-            val flagChanged = flag != uiFlag
-            val indexChanged = index != _selectedEpisode.value
-            info.playFlag = flag
-            info.playEpisodeIndex = index
-            info.updatePlayPositionFromEpisodeIndex()
-            info.playGroupCount = history.playGroupCount
-            info.playEpisodeName = history.playEpisodeName
-            // 仅发布选中线路/集索引驱动集数列表刷新；
-            // 不重发 vodInfo（深拷贝会触发 updateDetailInfo 重置选中状态）
-            if (flagChanged) _selectedFlag.value = flag
-            if (indexChanged) _selectedEpisode.value = index
-        }
-    }
-
-    /**
-     * 预览播放器切集（上一集/下一集/自动连播）后同步详情页选中状态。
-     * 预览窗 PlayFragment 持有独立的 VodInfo 深拷贝，其内部切集不会驱动本
-     * ViewModel 的 [_selectedEpisode]，且不触发 Activity.onResume/退出全屏；
-     * 此处按切集后的线路/集索引直接同步并发布选中状态，驱动集数列表高亮与滚动，
-     * 与"从全屏返回时 syncEpisodeFromHistory"等效。
+     * 同步详情页内播放器切集后的选中状态：PlayFragment 持有独立 VodInfo 深拷贝，
+     * 内部切集不会驱动本 ViewModel 的选中状态，需按切集结果直接发布。
      */
     fun syncPreviewEpisode(flag: String, index: Int) {
         val info = _vodInfo.value ?: return

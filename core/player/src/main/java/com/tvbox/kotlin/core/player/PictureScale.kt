@@ -49,6 +49,13 @@ object PictureScaleSettings {
     @Volatile
     private var pixelRatio = 1f
 
+    /** 画面层在宿主中的显示矩形尺寸：决定裁切/1:1 几何，缓冲分辨率变化不影响它 */
+    @Volatile
+    private var displayWidth = 0
+
+    @Volatile
+    private var displayHeight = 0
+
     fun load(context: Context) {
         cached = byName(AppPreferences.getShared(context).getString(KEY, PictureScaleMode.Fit.name))
     }
@@ -69,6 +76,16 @@ object PictureScaleSettings {
         videoHeight = height.coerceAtLeast(0)
         pixelRatio = if (par > 0f) par else 1f
     }
+
+    /** 更新画面层显示矩形尺寸（宿主像素）：逐帧几何按该尺寸计算，与渲染缓冲解耦 */
+    fun updateDisplaySize(width: Int, height: Int) {
+        displayWidth = width.coerceAtLeast(0)
+        displayHeight = height.coerceAtLeast(0)
+    }
+
+    fun displayWidth(): Int = displayWidth
+
+    fun displayHeight(): Int = displayHeight
 
     fun videoWidth(): Int = videoWidth
 

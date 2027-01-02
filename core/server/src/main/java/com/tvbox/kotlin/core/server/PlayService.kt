@@ -341,6 +341,9 @@ class PlayService : Service() {
         /** 通知栏播放控制广播 action */
         const val ACTION_PLAY_CONTROL = "com.tvbox.kotlin.core.server.action.PLAY_CONTROL"
 
+        /** 外部接管本地播放广播 action：宿主暂停当前播放器并停止后台服务 */
+        const val ACTION_PAUSE_LOCAL_PLAYBACK = "com.tvbox.kotlin.core.server.action.PAUSE_LOCAL_PLAYBACK"
+
         /** 上一首 */
         const val ACTION_PREV = 1
 
@@ -473,6 +476,18 @@ class PlayService : Service() {
             val player = bgPlayer ?: return
             bgPlayer = null
             runCatching { player.release() }
+        }
+
+        /**
+         * 外部接管本地播放（投屏接收、推送直链）前调用：
+         * 停止后台音频并通知当前播放器宿主暂停，避免与接管后的播放器双路出声。
+         */
+        @JvmStatic
+        fun pauseLocalPlaybackForTakeover(context: Context) {
+            stopBackgroundAudio(context)
+            context.sendBroadcast(
+                Intent(ACTION_PAUSE_LOCAL_PLAYBACK).setPackage(context.packageName)
+            )
         }
 
         /** 服务内播放器是否正在接管播放（供通知/媒体会话判断） */

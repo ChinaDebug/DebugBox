@@ -774,7 +774,12 @@ class PlayFragment : Fragment() {
         if (notificationControlReceiver != null) return
         notificationControlReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
-                if (intent == null || intent.action != com.tvbox.kotlin.core.server.PlayService.ACTION_PLAY_CONTROL) return
+                if (intent == null) return
+                if (intent.action == com.tvbox.kotlin.core.server.PlayService.ACTION_PAUSE_LOCAL_PLAYBACK) {
+                    pauseForExternalTakeover()
+                    return
+                }
+                if (intent.action != com.tvbox.kotlin.core.server.PlayService.ACTION_PLAY_CONTROL) return
                 when (intent.getIntExtra(
                     com.tvbox.kotlin.core.server.PlayService.EXTRA_CONTROL_ACTION, -1
                 )) {
@@ -791,7 +796,10 @@ class PlayFragment : Fragment() {
                 }
             }
         }
-        val filter = IntentFilter(com.tvbox.kotlin.core.server.PlayService.ACTION_PLAY_CONTROL)
+        val filter = IntentFilter().apply {
+            addAction(com.tvbox.kotlin.core.server.PlayService.ACTION_PLAY_CONTROL)
+            addAction(com.tvbox.kotlin.core.server.PlayService.ACTION_PAUSE_LOCAL_PLAYBACK)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             requireContext().registerReceiver(notificationControlReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
@@ -806,6 +814,29 @@ class PlayFragment : Fragment() {
             runCatching { requireContext().unregisterReceiver(it) }
         }
         notificationControlReceiver = null
+    }
+
+    /** 投屏/推送接管本地播放：暂停并停止后台服务，避免与接管后的播放器双路出声 */
+    private fun pauseForExternalTakeover() {
+        userPaused = true
+        mVideoView.pause()
+        if (playServiceStarted) {
+            playServiceStarted = false
+            context?.let { com.tvbox.kotlin.core.server.PlayService.stop(it) }
+        }
+        saveCurrentProgress()
+    }
+
+    /** 宿主暂停播放：记录暂停态，避免回前台被自动恢复 */
+    fun pausePlayback() {
+        userPaused = true
+        mVideoView.pause()
+    }
+
+    /** 宿主恢复播放：清除暂停标记并继续播放 */
+    fun resumePlayback() {
+        userPaused = false
+        mVideoView.start()
     }
 
     override fun onPause() {

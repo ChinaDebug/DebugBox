@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import com.tvbox.kotlin.core.server.PlayService
 import com.tvbox.kotlin.core.server.R
 
 /**
@@ -48,6 +49,7 @@ class PushReceiver : BroadcastReceiver() {
             }
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
+        PlayService.pauseLocalPlaybackForTakeover(context)
         runCatching { context.startActivity(target) }
     }
 

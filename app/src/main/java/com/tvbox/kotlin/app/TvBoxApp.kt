@@ -16,6 +16,7 @@ import com.tvbox.kotlin.core.common.util.CastUrlValidator
 import com.tvbox.kotlin.core.design.window.PolarisDevice
 import com.tvbox.kotlin.core.network.OkHttpHelper
 import com.tvbox.kotlin.core.player.MediaSources
+import com.tvbox.kotlin.core.server.PlayService
 import com.tvbox.kotlin.core.server.cast.CastBridge
 import com.tvbox.kotlin.core.server.cast.model.CastData
 import com.tvbox.kotlin.core.ui.R as uiR
@@ -189,6 +190,8 @@ class TvBoxApp : Application(), coil3.SingletonImageLoader.Factory {
                         val position = data.position
                         handler.post {
                             Toast.makeText(this@TvBoxApp, applicationContext.getString(uiR.string.toast_cast_received, title), Toast.LENGTH_LONG).show()
+                            // 投屏接管前暂停本地播放器，避免与投屏播放器叠加出声
+                            PlayService.pauseLocalPlaybackForTakeover(this@TvBoxApp)
                             startActivity(
                                 Intent(this@TvBoxApp, PlayActivity::class.java).apply {
                                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP

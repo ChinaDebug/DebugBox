@@ -1038,7 +1038,14 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
         if (notificationControlReceiver != null) return
         notificationControlReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
-                if (intent == null || intent.action != com.tvbox.kotlin.core.server.PlayService.ACTION_PLAY_CONTROL) return
+                if (intent == null) return
+                if (intent.action == com.tvbox.kotlin.core.server.PlayService.ACTION_PAUSE_LOCAL_PLAYBACK) {
+                    userPaused = true
+                    mVideoView.pause()
+                    stopPlayService()
+                    return
+                }
+                if (intent.action != com.tvbox.kotlin.core.server.PlayService.ACTION_PLAY_CONTROL) return
                 when (intent.getIntExtra(
                     com.tvbox.kotlin.core.server.PlayService.EXTRA_CONTROL_ACTION, -1
                 )) {
@@ -1055,7 +1062,10 @@ class PlayActivity : BaseBindingActivity<ActivityPlayBinding>() {
                 }
             }
         }
-        val filter = IntentFilter(com.tvbox.kotlin.core.server.PlayService.ACTION_PLAY_CONTROL)
+        val filter = IntentFilter().apply {
+            addAction(com.tvbox.kotlin.core.server.PlayService.ACTION_PLAY_CONTROL)
+            addAction(com.tvbox.kotlin.core.server.PlayService.ACTION_PAUSE_LOCAL_PLAYBACK)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(notificationControlReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {

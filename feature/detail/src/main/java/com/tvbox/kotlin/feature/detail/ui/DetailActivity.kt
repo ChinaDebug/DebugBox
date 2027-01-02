@@ -11,6 +11,8 @@ import android.content.Intent
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Rational
 import android.util.TypedValue
 import android.view.KeyEvent
@@ -43,7 +45,6 @@ import com.tvbox.kotlin.core.design.theme.PolarisAccent
 import com.tvbox.kotlin.core.design.theme.PolarisTheme
 import com.tvbox.kotlin.core.design.window.ProvideWindowSize
 import com.tvbox.kotlin.core.server.PlayService
-import com.tvbox.kotlin.core.ui.AppNavigator
 import com.tvbox.kotlin.core.ui.R as uiR
 import com.tvbox.kotlin.core.ui.dialog.DescDialog
 import com.tvbox.kotlin.feature.detail.R
@@ -60,9 +61,6 @@ import javax.inject.Inject
  */
 @AndroidEntryPoint
 class DetailActivity : AppCompatActivity() {
-
-    @Inject
-    lateinit var navigator: AppNavigator
 
     @Inject
     lateinit var appPreferences: AppPreferences
@@ -86,6 +84,35 @@ class DetailActivity : AppCompatActivity() {
     private var lastClickTime = 0L
     private var quickSearchDialog: QuickSearchDialog? = null
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var orientationRetry = 0
+    private var posterPausedForExit = false
+
+    /** 海报模式首次起播时视频尺寸尚未就绪，拿到后按片源方向校正一次全屏方向 */
+    private val orientationRetryRunnable = object : Runnable {
+        override fun run() {
+            if (!fullScreenState.value) return
+            val size = validVideoSize()
+            if (size == null) {
+                if (++orientationRetry < 20) mainHandler.postDelayed(this, 150)
+                return
+            }
+            if (size.first < size.second &&
+                requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE &&
+                RotationSupport.isRotatable(this@DetailActivity)
+            ) {
+                RotationSupport.requestPortraitOrFallback(this@DetailActivity)
+                playFragment?.vodController?.updateOrientationIcon(true)
+            }
+        }
+    }
+
+    private fun validVideoSize(): Pair<Int, Int>? {
+        val size = playFragment?.mVideoView?.videoSize ?: return null
+        if (size.size < 2 || size[0] <= 0 || size[1] <= 0) return null
+        return size[0] to size[1]
+    }
+
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(LocaleHelper.onAttach(newBase))
     }
@@ -96,12 +123,11 @@ class DetailActivity : AppCompatActivity() {
         enableEdgeToEdge()
         val accent = resolveAccentColor()
 
-        if (showPreview) {
-            playFragment = PlayFragment().apply {
-                playSuccessListener = { success -> playSuccess = success }
-                episodeChangedListener = { flag, index -> onPreviewEpisodeChanged(flag, index) }
-                sortChangedListener = { reverse, index -> viewModel.onPlayerSortChanged(reverse, index) }
-            }
+        // 海报模式同样复用详情页内播放器，点击播放/选集后直接进入全屏播放
+        playFragment = PlayFragment().apply {
+            playSuccessListener = { success -> playSuccess = success }
+            episodeChangedListener = { flag, index -> onPreviewEpisodeChanged(flag, index) }
+            sortChangedListener = { reverse, index -> viewModel.onPlayerSortChanged(reverse, index) }
         }
 
         setContent {
@@ -170,20 +196,20 @@ class DetailActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (fullScreenState.value) {
+            exitFullscreenOrientation()
+            fullScreenState.value = false
+        }
+        mainHandler.removeCallbacks(orientationRetryRunnable)
         // singleTask 复用实例时需重置预览态并重新加载 pushed/mirrored 影片
         previewVodInfo = null
         previewPlayingFlag = ""
         previewPlayIndex = -1
         isPreviewPlaying = false
         playSuccess = false
-        fullScreenState.value = false
+        posterPausedForExit = false
+        if (!showPreview) playFragment?.pausePlayback()
         initData()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        // 预览/全屏共用内存中的 VodInfo 实时同步，仅独立播放页返回时才从历史恢复
-        if (playFragment == null) viewModel.syncEpisodeFromHistory()
     }
 
     override fun onStop() {
@@ -192,6 +218,7 @@ class DetailActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacks(orientationRetryRunnable)
         playFragment?.let { fragment ->
             fragment.clearHandlerMessages()
             if (fragment.isAdded) {
@@ -285,11 +312,28 @@ class DetailActivity : AppCompatActivity() {
 
     private fun toggleFullPreview() {
         val target = !fullScreenState.value
-        if (target && playFragment == null) return
-        if (target) enterFullscreenOrientation() else exitFullscreenOrientation()
-        fullScreenState.value = target
-        if (!target) {
+        if (target) {
+            if (playFragment == null) return
+            // 海报模式首次点击播放：先加载当前选集，加载完成即进入全屏
+            if (previewVodInfo == null) {
+                jumpToPlay()
+                return
+            }
+            enterFullscreenOrientation()
+            fullScreenState.value = true
+            if (posterPausedForExit) {
+                posterPausedForExit = false
+                playFragment?.resumePlayback()
+            }
+        } else {
+            exitFullscreenOrientation()
+            fullScreenState.value = false
             playFragment?.vodController?.hideBottom()
+            if (!showPreview) {
+                // 海报模式没有预览窗，退出全屏即暂停，避免后台有声无画
+                posterPausedForExit = true
+                playFragment?.pausePlayback()
+            }
             if (previewPlayingFlag.isNotEmpty()) {
                 val info = viewModel.vodInfo.value
                 val absoluteIndex = info?.playEpisodeIndex ?: previewPlayIndex
@@ -300,9 +344,8 @@ class DetailActivity : AppCompatActivity() {
 
     /** 进入全屏：按视频画面比例决定横/竖屏，并在控制栏显示横竖屏切换按钮 */
     private fun enterFullscreenOrientation() {
-        val size = playFragment?.mVideoView?.videoSize
-        val portraitVideo = size != null && size.size >= 2 && size[0] > 0 && size[1] > 0 &&
-            size[0] < size[1]
+        val size = validVideoSize()
+        val portraitVideo = size != null && size.first < size.second
         // 电视/固定横屏设备请求竖屏只会得到"横向画面里的竖屏布局"，这类设备保持横屏
         val canPortrait = portraitVideo && RotationSupport.isRotatable(this)
         if (canPortrait) {
@@ -315,10 +358,16 @@ class DetailActivity : AppCompatActivity() {
             setOrientationButtonForced(true)
             updateOrientationIcon(portraitVideo)
         }
+        mainHandler.removeCallbacks(orientationRetryRunnable)
+        if (size == null) {
+            orientationRetry = 0
+            mainHandler.postDelayed(orientationRetryRunnable, 150)
+        }
     }
 
     /** 退出全屏：恢复系统自动旋转，按设备当前方向一次性回到竖屏/横屏详情 */
     private fun exitFullscreenOrientation() {
+        mainHandler.removeCallbacks(orientationRetryRunnable)
         playFragment?.vodController?.setOrientationButtonForced(false)
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
@@ -363,25 +412,17 @@ class DetailActivity : AppCompatActivity() {
             parseListJson?.let { putString("parseList", it) }
         }
 
-        if (showPreview) {
-            // 预览与详情页共用同一份剧集数据，正倒序、切集才能在两侧双向同步
-            previewVodInfo = info
-            playFragment?.setData(bundle)
-            previewPlayingFlag = info.playFlag ?: ""
-            previewPlayIndex = info.getplayIndex()
-            isPreviewPlaying = true
-        } else {
-            navigator.goPlay(
-                this,
-                "",
-                info.name,
-                0L,
-                Intent().apply {
-                    putExtra(EXTRA_SOURCE_KEY, info.sourceKey)
-                    putExtra(EXTRA_VOD_INFO, info)
-                    parseListJson?.let { putExtra("parseList", it) }
-                }
-            )
+        // 预览与详情页共用同一份剧集数据，正倒序、切集才能在两侧双向同步
+        previewVodInfo = info
+        posterPausedForExit = false
+        playFragment?.setData(bundle)
+        previewPlayingFlag = info.playFlag ?: ""
+        previewPlayIndex = info.getplayIndex()
+        isPreviewPlaying = true
+        // 海报模式没有预览窗：起播即进入全屏，与预览模式的全屏播放一致
+        if (!showPreview && !fullScreenState.value) {
+            enterFullscreenOrientation()
+            fullScreenState.value = true
         }
     }
 
@@ -526,7 +567,6 @@ class DetailActivity : AppCompatActivity() {
         private const val EXTRA_VOD_ID = "vodId"
         private const val EXTRA_LEGACY_ID = "id"
         private const val EXTRA_SOURCE_KEY = "sourceKey"
-        private const val EXTRA_VOD_INFO = "vodInfo"
         private const val EXTRA_PIC = "pic"
         private const val EXTRA_NAME = "name"
         private const val PIP_CONTROL_REQUEST = 2001

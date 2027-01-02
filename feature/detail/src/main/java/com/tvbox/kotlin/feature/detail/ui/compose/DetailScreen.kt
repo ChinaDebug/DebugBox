@@ -251,7 +251,8 @@ fun DetailScreen(
                         height = with(density) { b.height.toDp() },
                     )
             }
-            else -> Modifier.size(0.dp)
+            // 海报模式不显示预览窗，但保留最小尺寸宿主，避免 Surface 被销毁后重新创建
+            else -> Modifier.size(1.dp)
         }
         // 不使用 Compose clip：clip 会把 AndroidView 包进图形层，SurfaceView 在层内首帧可能不上屏，
         // 且失去独立层直出（HDR 元数据不直通）。预览窗的圆角由上层遮罩让出像素实现。

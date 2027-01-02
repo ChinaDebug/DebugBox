@@ -12,17 +12,17 @@ import com.tvbox.kotlin.core.player.PictureScaleMode
 import com.tvbox.kotlin.core.player.PictureScaleSettings
 
 /**
- * 画面比例效果：位于效果链末端，统一决定输出帧尺寸与取样区域。
+ * 画面比例效果：位于效果链末端，决定固定输出帧尺寸与逐帧取样区域。
  *
- * Media3 在效果链末端会按 SCALE_TO_FIT 把帧等比写入 Surface，只有让输出帧的宽高比
- * 与画面层一致才能铺满；裁切与拉伸必须在进入该步骤之前完成。
+ * 输出帧尺寸取固定渲染画布以保持管线稳定；取样区域按画面层显示矩形逐帧计算，
+ * 合成器把输出帧缩放到显示矩形后即可得到正确的裁切、拉伸或 1:1 几何。
  */
 internal class PictureScaleEffect : GlEffect {
 
     override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram =
         PictureScaleProgram(useHdr)
 
-    /** 适应模式由画面层自身比例与末端等比缩放完成，无需额外 pass */
+    /** 适应模式输出帧与显示矩形同比例，末端等比缩放即可，无需额外 pass */
     override fun isNoOp(inputWidth: Int, inputHeight: Int): Boolean =
         PictureScaleSettings.current() == PictureScaleMode.Fit
 }
@@ -52,7 +52,7 @@ internal class PictureScaleProgram(hdr: Boolean) : BaseGlShaderProgram(hdr, 1) {
     override fun configure(inputWidth: Int, inputHeight: Int): Size {
         this.inputWidth = inputWidth.coerceAtLeast(1)
         this.inputHeight = inputHeight.coerceAtLeast(1)
-        // 画面层尺寸在非适应模式下铺满宿主，与片源比例无关
+        // 非适应模式使用与宿主无关的固定渲染画布，避免窗口尺寸变化触发重配
         val canvas = if (PictureScaleSettings.current() == PictureScaleMode.Fit) {
             null
         } else {
@@ -69,7 +69,11 @@ internal class PictureScaleProgram(hdr: Boolean) : BaseGlShaderProgram(hdr, 1) {
     }
 
     override fun drawFrame(inputTexId: Int, presentationTimeUs: Long) {
-        PictureScaleSettings.uvTransform(uv, outputWidth, outputHeight, inputWidth, inputHeight)
+        val displayWidth = PictureScaleSettings.displayWidth()
+        val displayHeight = PictureScaleSettings.displayHeight()
+        val geometryWidth = if (displayWidth > 0 && displayHeight > 0) displayWidth else outputWidth
+        val geometryHeight = if (displayWidth > 0 && displayHeight > 0) displayHeight else outputHeight
+        PictureScaleSettings.uvTransform(uv, geometryWidth, geometryHeight, inputWidth, inputHeight)
         uvScale[0] = uv[0]
         uvScale[1] = uv[1]
         uvOffset[0] = uv[2]
