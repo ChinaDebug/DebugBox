@@ -75,6 +75,8 @@ object AppConstants {
     const val SEARCH_VIEW = "search_view"
     const val SOURCES_FOR_SEARCH = "checked_sources_for_search"
     const val STORAGE_DRIVE_SORT = "storage_drive_sort"
+    /** 文件浏览显示模式：0=网格图标 1=列表 */
+    const val STORAGE_DRIVE_VIEW_MODE = "storage_drive_view_mode"
     const val SUBTITLE_TEXT_SIZE = "subtitle_text_size"
     const val SUBTITLE_TEXT_COLOR = "subtitle_text_color"
     const val SUBTITLE_STROKE_COLOR = "subtitle_stroke_color"

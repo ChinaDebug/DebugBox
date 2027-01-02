@@ -90,6 +90,17 @@
                 android:textColor="@android:color/white"
                 android:textStyle="bold" />
 
+            <TextView
+                android:id="@+id/audio_subtitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:text=""
+                android:textColor="@color/color_FFFFFF_80"
+                android:visibility="gone" />
+
             <com.tvbox.kotlin.core.ui.widget.AudioWaveView
                 android:id="@+id/audio_wave"
                 android:layout_width="wrap_content"

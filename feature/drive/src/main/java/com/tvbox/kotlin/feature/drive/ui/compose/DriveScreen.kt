@@ -22,7 +22,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -54,6 +60,7 @@ import com.tvbox.kotlin.core.ui.R as uiR
 import com.tvbox.kotlin.feature.drive.ui.DriveViewModel
 import com.tvbox.kotlin.feature.drive.ui.showDriveAddDialog
 import com.tvbox.kotlin.feature.drive.ui.showDriveSortDialog
+import java.util.Locale
 
 /** 取宿主 Activity：View 弹窗（类型选择/配置面板）需要 Activity 上下文 */
 private tailrec fun Context.findHostActivity(): Activity? = when (this) {
@@ -65,8 +72,8 @@ private tailrec fun Context.findHostActivity(): Activity? = when (this) {
 /**
  * 网盘页 Compose 入口。
  *
- * 顶栏：返回上级由系统返回键触发；文件浏览态显示排序，添加与删除常驻。
- * 列表：驱动器/文件夹/文件统一行式布局，删除模式下驱动器显示删除图标。
+ * 顶栏：返回上级由系统返回键触发；文件浏览态显示排序，视图切换/添加/删除常驻。
+ * 内容：支持网格图标与列表两种显示模式，模式持久化；删除模式下驱动器显示删除标记。
  */
 @Composable
 fun DriveScreen(
@@ -79,6 +86,10 @@ fun DriveScreen(
     val items by viewModel.items.collectAsStateWithLifecycle()
     val deleteMode by viewModel.deleteMode.collectAsStateWithLifecycle()
     val currentFolder by viewModel.currentFolder.collectAsStateWithLifecycle()
+    val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
+    // 两种布局各自记住滚动位置，切换模式后回到原处
+    val listState = rememberLazyListState()
+    val gridState = rememberLazyGridState()
 
     // 仅删除模式与子目录浏览时接管返回，根目录的返回交给首页处理
     BackHandler(enabled = deleteMode || viewModel.canGoBack()) {
@@ -120,6 +131,17 @@ fun DriveScreen(
                 HeaderIcon(iconRes = uiR.drawable.icon_sort, onClick = onOpenSort)
                 Spacer(Modifier.width(8.dp))
             }
+            // 图标表示点击后切换到的模式：网格态显示列表图标，列表态显示网格图标
+            val isGrid = viewMode == DriveViewModel.VIEW_MODE_GRID
+            HeaderIcon(
+                iconRes = if (isGrid) uiR.drawable.icon_view_list else uiR.drawable.icon_view_grid,
+                onClick = {
+                    viewModel.setViewMode(
+                        if (isGrid) DriveViewModel.VIEW_MODE_LIST else DriveViewModel.VIEW_MODE_GRID
+                    )
+                },
+            )
+            Spacer(Modifier.width(8.dp))
             HeaderIcon(iconRes = uiR.drawable.icon_circle_plus, onClick = onOpenAdd)
             Spacer(Modifier.width(8.dp))
             HeaderIcon(
@@ -143,13 +165,32 @@ fun DriveScreen(
                 modifier = Modifier.weight(1f),
                 icon = PolarisIcons.Folder,
             )
+        } else if (viewMode == DriveViewModel.VIEW_MODE_GRID) {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 116.dp),
+                state = gridState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(vertical = 6.dp),
+            ) {
+                gridItemsIndexed(items, key = { _, item -> itemKey(item) }) { _, item ->
+                    DriveCard(
+                        item = item,
+                        deleteMode = deleteMode,
+                        onClick = { onItemClick(item) },
+                        onLongClick = { viewModel.toggleDeleteMode() },
+                    )
+                }
+            }
         } else {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(vertical = 6.dp),
             ) {
-                itemsIndexed(items) { _, item ->
+                itemsIndexed(items, key = { _, item -> itemKey(item) }) { _, item ->
                     DriveRow(
                         item = item,
                         deleteMode = deleteMode,
@@ -161,6 +202,11 @@ fun DriveScreen(
         }
     }
 }
+
+/** 列表项稳定 key：驱动器用主键，其余用目录路径+名称，排序或切换模式时焦点不串位 */
+private fun itemKey(item: DriveFolderFile): String =
+    item.getDriveData()?.let { "drive:${it.id}" }
+        ?: "${item.getAccessingPathStr()}${item.name.orEmpty()}"
 
 /**
  * 首页内嵌网盘：浏览、进入目录与播放均留在首页右侧；
@@ -334,6 +380,86 @@ private fun DriveRow(
     }
 }
 
+/** 网格图标卡片：大图标 + 名称（最多两行）+ 类型/日期，删除模式下驱动器右上角显示删除标记 */
+@Composable
+private fun DriveCard(
+    item: DriveFolderFile,
+    deleteMode: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    var focused by remember { mutableStateOf(false) }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 116.dp)
+            .clip(shape)
+            .background(
+                if (focused) MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)
+                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                shape,
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .polarisFocus(
+                shape = shape,
+                scale = 1.04f,
+                focusBackground = Color.Transparent,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+            Icon(
+                painter = painterResource(iconRes(item)),
+                contentDescription = null,
+                // 目录用主题色突出，与 Windows 文件夹图标的视觉分层一致
+                tint = if (item.isDrive() || !item.isFile) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(34.dp),
+            )
+            if (deleteMode && item.isDrive()) {
+                Icon(
+                    painter = painterResource(uiR.drawable.icon_trash_solid),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.align(Alignment.TopEnd).size(16.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = item.name.orEmpty(),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+            // 固定两行高度，让同行卡片高度一致
+            minLines = 2,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        // 空副标题用空格占位，保证同行卡片高度一致
+        Text(
+            text = gridSubtitle(item).ifEmpty { " " },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+/** 网格卡片副标题：文件显示类型，目录显示修改日期（仅日期部分） */
+private fun gridSubtitle(item: DriveFolderFile): String =
+    if (item.isFile) item.fileType.orEmpty()
+    else item.getFormattedLastModified().take(DATE_PREFIX_LENGTH)
+
 @Composable
 private fun HeaderIcon(
     @DrawableRes iconRes: Int,
@@ -380,13 +506,24 @@ private fun iconRes(item: DriveFolderFile): Int = when {
         else -> uiR.drawable.icon_sdcard
     }
 
-    item.isFile -> if (StorageDriveType.isVideoType(item.fileType)) {
-        uiR.drawable.icon_film
-    } else {
-        uiR.drawable.icon_file
-    }
+    item.isFile -> fileIconRes(item.fileType)
 
     else -> uiR.drawable.icon_folder
+}
+
+/** 按扩展名匹配常见格式图标，未识别的格式归为通用文件 */
+@DrawableRes
+private fun fileIconRes(fileType: String?): Int {
+    val ext = fileType?.trim()?.uppercase(Locale.ROOT).orEmpty()
+    return when {
+        StorageDriveType.isVideoType(ext) -> uiR.drawable.icon_film
+        StorageDriveType.isAudioType(ext) -> uiR.drawable.icon_music
+        ext in IMAGE_TYPES -> uiR.drawable.icon_image
+        ext in SUBTITLE_TYPES -> uiR.drawable.icon_subtitle
+        ext in ARCHIVE_TYPES -> uiR.drawable.icon_archive
+        ext in DOCUMENT_TYPES -> uiR.drawable.icon_document
+        else -> uiR.drawable.icon_file
+    }
 }
 
 /**
@@ -413,3 +550,22 @@ private fun buildBreadcrumb(folder: DriveFolderFile?): String {
 
 /** 面包屑最大展示长度（字符）：超出后只显示末尾两级目录 */
 private const val BREADCRUMB_MAX_LENGTH = 48
+
+/** 修改日期字符串 MM/dd/yyyy HH:mm:ss 中日期部分的长度 */
+private const val DATE_PREFIX_LENGTH = 10
+
+/** 图片扩展名集合 */
+private val IMAGE_TYPES = setOf(
+    "JPG", "JPEG", "PNG", "GIF", "BMP", "WEBP", "SVG", "HEIC", "HEIF", "AVIF", "ICO", "TIFF", "TIF", "RAW"
+)
+
+/** 字幕扩展名集合 */
+private val SUBTITLE_TYPES = setOf("SRT", "ASS", "SSA", "SUB", "VTT", "SMI", "SUP", "IDX", "PGS")
+
+/** 压缩包扩展名集合 */
+private val ARCHIVE_TYPES = setOf("ZIP", "RAR", "7Z", "TAR", "GZ", "BZ2", "XZ", "TGZ", "ZST")
+
+/** 文档扩展名集合 */
+private val DOCUMENT_TYPES = setOf(
+    "TXT", "MD", "PDF", "DOC", "DOCX", "XLS", "XLSX", "PPT", "PPTX", "EPUB", "MOBI", "AZW3", "CSV", "JSON", "LOG", "NFO"
+)

@@ -32,6 +32,9 @@ class DanmuController(private val host: PlayHost) {
     /** 弹幕是否已加载（避免播放回调/开关回调重复加载） */
     var danmuLoaded = false
 
+    /** 进入音频模式前的弹幕开关状态：非空表示音频模式已临时关闭弹幕，退出时按此恢复 */
+    private var danmuOpenBeforeAudio: Boolean? = null
+
     /** 当前弹幕源（注入/开始加载时记录）：checkDanmu 幂等判定依据，源未变化时不打断/不重复拉取 */
     private var currentDanmuSource = ""
 
@@ -109,6 +112,29 @@ class DanmuController(private val host: PlayHost) {
             runCatching { view.hide() }
             view.visibility = View.GONE
         }
+    }
+
+    /**
+     * 进入音频模式：临时关闭弹幕开关并停止加载。
+     * 音频模式不适用弹幕，直接关闭偏好开关本身，避免音频模式下仍有路径触发弹幕加载/显示。
+     */
+    fun enterAudioMode() {
+        cancelLoad(resetNoDanmuTip = false)
+        if (danmuOpenBeforeAudio != null) return
+        val open = AppPreferencesHolder.getBoolean(AppConstants.DANMU_OPEN, false)
+        danmuOpenBeforeAudio = open
+        if (open) AppPreferencesHolder.putBooleanSync(AppConstants.DANMU_OPEN, false)
+    }
+
+    /**
+     * 退出音频模式：恢复进入前的弹幕开关状态，原为打开时重新加载弹幕。
+     * @param reload 页面销毁时传 false：只恢复偏好，不再加载弹幕
+     */
+    fun exitAudioMode(reload: Boolean = true) {
+        val wasOpen = danmuOpenBeforeAudio ?: return
+        danmuOpenBeforeAudio = null
+        AppPreferencesHolder.putBooleanSync(AppConstants.DANMU_OPEN, wasOpen)
+        if (reload && wasOpen) loadDanmuWhenPlaying(showToast = false)
     }
 
     /** 注入弹幕数据后检查：更新弹幕视图可见性，弹幕加载由播放状态回调触发。

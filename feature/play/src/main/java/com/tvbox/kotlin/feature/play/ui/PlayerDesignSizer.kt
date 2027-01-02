@@ -51,6 +51,18 @@ internal object PlayerDesignSizer {
                 textPx(if (fullscreen) CoreUiR.dimen.ts_28 else CoreUiR.dimen.ts_24),
             )
         }
+        root.findViewById<TextView>(R.id.audio_subtitle)?.let { subtitle ->
+            val horizontal = px(CoreUiR.dimen.vs_40)
+            subtitle.setPadding(horizontal, 0, horizontal, 0)
+            (subtitle.layoutParams as? LinearLayout.LayoutParams)?.let { params ->
+                params.topMargin = px(CoreUiR.dimen.vs_8)
+                subtitle.layoutParams = params
+            }
+            subtitle.setTextSize(
+                TypedValue.COMPLEX_UNIT_PX,
+                textPx(if (fullscreen) CoreUiR.dimen.ts_18 else CoreUiR.dimen.ts_16),
+            )
+        }
         root.findViewById<View>(R.id.audio_wave)?.let { wave ->
             (wave.layoutParams as? LinearLayout.LayoutParams)?.let { params ->
                 params.width = px(if (fullscreen) CoreUiR.dimen.vs_200 else CoreUiR.dimen.vs_100)

@@ -57,12 +57,25 @@ class DriveViewModel @Inject constructor(
     private val _currentFolder = MutableStateFlow<DriveFolderFile?>(null)
     val currentFolder: StateFlow<DriveFolderFile?> = _currentFolder.asStateFlow()
 
+    /** 当前显示模式（[VIEW_MODE_GRID] / [VIEW_MODE_LIST]），持久化到偏好 */
+    private val _viewMode = MutableStateFlow(
+        appPreferences.getInt(AppConstants.STORAGE_DRIVE_VIEW_MODE, VIEW_MODE_GRID)
+    )
+    val viewMode: StateFlow<Int> = _viewMode.asStateFlow()
+
     /** 文件夹导航历史栈，用于返回上级 */
     private val folderStack = ArrayDeque<DriveFolderFile>()
 
     init {
         sortType = appPreferences.getInt(AppConstants.STORAGE_DRIVE_SORT, 0)
         loadDrives()
+    }
+
+    /** 切换显示模式并同步持久化 */
+    fun setViewMode(mode: Int) {
+        if (_viewMode.value == mode) return
+        _viewMode.value = mode
+        appPreferences.putSync(AppConstants.STORAGE_DRIVE_VIEW_MODE, mode)
     }
 
     /** 加载已配置的网盘列表 */
@@ -243,5 +256,13 @@ class DriveViewModel @Inject constructor(
             val url = runCatching { driveBrowser.resolveFileUrl(root, file) }.getOrNull()
             withContext(Dispatchers.Main) { onResult(url ?: file.fileUrl) }
         }
+    }
+
+    companion object {
+        /** 网格图标模式 */
+        const val VIEW_MODE_GRID = 0
+
+        /** 列表模式 */
+        const val VIEW_MODE_LIST = 1
     }
 }

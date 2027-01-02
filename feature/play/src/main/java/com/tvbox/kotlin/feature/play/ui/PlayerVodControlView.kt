@@ -299,6 +299,7 @@ class PlayerVodControlView @JvmOverloads constructor(
 
     private var previewModeState by mutableStateOf(false)
     private var castModeUi by mutableStateOf(false)
+    private var audioModeUi by mutableStateOf(false)
     private var portraitBottomUi by mutableStateOf(false)
     private var portraitVideoUi by mutableStateOf(false)
     private var orientationBtnVisible by mutableStateOf(false)
@@ -775,6 +776,11 @@ class PlayerVodControlView @JvmOverloads constructor(
     fun setCastMode(castMode: Boolean) {
         isCastMode = castMode
         castModeUi = castMode
+    }
+
+    /** 音频模式：底部控制栏精简为上一集/播放暂停/下一集/选集/重播 */
+    fun setAudioMode(audio: Boolean) {
+        audioModeUi = audio
     }
 
     /** 设置音轨数量是否大于 1 */
@@ -2309,8 +2315,8 @@ class PlayerVodControlView @JvmOverloads constructor(
                     bottom = 10.dp
                 )
         ) {
-            // 竖屏空间有限：隐藏系统时间/结束时间行，避免把进度与按钮挤出屏幕
-            if (!portraitBottomUi) {
+            // 竖屏空间有限：隐藏系统时间/结束时间行，避免把进度与按钮挤出屏幕；音频模式同样精简
+            if (!portraitBottomUi && !audioModeUi) {
                 // 系统时间（靠右，字号收敛，避免低分辨率设备挤压按钮行）
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     Text(
@@ -2378,7 +2384,8 @@ class PlayerVodControlView @JvmOverloads constructor(
             }
 
             // 按钮行
-            val showTransport = !portraitBottomUi && !castModeUi
+            // 音频模式精简为 5 个按钮，横竖屏都保留切歌按钮
+            val showTransport = audioModeUi || (!portraitBottomUi && !castModeUi)
             // 播放/暂停在任何方向都应保留，竖屏下是主操作
             val showPlayPause = true
             val buttonScroll = rememberScrollState()
@@ -2459,7 +2466,7 @@ class PlayerVodControlView @JvmOverloads constructor(
                     Spacer(Modifier.width(4.dp))
                 }
 
-                SpeedButton()
+                if (!audioModeUi) SpeedButton()
 
                 if (!castModeUi) {
                     ControlIconButton(
@@ -2476,7 +2483,7 @@ class PlayerVodControlView @JvmOverloads constructor(
                     Spacer(Modifier.width(4.dp))
                 }
 
-                if (showTransport) {
+                if (showTransport && !audioModeUi) {
                     Box(
                         Modifier
                             .padding(horizontal = 6.dp)
@@ -2572,7 +2579,7 @@ class PlayerVodControlView @JvmOverloads constructor(
                 }
 
                 // 打开右侧设置栏：使用侧栏图标（齿轮图标已交给首页设置入口）
-                if (!portraitBottomUi) {
+                if (!portraitBottomUi && !audioModeUi) {
                     ControlIconButton(
                         iconRes = CoreUiR.drawable.v_sidebar,
                         size = vs(CoreUiR.dimen.vs_40),
@@ -2581,7 +2588,7 @@ class PlayerVodControlView @JvmOverloads constructor(
                     )
                 }
 
-                if (orientationBtnVisible && !castModeUi) {
+                if (orientationBtnVisible && !castModeUi && !audioModeUi) {
                     ControlIconButton(
                         iconRes = if (orientationToPortrait) CoreUiR.drawable.vtoh else CoreUiR.drawable.htov,
                         size = vs(CoreUiR.dimen.vs_40),
@@ -2597,7 +2604,7 @@ class PlayerVodControlView @JvmOverloads constructor(
             }
 
             // 解析栏
-            if (parseVisible && !castModeUi) {
+            if (parseVisible && !castModeUi && !audioModeUi) {
                 Row(
                     Modifier
                         .fillMaxWidth()

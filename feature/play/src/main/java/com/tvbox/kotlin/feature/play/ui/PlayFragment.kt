@@ -438,22 +438,23 @@ class PlayFragment : Fragment() {
     /** 纯音频模式切换：隐藏/恢复视频元素（弹幕/字幕），并加载同名歌词 */
     private fun onAudioModeChange(audio: Boolean) {
         audioModeActive = audio
+        mController.setAudioMode(audio)
         if (audio) {
-            // 纯音频无画面：隐藏弹幕/字幕并停止弹幕加载，避免空画面上的悬浮元素
+            // 纯音频无画面：隐藏弹幕/字幕并临时关闭弹幕开关，避免空画面上的悬浮元素
             danmakuView?.visibility = View.GONE
             subtitleView?.visibility = View.GONE
-            danmuController.cancelLoad(resetNoDanmuTip = false)
-            binding.audioTitle.text = buildAudioTitle()
+            danmuController.enterAudioMode()
+            updateAudioTitle()
             loadAudioPoster()
             // 爬虫 playerContent 未直接提供歌词时，降级尝试同名 .lrc
             if (viewModel.currentLrc.value.isEmpty()) loadLyric(session.currentPlayUrl)
         } else {
             danmakuView?.visibility = View.VISIBLE
             subtitleView?.visibility = View.VISIBLE
-            // 退出音频模式补一次弹幕加载：进入音频模式时已 cancelLoad 且视频未重播，
+            // 退出音频模式恢复进入前的弹幕开关并补一次加载：进入时已取消加载且视频未重播，
             // onPlaying 不会再触发加载，不补会导致弹幕一直不显示；
             // 同源走已下载内容缓存解析，不产生额外网络请求
-            danmuController.loadDanmuWhenPlaying(showToast = false)
+            danmuController.exitAudioMode()
         }
     }
 
@@ -477,11 +478,18 @@ class PlayFragment : Fragment() {
         CoilUtils.load(requireContext(), binding.audioPoster, pic, placeholder = 0, error = 0)
     }
 
-    /** 音频模式标题：影片名 + 剧集名 */
-    private fun buildAudioTitle(): String {
-        val title = viewModel.title.value.ifEmpty { getString(uiR.string.play_now_playing) }
-        val episode = viewModel.currentEpisode.value?.name
-        return if (episode.isNullOrEmpty()) title else "$title - $episode"
+    /** 刷新音频模式标题：曲目名主标题 + 专辑/片名副标题，小窗预览隐藏副标题 */
+    private fun updateAudioTitle() {
+        val b = _binding ?: return
+        val audioTitle = AudioTitleBuilder.build(
+            vodTitle = viewModel.title.value,
+            episodeName = viewModel.currentEpisode.value?.name,
+            fallback = getString(uiR.string.play_now_playing),
+        )
+        b.audioTitle.text = audioTitle.title
+        val subtitle = audioTitle.subtitle
+        b.audioSubtitle.text = subtitle.orEmpty()
+        b.audioSubtitle.visibility = if (fullscreenMode && subtitle != null) View.VISIBLE else View.GONE
     }
 
     /** 按播放地址加载同名 LRC 歌词（路径扩展名替换为 .lrc），失败静默 */
@@ -636,6 +644,7 @@ class PlayFragment : Fragment() {
     private fun applyAudioPanelStyle() {
         val b = _binding ?: return
         b.audioTitle.visibility = if (fullscreenMode) View.VISIBLE else View.GONE
+        updateAudioTitle()
         PlayerDesignSizer.apply(b.root, fullscreenMode)
     }
 
@@ -692,6 +701,7 @@ class PlayFragment : Fragment() {
                 if (playServiceStarted) {
                     com.tvbox.kotlin.core.server.PlayService.start(requireContext(), buildVideoInfo())
                 }
+                if (audioModeActive) updateAudioTitle()
             }
         }
         viewLifecycleOwner.lifecycleScope.launch {
@@ -917,7 +927,8 @@ class PlayFragment : Fragment() {
             playServiceStarted = false
             com.tvbox.kotlin.core.server.PlayService.stop(requireContext())
         }
-        // 退出界面：强制取消弹幕加载（阻塞网络任务结束后凭代际丢弃结果，不操作已销毁的视图）
+        // 退出界面：音频模式临时关闭的弹幕开关先恢复偏好，再强制取消弹幕加载
+        danmuController.exitAudioMode(reload = false)
         danmuController.cancelLoad()
         // 退出前保存进度
         saveCurrentProgress()
